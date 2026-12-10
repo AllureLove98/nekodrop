@@ -550,3 +550,77 @@ else:
                 .replace(DR_CALL1_OLD, DR_CALL1_NEW).replace(DR_CALL2_OLD, DR_CALL2_NEW))
     radio.write_text(text, encoding='utf-8')
     print('winawdl_radio.cpp: USB auto uses an aggregated rate (no TX-verdict feedback)')
+
+# RX stop path: bound the cancel-drain like quiesce_tx and the destructor. A
+# cancelled URB the driver never completes (stalled or yanked adapter) otherwise
+# hangs teardown forever in `while (sh.active > 0)`, leaving an unkillable radio.
+usb = root / 'upstream' / 'devourer' / 'src' / 'UsbTransport.cpp'
+utext = usb.read_text(encoding='utf-8')
+RX_DRAIN_OLD = NL.join([
+    '  for (auto *t : xfers)',
+    '    libusb_cancel_transfer(t);',
+    '  while (sh.active > 0) {',
+    '    struct timeval tv {0, 100000};',
+    '    libusb_handle_events_timeout_completed(_ctx, &tv, nullptr);',
+    '  }',
+    '  for (auto *t : xfers)',
+    '    libusb_free_transfer(t);',
+    '',
+])
+RX_DRAIN_NEW = NL.join([
+    '  for (auto *t : xfers)',
+    '    libusb_cancel_transfer(t);',
+    '  /* Bounded drain, as quiesce_tx and the destructor do: a cancelled URB the',
+    '   * driver never completes (stalled or yanked adapter) must not hang teardown',
+    '   * forever. Past the deadline, leak the live transfers and their buffers',
+    '   * rather than free memory libusb still owns. */',
+    '  const auto rx_deadline =',
+    '      std::chrono::steady_clock::now() + std::chrono::seconds(2);',
+    '  while (sh.active > 0 && std::chrono::steady_clock::now() < rx_deadline) {',
+    '    struct timeval tv {0, 100000};',
+    '    if (libusb_handle_events_timeout_completed(_ctx, &tv, nullptr) != 0)',
+    '      break;',
+    '  }',
+    '  const bool rx_stuck = sh.active > 0;',
+    '  if (rx_stuck)',
+    '    _logger->error("RX: {} URB(s) still in flight after cancel — leaking them "',
+    '                   "and their buffers rather than hang or free live memory",',
+    '                   sh.active.load());',
+    '  if (!rx_stuck)',
+    '    for (auto *t : xfers)',
+    '      libusb_free_transfer(t);',
+    '',
+])
+RX_POOL_OLD = NL.join([
+    '  for (int i = 0; i < n_pool; i++) {',
+    '    if (!bufs[i])',
+    '      continue;',
+    '    if (is_devmem[i])',
+    '      libusb_dev_mem_free(_dev_handle, bufs[i], buf_size);',
+    '    else',
+    '      free(bufs[i]);',
+    '  }',
+    '',
+])
+RX_POOL_NEW = NL.join([
+    '  if (!rx_stuck)',
+    '    for (int i = 0; i < n_pool; i++) {',
+    '      if (!bufs[i])',
+    '        continue;',
+    '      if (is_devmem[i])',
+    '        libusb_dev_mem_free(_dev_handle, bufs[i], buf_size);',
+    '      else',
+    '        free(bufs[i]);',
+    '    }',
+    '',
+])
+if 'rx_deadline' in utext:
+    print('UsbTransport.cpp: RX cancel-drain already bounded')
+else:
+    for what, old in (('the RX cancel-drain', RX_DRAIN_OLD),
+                      ('the RX pool release', RX_POOL_OLD)):
+        if utext.count(old) != 1:
+            sys.exit(f'UsbTransport.cpp: {what} moved; update patch-radio-usb.py')
+    utext = utext.replace(RX_DRAIN_OLD, RX_DRAIN_NEW).replace(RX_POOL_OLD, RX_POOL_NEW)
+    usb.write_text(utext, encoding='utf-8')
+    print('UsbTransport.cpp: RX cancel-drain bounded (leak on stuck URB)')
