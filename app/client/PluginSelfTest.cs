@@ -95,6 +95,7 @@ internal static class PluginSelfTest
         Check(m.Firewall.Count == 2 && m.Firewall[1] == ("udp", "5683"), "firewall rules");
         Check(m.Name["zh"] == "回声互传", "localized name");
         Check(m.FitsVersion(new Version(2, 7, 2)) && !m.FitsVersion(new Version(1, 9)), "minNekodrop");
+        Check(typeof(PluginHost).Assembly.GetName().Version == typeof(PluginSelfTest).Assembly.GetName().Version, "the core has the client's version");
         Check(Rejects("[]") && Rejects("{"), "not an object");
         Check(Rejects(With("org.example.echo", "../evil")), "id with a path");
         Check(Rejects(With("org.example.echo", "Org.Example")), "id in capitals");

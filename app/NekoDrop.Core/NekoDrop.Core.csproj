@@ -6,7 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>NekoDrop.Core</AssemblyName>
     <RootNamespace>NekoDrop</RootNamespace>
-    <Version>2.9.5</Version>
+    <!-- The client's version: plugins are checked against it ("minNekodrop"). -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../client/NekoDrop.csproj')), '&lt;Version&gt;([^&lt;]+)&lt;').Groups[1].Value)</Version>
     <Product>nekodrop</Product>
     <Description>nekodrop headless domain core: share protocols, NPP-User v3 plugin host, identity, transfers, settings</Description>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
