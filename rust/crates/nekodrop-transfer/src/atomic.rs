@@ -71,7 +71,11 @@ pub struct AtomicTempFile {
 }
 impl AtomicTempFile {
     pub fn new(folder: &Path, limit: u64, hash: bool) -> io::Result<Self> {
-        let folder = fs::canonicalize(folder)?;
+        let folder = match fs::canonicalize(folder) {
+            // A plugin's sandbox can refuse this for a folder it may write to.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::path::absolute(folder)?,
+            other => other?,
+        };
         let (file, path) = tempfile::Builder::new()
             .prefix(".nekodrop-")
             .suffix(".part")

@@ -76,11 +76,46 @@ fn resolve(path: &Path) -> Option<PathBuf> {
     }
     Some(out)
 }
+// Where `path` really is. A sandbox may refuse to name the drive letter, so there
+// the volume's device name stands in: good for comparing, not for opening.
+fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        #[cfg(windows)]
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => device_path(path),
+        other => other,
+    }
+}
+#[cfg(windows)]
+pub(crate) fn device_path(path: &Path) -> std::io::Result<PathBuf> {
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFinalPathNameByHandleW, FILE_FLAG_BACKUP_SEMANTICS, FILE_NAME_OPENED, VOLUME_NAME_NT,
+    };
+    // No access is asked for, as in canonicalize. Opening follows every link.
+    let file = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let mut name = vec![0u16; 32768];
+    let len = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            VOLUME_NAME_NT | FILE_NAME_OPENED,
+        )
+    } as usize;
+    if len == 0 || len >= name.len() {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(std::ffi::OsString::from_wide(&name[..len]).into())
+}
+
 // Without "..", resolving the deepest component that exists resolves them all. A
 // plugin's sandbox may open its own folder but not look at the ones above it.
 fn resolve_deepest(absolute: &Path) -> Option<PathBuf> {
     for existing in absolute.ancestors() {
-        match fs::canonicalize(existing) {
+        match real_path(existing) {
             Ok(real) => {
                 let rest = absolute.strip_prefix(existing).ok()?;
                 let real = strip_verbatim(&real);
