@@ -78,6 +78,8 @@ struct Inner {
     beacon_held: bool,
     last_receiving: Instant,
     last_repulse: Option<Instant>,
+    /// When this search began: its beacon start was itself a fresh edge.
+    began: Option<Instant>,
     post_send_repulse_at: Option<Instant>,
     /// This computer's address on the link, and a count of its rotations.
     own: Option<Ipv6Addr>,
@@ -95,10 +97,20 @@ impl Inner {
             beacon_held: false,
             last_receiving: Instant::now(),
             last_repulse: None,
+            began: None,
             post_send_repulse_at: None,
             own: None,
             addr_gen: 0,
         }
+    }
+
+    /// A window opened while the search was still on (it lasts 90 s after the last
+    /// one closed). An iPhone answers a beacon that appears, not one that stays: one
+    /// that slept meanwhile needs a new edge. Never right after the search began,
+    /// and never during a send.
+    fn may_wake_again(&self, now: Instant) -> bool {
+        !self.hold_until.values().any(|&t| now < t)
+            && self.began.is_some_and(|t| now.duration_since(t) >= BEACON_REPULSE_COOLDOWN)
     }
 }
 
@@ -255,6 +267,11 @@ impl Looking {
 
     pub async fn look(&mut self, on: bool) {
         if on == self.wanted.load(Ordering::Acquire) {
+            if on
+                && self.inner.lock().unwrap_or_else(|e| e.into_inner()).may_wake_again(Instant::now())
+            {
+                self.repulse_beacon(Some("look_again"));
+            }
             return;
         }
         self.wanted.store(on, Ordering::Release);
@@ -269,6 +286,7 @@ impl Looking {
 
     fn begin(&mut self) {
         let Some(scope) = self.scope else { return };
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).began = Some(Instant::now());
         let (stop_tx, stop_rx) = watch::channel(false);
         self.stop_tx = Some(stop_tx);
         let events = self.events.clone();
@@ -1083,6 +1101,20 @@ mod tests {
         forget_failures(&inner);
         assert_eq!(inner.lock().unwrap_or_else(|e| e.into_inner()).peers["a"].fail_count, 0);
         assert_eq!(inner.lock().unwrap_or_else(|e| e.into_inner()).peers["b"].fail_count, 3);
+    }
+
+    #[test]
+    fn reopening_wakes_again_but_not_at_start_or_while_sending() {
+        let mut inner = Inner::new();
+        let t0 = Instant::now();
+        assert!(!inner.may_wake_again(t0));
+        inner.began = Some(t0);
+        assert!(!inner.may_wake_again(t0 + Duration::from_secs(1)));
+        let later = t0 + BEACON_REPULSE_COOLDOWN;
+        assert!(inner.may_wake_again(later));
+        inner.hold_until.insert("a".into(), later + Duration::from_secs(5));
+        assert!(!inner.may_wake_again(later));
+        assert!(inner.may_wake_again(later + Duration::from_secs(5)));
     }
 
     #[test]

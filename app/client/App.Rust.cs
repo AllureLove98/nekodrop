@@ -25,6 +25,7 @@ public sealed partial class App
             _remote.Add("airdrop", air);
             Engine.Remote = air;
             air.Event += DispatchEngine;
+            air.Event += o => { if (!ProgressTooSoon(o)) EngineLog(o.ToJsonString()); };
             air.Log += EngineLog;
         }
     }
