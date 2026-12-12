@@ -18,6 +18,9 @@ impl SupervisorInner {
                 seen_utc: utc(now_ms()),
             },
         );
+        self.note(format!(
+            "Wi-Fi: this network cannot be joined beside AirDrop ({reason}); AirDrop runs on demand"
+        ));
         self.concurrent_fallback = reason;
         self.stop()
     }
@@ -82,6 +85,10 @@ impl Supervisor {
                     s.config.windows_mac_card = c.instance_id.clone()
                 }
                 s.rt.radio_before = if concurrent { None } else { data.radio };
+                // Not connected now (a wake right after a hand-back): keep the last one.
+                if let Some(net) = &data.current {
+                    s.rt.windows_ssid = net.ssid.clone()
+                }
                 if concurrent {
                     s.rt.known.import_profiles(data.saved);
                     if !wired && !s.rt.user_off && !s.rt.manual {
@@ -151,7 +158,10 @@ impl Supervisor {
             return Ok(());
         }
         if !(self.lock().rt.proxy_ready || (c.started && card::taken_by_our_proxy(&c))) {
+            let inf = c.inf_path.rsplit(['\\', '/']).next().unwrap_or_default();
+            self.log(&format!("taking the card from {inf}"));
             if let Err(e) = self.hw.bind_proxy(&c) {
+                self.log(&format!("taking the card failed: {e}"));
                 let mut s = self.lock();
                 if s.rt.epoch == epoch {
                     s.rt.hold = true

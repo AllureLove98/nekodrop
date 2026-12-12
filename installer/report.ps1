@@ -850,7 +850,7 @@ $procs = @('nekodrop-radio', 'nekodrop-radio-rtl', 'nekodrop-radio-rtw89', 'neko
   $p = Get-Process $_ -ErrorAction SilentlyContinue
   if ($p) { "$_ (running)" } else { "$_ (not running)" }
 }
-$engineRunning = Try-Get { @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*engine.py*' }).Count }
+$engineRunning = @(Get-Process nekodrop-airdrop -ErrorAction SilentlyContinue).Count
 
 # Bring-up of the last radio start, from the service log.
 # It begins at the last "radio: card" line, or at the "taking the card" line
@@ -962,7 +962,7 @@ W "- Computer: $(if ($cs) { "$($cs.Manufacturer) $($cs.Model)" })"
 W "- CPU: $cpu"
 W "- Edition: $(if ($cv) { $cv.EditionID }), $(if ($os) { $os.OSArchitecture })"
 W "- VBS: $(if ($dg) { @('off', 'configured', 'running')[[int]$dg.VirtualizationBasedSecurityStatus] } else { '?' }); services running: $(if ($dg) { ($dg.SecurityServicesRunning -join ',') } else { '?' }) (2 = HVCI / Memory Integrity)"
-W "- Processes: $($procs -join ', '); AirDrop engine (python): $(if ($engineRunning) { 'running' } else { 'not running' })"
+W "- Processes: $($procs -join ', '); AirDrop engine: $(if ($engineRunning) { 'running' } else { 'not running' })"
 W ''
 
 W '## Wi-Fi card'

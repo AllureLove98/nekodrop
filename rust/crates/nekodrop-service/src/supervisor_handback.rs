@@ -12,6 +12,7 @@ impl Supervisor {
                 s.rt.net
                     .as_ref()
                     .map(|n| n.ssid.clone())
+                    .or_else(|| Some(s.rt.windows_ssid.clone()).filter(|n| !n.is_empty()))
                     .or_else(|| {
                         s.rt.known
                             .all()

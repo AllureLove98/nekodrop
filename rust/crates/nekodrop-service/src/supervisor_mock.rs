@@ -158,7 +158,7 @@ impl HardwareBackend for MockHardwareBackend {
     fn restore(
         &self,
         _: &CardInfo,
-        _: &str,
+        preferred: &str,
         r: Option<bool>,
         connect: bool,
         _: &dyn Fn() -> bool,
@@ -169,6 +169,7 @@ impl HardwareBackend for MockHardwareBackend {
         }
         self.record("restore-wlan");
         if connect {
+            self.state().ops.push(format!("prefer {preferred}"));
             self.record("connect-default")
         }
         !std::mem::take(&mut self.state().restore_fail)
@@ -429,7 +430,47 @@ fn modes() {
     s.tick(t);
     assert_eq!(s.snapshot()["concurrentFallback"], "enterprise");
     assert_eq!(s.snapshot()["effectiveMode"], "ondemand");
-    assert!(!h.state().proxy)
+    assert!(!h.state().proxy);
+    // On demand, the hand-back returns to the network Windows was on (#473).
+    s.tick(t);
+    s.handle_command(1, &json!({"do":"wake"}));
+    s.tick(t + sec(1));
+    h.line("ready on channel 6");
+    s.tick(t + sec(2));
+    assert!(h.state().proxy);
+    s.tick(t + sec(200));
+    s.tick(t + sec(201));
+    assert!(!h.state().proxy);
+    h.ordered(&["prefer Campus", "connect-default"]);
+}
+/// The periodic "wifi: connected, ..." statistics must not read as a lost connection:
+/// in 3.0.5-alpha they did, and the service scanned, joined again and restarted the radio
+/// about every 40 s.
+#[cfg_attr(test, test)]
+fn wifi_statistics_keep_the_connection() {
+    let (s, h, t) = setup(ServiceConfig::default(), ChipKind::Iwx);
+    h.state().current = Some(WlanNetwork {
+        ssid: "Home".into(),
+        security: "WPA2-Personal".into(),
+        passphrase: Some("password".into()),
+        channel: 36,
+        ..Default::default()
+    });
+    s.boot();
+    s.tick(t);
+    h.line("ready on channel 6");
+    h.line("event: wifi connected");
+    s.tick(t + sec(1));
+    assert_eq!(s.snapshot()["wifi"], "connected");
+    let generation = h.state().generation;
+    for n in (6..180).step_by(5) {
+        h.line("wifi: connected, 1352 packets in, 1450 out; frames to the AP 1457 submitted");
+        s.tick(t + sec(n));
+        assert_eq!(s.snapshot()["wifi"], "connected");
+    }
+    let m = h.state();
+    assert_eq!(m.generation, generation);
+    assert!(!m.ops.iter().any(|o| o.starts_with("scan")), "{:?}", m.ops)
 }
 #[cfg_attr(test, test)]
 fn watchdog() {
@@ -681,7 +722,11 @@ fn control_contract() {
 #[cfg_attr(test, test)]
 fn sleep_and_wake() {
     let cfg = |off_bus| ServiceConfig {
-        mode: if off_bus { NetMode::Off } else { NetMode::Concurrent },
+        mode: if off_bus {
+            NetMode::Off
+        } else {
+            NetMode::Concurrent
+        },
         card_off_bus: off_bus,
         ..Default::default()
     };
@@ -721,6 +766,7 @@ pub fn selftest() {
     demand();
     modes();
     watchdog();
+    wifi_statistics_keep_the_connection();
     commands();
     manual_join();
     retry_and_cancel();

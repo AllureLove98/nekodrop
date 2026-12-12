@@ -24,6 +24,7 @@ mod process_runner;
 mod radio_backends;
 mod radio_launch_dump;
 mod radio_plugin_host;
+mod service_log;
 mod station_dns;
 mod storage;
 mod supervisor;
@@ -82,13 +83,10 @@ fn run_give_back() -> std::process::ExitCode {
     if let Some(c) = card::find(None) {
         if let Some(wlan_id) = c.network_interface_id {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            let _ = wlan_backup::restore(
-                &default_data_dir(),
-                wlan_id,
-                &c.instance_id,
-                None,
-                &|| std::time::Instant::now() >= deadline,
-            );
+            let _ =
+                wlan_backup::restore(&default_data_dir(), wlan_id, &c.instance_id, None, &|| {
+                    std::time::Instant::now() >= deadline
+                });
         }
     }
     std::process::ExitCode::SUCCESS
@@ -276,9 +274,15 @@ async fn run_service_loop(
     let pipe = Arc::new(ControlPipeServer::new());
     let pipe_for_cb = pipe.clone();
     let logs = pipe.clone();
+    let file = Arc::new(service_log::ServiceLog::open(default_data_dir()));
+    file.line(&format!("service {} starting", env!("CARGO_PKG_VERSION")));
+    let lines = file.clone();
     let sup = Arc::new(
         Supervisor::new(cfg, &plugins)
-            .with_log_callback(Arc::new(move |line| logs.broadcast_log(line)))
+            .with_log_callback(Arc::new(move |line| {
+                lines.line(line);
+                logs.broadcast_log(line)
+            }))
             .with_state_callback(Arc::new(move |snap| pipe_for_cb.broadcast_state(snap))),
     );
 
@@ -339,7 +343,10 @@ async fn run_service_loop(
             )
             .await;
         done.store(true, std::sync::atomic::Ordering::Release);
-        worker.await.map_err(std::io::Error::other)?;
+        let stopped = worker.await;
+        file.line("service stopped");
+        file.close();
+        stopped.map_err(std::io::Error::other)?;
         result
     }
     #[cfg(not(windows))]
@@ -365,9 +372,26 @@ fn run_windows_service() -> windows_service::Result<()> {
     fn my_service_main(_arguments: Vec<OsString>) {
         let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
         let (wake_tx, wake_rx) = tokio::sync::watch::channel(None);
+        // Giving the card back takes seconds. Without "stop pending", Windows calls the
+        // stop failed and an installer may go on while the service still runs.
+        let stopping = Arc::new(std::sync::OnceLock::<
+            service_control_handler::ServiceStatusHandle,
+        >::new());
+        let stop_status = stopping.clone();
         let status_handle =
             match service_control_handler::register(SERVICE_NAME, move |ev| match ev {
                 ServiceControl::Stop | ServiceControl::Shutdown => {
+                    if let Some(h) = stop_status.get() {
+                        let _ = h.set_service_status(ServiceStatus {
+                            service_type: ServiceType::OWN_PROCESS,
+                            current_state: ServiceState::StopPending,
+                            controls_accepted: ServiceControlAccept::empty(),
+                            exit_code: ServiceExitCode::Win32(0),
+                            checkpoint: 1,
+                            wait_hint: Duration::from_secs(120),
+                            process_id: None,
+                        });
+                    }
                     let _ = stop_tx.send(true);
                     ServiceControlHandlerResult::NoError
                 }
@@ -383,6 +407,7 @@ fn run_windows_service() -> windows_service::Result<()> {
                 Ok(h) => h,
                 Err(_) => return,
             };
+        let _ = stopping.set(status_handle);
 
         let _ = status_handle.set_service_status(ServiceStatus {
             service_type: ServiceType::OWN_PROCESS,

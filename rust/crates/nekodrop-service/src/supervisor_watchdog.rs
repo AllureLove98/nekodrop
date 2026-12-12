@@ -93,12 +93,19 @@ impl SupervisorInner {
                 {
                     self.rt.dma_until = Some(now + seconds(60))
                 }
+                self.note(format!("last failure: {}", self.detail));
                 self.detail = "the radio keeps failing".into()
             }
+            self.note(format!("{}; giving the card back", self.detail));
             self.rt.hold = true;
             self.stop()
         } else {
-            self.rt.retry_at = Some(now + seconds((5u64 << self.rt.retries).min(30)))
+            let wait = (5u64 << self.rt.retries).min(30);
+            self.note(format!(
+                "start failed: {}; trying again in {wait} s",
+                self.detail
+            ));
+            self.rt.retry_at = Some(now + seconds(wait))
         }
     }
     fn fallback(&self, now: Instant) -> bool {
@@ -220,6 +227,11 @@ impl SupervisorInner {
                 || age(now, self.last_use)
                     > seconds(self.config.idle_seconds.clamp(15, 600) as u64))
         {
+            self.note(if quick {
+                "stopping: the transfer is done"
+            } else {
+                "stopping: idle"
+            });
             self.passive_wake_gate.begin_hand_back(now, quick);
             self.stop();
             return;
@@ -234,6 +246,10 @@ impl SupervisorInner {
                 self.rt.peer = None;
                 self.rt.avoid5 = true;
                 self.config.peer_channel = 0;
+                self.note(format!(
+                    "channel {} is not usable here; moving to 6",
+                    self.channel
+                ));
                 self.queue(Work::Launch(6));
                 return;
             }
@@ -247,6 +263,7 @@ impl SupervisorInner {
                         age(now, self.last_awdl_heard),
                     )
                 {
+                    self.note(format!("peer uses channel {ch}; moving there"));
                     self.queue(Work::Launch(ch));
                     return;
                 }
@@ -458,6 +475,9 @@ impl Supervisor {
                             );
                             if next > 0 {
                                 s.rt.stall = Some(now);
+                                s.note(format!(
+                                    "the radio stopped sending; restarting it on channel {next}"
+                                ));
                                 s.queue(Work::Launch(next));
                                 changed = true
                             }
@@ -582,6 +602,7 @@ impl Supervisor {
             self.log("Windows woke from sleep; checking the Wi-Fi card again")
         }
         self.probe(now);
+        self.log_notes();
         let (work, epoch, commands) = {
             let mut s = self.lock();
             (
@@ -623,6 +644,7 @@ impl Supervisor {
                 }
             }
         }
+        self.log_notes();
         let snap = self.snapshot();
         if snap != before {
             self.emit_change(&snap)

@@ -72,7 +72,8 @@ impl SupervisorInner {
             return "the network name or password contains invalid characters";
         }
         if let Some(p) = pw {
-            if !((8..=63).contains(&p.encode_utf16().count()) || (p.len() == 64 && p.bytes().all(|v| v.is_ascii_hexdigit())))
+            if !((8..=63).contains(&p.encode_utf16().count())
+                || (p.len() == 64 && p.bytes().all(|v| v.is_ascii_hexdigit())))
             {
                 return "the password must be 8 to 63 characters";
             }
@@ -194,6 +195,15 @@ impl SupervisorInner {
         self.rt.user_off = false;
         self.wifi_error.clear();
         self.ssid = ssid.into();
+        self.note(format!(
+            "Wi-Fi: joining \"{ssid}\" ({}, channel {})",
+            if auto {
+                "auto-connect"
+            } else {
+                "chosen in nekodrop"
+            },
+            self.rt.net.as_ref().map_or(0, |n| n.channel)
+        ));
         self.relaunch();
         ""
     }
@@ -242,7 +252,8 @@ impl SupervisorInner {
             || wired
             || self
                 .rt
-                .down.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(20))
+                .down
+                .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(20))
             || self.traits().slow_scan
                 && now.saturating_duration_since(self.last_use) <= Duration::from_secs(10)
         {
@@ -371,9 +382,11 @@ impl Supervisor {
             if s.rt.retained && s.rt.failures >= 4 {
                 s.stop()
             } else if s.rt.failures == 4 {
+                s.note("the gateway does not answer; joining Wi-Fi again");
                 s.rt.commands.push_back("rejoin".into())
             } else if s.rt.failures >= 8 {
                 s.rt.failures = 0;
+                s.note("the gateway still does not answer; restarting the radio");
                 s.relaunch()
             }
         }

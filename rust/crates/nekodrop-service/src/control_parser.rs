@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Dual-track parser for radio daemon output lines:
 //! - NPP-Radio v1 JSON-Lines (`{"v":1,"event":"ready","channel":149}`)
-//! - Legacy plain-text radio output (`ready on channel 149`, `rx: ...`, `tx: ...`, `wifi: ...`)
+//! - Legacy plain-text radio output (`ready on channel 149`, `rx: ...`, `tx: ...`)
 
 use regex::Regex;
 use serde_json::Value;
@@ -269,15 +269,8 @@ fn parse_legacy_line(text: &str, events: &mut Vec<RadioControlEvent>) {
         return;
     }
 
-    if let Some(rest) = text.strip_prefix("wifi: ") {
-        let state = rest.trim();
-        if !state.is_empty() {
-            events.push(RadioControlEvent::Wifi {
-                state: state.to_string(),
-            });
-        }
-        return;
-    }
+    // "wifi: connected, 1352 packets in, ..." is the periodic statistics line, not a
+    // state: the state comes as "event: wifi <state>" (or the JSON "wifi" event).
 
     if let Some(rest) = text.strip_prefix("scan: ") {
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -410,5 +403,16 @@ mod tests {
                 tx_failed: Some(5),
             }]
         );
+    }
+
+    #[test]
+    fn wifi_statistics_line_is_not_a_state() {
+        for line in [
+            "radio: 08:14:33.100 radio: wifi: connected, 1352 packets in, 1450 out; frames to the AP 1457 submitted",
+            "wifi: connected, 1352 packets in, 1450 out; frames to the AP 1457 sent, 1456 acked",
+            "wifi: joining, 0 packets in, 0 out; frames to the AP 0 submitted",
+        ] {
+            assert_eq!(parse_radio_line(line), vec![], "{line}");
+        }
     }
 }

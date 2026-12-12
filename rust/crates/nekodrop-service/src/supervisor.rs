@@ -155,6 +155,10 @@ struct SupervisorRuntime {
     version: u64,
     card: Option<CardInfo>,
     radio_before: Option<bool>,
+    /// Why the card is being started, moved or returned; `tick` logs them.
+    notes: Vec<String>,
+    /// The network Windows was on when the card was last taken, to go back to (#473).
+    windows_ssid: String,
     slow_scans: u32,
     proxy_ready: bool,
     awdl_started: bool,
@@ -214,6 +218,8 @@ impl SupervisorRuntime {
             version: 0,
             card: None,
             radio_before: None,
+            notes: vec![],
+            windows_ssid: String::new(),
             slow_scans: 0,
             proxy_ready: false,
             awdl_started: false,
@@ -330,6 +336,11 @@ impl SupervisorInner {
             && self.concurrent_fallback.is_empty()
             && !self.rt.hold
             && self.config.unsupported_networks.is_empty()
+    }
+    fn note(&mut self, line: impl Into<String>) {
+        if self.rt.notes.len() < 32 {
+            self.rt.notes.push(line.into())
+        }
     }
     fn queue(&mut self, w: Work) {
         self.rt.epoch += 1;
@@ -595,7 +606,10 @@ impl Supervisor {
     }
 
     pub fn snapshot(&self) -> Value {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).snapshot()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot()
     }
 
     /// Windows woke from sleep at `at`, which may have cut the card's power. The
@@ -610,7 +624,11 @@ impl Supervisor {
     }
 
     pub fn profile_count(&self) -> usize {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).profiles.len()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .profiles
+            .len()
     }
 
     fn emit_change(&self, snap: &Value) {
@@ -645,7 +663,11 @@ impl Supervisor {
         self.publish()
     }
     fn wait_restore(&self) {
-        let task = self.reconnect.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let task = self
+            .reconnect
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         if let Some(task) = task {
             let _ = task.join();
         }
@@ -679,6 +701,12 @@ impl Supervisor {
     }
     fn save(&self, s: &SupervisorInner) {
         self.hw.persist(&s.config)
+    }
+    fn log_notes(&self) {
+        let notes = std::mem::take(&mut self.lock().rt.notes);
+        for n in notes {
+            self.log(&n)
+        }
     }
     fn log(&self, line: &str) {
         if let Some(cb) = &self.log_cb {

@@ -13,7 +13,8 @@ pub const RECORD_BYTES: u64 = 512;
 pub const FILE_MODE: u32 = 0o100644;
 pub const DIRECTORY_MODE: u32 = 0o040755;
 const PORTABLE_MAGIC: &[u8; 6] = b"070707";
-const MAX_PORTABLE_BYTES: u64 = 8u64.pow(11) - 1;
+/// The size field has 11 octal digits: the largest member is one byte under 8 GiB.
+pub const MAX_PORTABLE_BYTES: u64 = 8u64.pow(11) - 1;
 
 #[derive(Debug)]
 pub struct CpioError(pub String);

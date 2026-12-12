@@ -65,6 +65,7 @@ static class SendRules
         }
         if (reason == "same_name") return SameNameProblem(list);
         if (reason == "unreadable") return UnreadableProblem(list.FirstOrDefault() ?? "");
+        if (reason == "too_large") return TooLargeProblem(list.FirstOrDefault(IsTooLarge) ?? list.FirstOrDefault() ?? "");
         return null;
     }
 
@@ -93,6 +94,7 @@ static class SendRules
         "not_a_link" => L.T("send.unsupportedType"),
         "same_name" => L.T("send.sameNameShort"),
         "unreadable" => L.T("send.unreadableShort"),
+        "too_large" => L.T("send.tooLargeShort"),
         "mta_v1_receive_only" => L.T("dev.mtaV1"),
         _ => L.F("send.genericFailure", reason),
     };
@@ -207,6 +209,24 @@ static class SendRules
             L.T("send.fileTitle"),
             L.F("send.unreadableLead", name),
             L.T("send.unreadableBody"));
+    }
+
+    /// <summary>AirDrop's archive format stores a file's size in 11 octal digits, so 8 GiB does not fit (#476).</summary>
+    const long AirDropFileLimit = 1L << 33;
+
+    static bool IsTooLarge(string path)
+    {
+        try { return new FileInfo(path).Length >= AirDropFileLimit; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
+    static SendProblem TooLargeProblem(string path)
+    {
+        var name = Name(path);
+        return new SendProblem(SendProblemKind.TooLarge, name,
+            L.T("send.fileTitle"),
+            L.F("send.tooLargeLead", name),
+            L.T("send.tooLargeBody"));
     }
 
     static SendProblem? SameNameProblem(IEnumerable<string> paths)

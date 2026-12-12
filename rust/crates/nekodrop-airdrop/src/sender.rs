@@ -102,6 +102,10 @@ pub fn outgoing(paths: &[String]) -> Result<Vec<OutgoingFile>, (&'static str, St
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
             .ok_or_else(|| ("not_a_file", format!("{raw} is not a file")))?;
+        // The archive cannot carry it. Say so now, not after the receiver accepted (#476).
+        if meta.len() > cpio::MAX_PORTABLE_BYTES {
+            return Err(("too_large", format!("{raw} is 8 GiB or larger")));
+        }
         if !seen.insert(casefold(&name)) {
             return Err(("same_name", "two of the files have the same name".into()));
         }
@@ -764,6 +768,27 @@ mod tests {
         assert!(file_icon(Some(&b64(8))).is_none());
         assert!(file_icon(Some("not base64 at all, really not!!")).is_none());
         assert!(file_icon(None).is_none());
+    }
+
+    /// cpio cannot hold 8 GiB in one entry: refused before asking the receiver (#476).
+    #[test]
+    fn refuses_a_file_the_archive_cannot_carry() {
+        assert_eq!(cpio::MAX_PORTABLE_BYTES, 8 * 1024 * 1024 * 1024 - 1);
+        let dir = std::env::temp_dir().join(format!("nekodrop-large-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("film.mkv");
+        let f = std::fs::File::create(&path).unwrap();
+        // NTFS allocates this without writing it; a disk without the room skips the check.
+        let sized = f.set_len(cpio::MAX_PORTABLE_BYTES + 1).is_ok();
+        let big = outgoing(&[path.to_string_lossy().into_owned()]);
+        f.set_len(10).unwrap();
+        let small = outgoing(&[path.to_string_lossy().into_owned()]);
+        drop(f);
+        let _ = std::fs::remove_dir_all(&dir);
+        if sized {
+            assert_eq!(big.err().map(|e| e.0), Some("too_large"));
+        }
+        assert_eq!(small.unwrap()[0].size, 10);
     }
 
     #[test]

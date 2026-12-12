@@ -491,14 +491,24 @@ pub fn scan(id: Uuid) -> Result<(), u32> {
     let h = open()?;
     unsafe { ok(WlanScan(h.0, &id.to_bytes_le(), 0, 0, 0)) }
 }
-pub fn connect_default(id: Uuid, preferred: &str, cancel: &dyn Fn() -> bool) -> bool {
-    let profiles = saved_profiles(id);
-    let Some(n) = profiles
+/// The Windows profile to connect: `preferred` when Windows has it. `saved` holds only the
+/// personal and open ones, so an 802.1X network is found by its profile name (#473).
+fn default_profile(saved: &[SavedProfile], names: Vec<String>, preferred: &str) -> Option<String> {
+    saved
         .iter()
-        .min_by_key(|p| (p.ssid != preferred, !p.auto_connect, p.hidden))
+        .find(|p| p.ssid == preferred)
         .map(|p| p.name.clone())
-        .or_else(|| profile_names(id).into_iter().min_by_key(|n| n != preferred))
-    else {
+        .or_else(|| names.iter().find(|n| *n == preferred).cloned())
+        .or_else(|| {
+            saved
+                .iter()
+                .min_by_key(|p| (!p.auto_connect, p.hidden))
+                .map(|p| p.name.clone())
+        })
+        .or_else(|| names.into_iter().next())
+}
+pub fn connect_default(id: Uuid, preferred: &str, cancel: &dyn Fn() -> bool) -> bool {
+    let Some(n) = default_profile(&saved_profiles(id), profile_names(id), preferred) else {
         return false;
     };
     let w = wide(&n);
@@ -646,6 +656,32 @@ pub fn wired_up() -> bool {
 }
 #[cfg_attr(test, test)]
 pub fn selftest() {
+    let saved = |ssid: &str, auto_connect| SavedProfile {
+        ssid: ssid.into(),
+        name: format!("{ssid} profile"),
+        auto_connect,
+        ..Default::default()
+    };
+    let home = [saved("Cafe", false), saved("Home", true)];
+    let names = || {
+        vec![
+            "Cafe profile".into(),
+            "Campus".into(),
+            "Home profile".into(),
+        ]
+    };
+    for (preferred, want) in [
+        ("Cafe", "Cafe profile"),
+        ("Campus", "Campus"),
+        ("gone", "Home profile"),
+        ("", "Home profile"),
+    ] {
+        assert_eq!(
+            default_profile(&home, names(), preferred).as_deref(),
+            Some(want)
+        );
+    }
+    assert_eq!(default_profile(&[], vec![], "Home"), None);
     for auth in ["open", "OWE", "WPA2PSK", "WPA3SAE"] {
         let open = matches!(auth, "open" | "OWE");
         let p = SavedProfile {
