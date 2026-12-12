@@ -175,7 +175,7 @@ DIFF = r'''--- a/CMakeLists.txt
      /* Kick the beacon queue; completion is the caller-polled bcn-valid latch
       * (REG_FIFOPAGE_CTRL_2+1 bit7), same as the USB rsvd-page contract. */
      _t.mmio_write<uint8_t>(
-@@ -311,27 +324,172 @@
+@@ -311,27 +324,144 @@
      return static_cast<int>(len);
    }
  
@@ -196,9 +196,6 @@ DIFF = r'''--- a/CMakeLists.txt
 +    r.wp = (r.wp + 1) % r.len;
 +    kick_queue(r);
 +    const bool drained = wait_drained(r, queue, timeout_ms);
-+    ++_dbg_big;
-+    ++_dbg_tx;
-+    dbg_tick(queue, r);
 +    return drained ? static_cast<int>(len) : -1;
 +  }
 +
@@ -232,27 +229,7 @@ DIFF = r'''--- a/CMakeLists.txt
 +                            static_cast<uint16_t>(r.wp & TRX_BD_IDX_MASK));
 +    r.told = r.wp;
 +  }
-+  ++_dbg_tx;
-+  dbg_tick(queue, r);
 +  return static_cast<int>(len);
-+}
-+
-+void PcieDma88xx::dbg_tick(int queue, const TxRing &r) {
-+  const auto now = std::chrono::steady_clock::now();
-+  const long long ms =
-+      std::chrono::duration_cast<std::chrono::milliseconds>(now - _dbg_t0).count();
-+  if (ms < 2000)
-+    return;
-+  const long long tx_fps = static_cast<long long>(_dbg_tx * 1000 / ms);
-+  const long long rx_fps = static_cast<long long>(_dbg_rx * 1000 / ms);
-+  const long long wait_us =
-+      _dbg_waits ? static_cast<long long>(_dbg_wait_us / _dbg_waits) : 0;
-+  _logger->info(
-+      "PcieTransport: dbg tx {} frames/s q{} lag {} waits {} x {}us big {} | rx {} frames/s",
-+      tx_fps, queue, (r.wp + r.len - r.hw_rp) % r.len, _dbg_waits, wait_us, _dbg_big,
-+      rx_fps);
-+  _dbg_t0 = now;
-+  _dbg_tx = _dbg_big = _dbg_waits = _dbg_wait_us = _dbg_rx = 0;
 +}
 +
 +/* Rings the doorbell for one queue if frames are still untold. */
@@ -290,11 +267,6 @@ DIFF = r'''--- a/CMakeLists.txt
 +    }
 +    sleep_us(20);
 +  }
-+  ++_dbg_waits;
-+  _dbg_wait_us += static_cast<uint64_t>(
-+      std::chrono::duration_cast<std::chrono::microseconds>(
-+          std::chrono::steady_clock::now() - started)
-+          .count());
 +  return ok;
 +}
 +
@@ -356,7 +328,7 @@ DIFF = r'''--- a/CMakeLists.txt
  void PcieDma88xx::rx_loop(
      const std::function<void(const uint8_t *, int)> &on_data,
      const std::function<bool()> &should_stop) {
-@@ -354,11 +512,17 @@
+@@ -354,11 +484,17 @@
           * edge (the ring index re-check above makes a spurious/late wake
           * harmless); always drain the eventfd counter and W1C the HISR so the
           * next frame generates a fresh edge. */
@@ -374,7 +346,7 @@ DIFF = r'''--- a/CMakeLists.txt
          _t.mmio_write<uint32_t>(RTK_PCI_HISR0,
                                  _t.mmio_read<uint32_t>(RTK_PCI_HISR0));
          continue;
-@@ -367,6 +531,11 @@
+@@ -367,6 +503,11 @@
        continue;
      }
      std::atomic_thread_fence(std::memory_order_acquire);
@@ -386,11 +358,9 @@ DIFF = r'''--- a/CMakeLists.txt
      while (_rx.rp != hw_wp && !should_stop()) {
        const uint8_t *buf = _rx.bufs + static_cast<size_t>(_rx.rp) * _rx_buf_size;
        /* Exactly one MPDU per RX BD on PCIe (no USB aggregation): usable length
-@@ -385,10 +554,18 @@
-       arm_rx_bd(_rx.rp); /* return the slot to hardware */
+@@ -386,9 +527,15 @@
        _rx.rp = (_rx.rp + 1) % _rx.len;
        ++reaped;
-+      ++_dbg_rx;
        std::atomic_thread_fence(std::memory_order_release);
 +      if (++given_back >= kRxGiveBackBatch) {
 +        _t.mmio_write<uint16_t>(RTK_PCI_RXBD_IDX_MPDUQ,
@@ -402,7 +372,6 @@ DIFF = r'''--- a/CMakeLists.txt
        _t.mmio_write<uint16_t>(RTK_PCI_RXBD_IDX_MPDUQ,
                                static_cast<uint16_t>(_rx.rp & TRX_BD_IDX_MASK));
 -    }
-+    dbg_tick(Q_BE, _tx[Q_BE]);
    }
    if (msi)
      _t.mmio_write<uint32_t>(RTK_PCI_HIMR0, 0); /* re-mask on exit */
@@ -476,15 +445,10 @@ DIFF = r'''--- a/CMakeLists.txt
      uint16_t reg_desa = 0, reg_num = 0, reg_idx = 0;
    };
    struct RxRing {
-@@ -79,14 +104,30 @@
+@@ -79,12 +104,20 @@
    };
  
    void arm_rx_bd(uint32_t idx);
-+  /* Temporary throughput instrumentation: one line every two seconds telling
-+   * frames/s, the ring lag (write pointer minus hardware read pointer), how
-+   * often the pipeline waited and for how long, and how many frames took the
-+   * whole-area path. Removed once the link's bottleneck is known. */
-+  void dbg_tick(int queue, const TxRing &r);
 +  /* Rings the doorbell for one queue if the caller's frames are still untold. */
 +  bool kick_queue(TxRing &r);
 +  /* Waits until at least one of the TX_SLOTS bounce slots is free, reading the
@@ -501,12 +465,7 @@ DIFF = r'''--- a/CMakeLists.txt
 +  bool _kick_deferred = false;
    TxRing _tx[Q_MAX];
    RxRing _rx;
-+  /* Instrumentation counters (see dbg_tick). */
-+  std::chrono::steady_clock::time_point _dbg_t0 = std::chrono::steady_clock::now();
-+  uint64_t _dbg_tx = 0, _dbg_big = 0, _dbg_waits = 0, _dbg_wait_us = 0, _dbg_rx = 0;
  };
- 
- } /* namespace devourer */
 --- a/src/PcieTransport.cpp
 +++ b/src/PcieTransport.cpp
 @@ -4,7 +4,8 @@
