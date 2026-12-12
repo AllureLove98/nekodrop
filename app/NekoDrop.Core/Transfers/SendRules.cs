@@ -11,6 +11,7 @@ enum SendProblemKind
     Unreadable,
     SameName,
     TooManyAttachments,
+    TooLarge,
 }
 
 /// <summary>One file-type reason, with the exact wording the warning window shows.</summary>

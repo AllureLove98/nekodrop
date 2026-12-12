@@ -275,7 +275,7 @@ async fn run_service_loop(
     let pipe_for_cb = pipe.clone();
     let logs = pipe.clone();
     let file = Arc::new(service_log::ServiceLog::open(default_data_dir()));
-    file.line(&format!("service {} starting", env!("CARGO_PKG_VERSION")));
+    file.line("service starting");
     let lines = file.clone();
     let sup = Arc::new(
         Supervisor::new(cfg, &plugins)

@@ -199,6 +199,8 @@ impl SupervisorInner {
             "Wi-Fi: joining \"{ssid}\" ({}, channel {})",
             if auto {
                 "auto-connect"
+            } else if cmd["inherited"] == true {
+                "inherited from Windows"
             } else {
                 "chosen in nekodrop"
             },

@@ -6,6 +6,22 @@
 
 ---
 
+## v3.0.6 (Preview / 预览版)
+
+> Rust 重构版的第一个预览版，包含测试版 v3.0.5-alpha 的全部改动，并修复它的问题。装过 v3.0.5-alpha 的请务必更新。 / The first preview of the Rust rewrite, with everything in v3.0.5-alpha and fixes for it. If you installed v3.0.5-alpha, please update.
+
+- **修复 v3.0.5-alpha 每隔约 40 秒断一次网**：服务把网卡的统计信息当成了 Wi-Fi 状态，以为没连上，于是反复扫描、重连、重启网卡；Wi-Fi 窗口也一直显示「正在连接」和一长串英文。 / **Fixed the network dropping about every 40 seconds in v3.0.5-alpha**: the service read the radio's statistics as the Wi-Fi state, thought Wi-Fi was down, and kept scanning, joining and restarting the card. The Wi-Fi window also stayed on "Connecting" with a long line of raw text.
+- **交还网卡后回到原来的 Wi-Fi**（[#473](https://github.com/zheznanohana/nekodrop/issues/473)，感谢 @yuchengzhu24）：之前可能让 Windows 去连另一个已保存、但不在附近的网络，校园网和企业网（802.1X）尤其容易遇到。 / **Windows goes back to the Wi-Fi it was on** when the card is returned (#473, thanks @yuchengzhu24). It could be sent to another saved network that was out of range, most often on campus and enterprise (802.1X) networks.
+- **发送 8 GB 及以上的文件时直接说明原因**（[#476](https://github.com/zheznanohana/nekodrop/issues/476)，感谢 @caixiaohu1641687398）：AirDrop 发送用的打包格式放不下这么大的单个文件，之前要等对方点了接受才失败。 / **Files of 8 GB or more are refused up front, with the reason** (#476, thanks @caixiaohu1641687398). The archive format used for AirDrop sends cannot hold one, and the send used to fail only after the receiver accepted.
+- **诊断报告重新包含网卡服务的日志**：v3.0.5-alpha 没有写这份日志。现在还会记下每次启动和停止网卡的原因。 / **Diagnostic reports include the Wi-Fi service's log again**, which v3.0.5-alpha did not write. It now also records why the card was started or stopped.
+- 停止服务时不再被 Windows 误报为失败。 / Stopping the service is no longer reported as a failure by Windows.
+- RTL8822CE：去掉每 2 秒写一行的调试日志（[#475](https://github.com/zheznanohana/nekodrop/pull/475)，感谢 @mitang-tal）。 / RTL8822CE: removed a debug line written to the log every 2 seconds (#475, thanks @mitang-tal).
+
+**贡献者 / Contributors**
+
+- [@Futaoj](https://github.com/Futaoj)：Rust 重构 / the Rust rewrite（#460）。
+- [@mitang-tal](https://github.com/mitang-tal)：#475。
+
 ## v3.0.5-alpha (Alpha / 测试版)
 
 - Windows：桌面端通过 Rust 守护进程启动协议工作进程。安装包不再携带 Python 运行时、Python 桥接脚本或旧版 .NET 服务，不提供旧引擎回退。
