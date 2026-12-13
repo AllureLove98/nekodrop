@@ -1,15 +1,21 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.3`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.4`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
 
-## v3.1.4 (Preview / 预览版)
+## v3.1.5 (Preview / 预览版)
+
+- **小米互传：发送时不再因为「clear SDK control」中断**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的报告）：有些手机会先发一小段未加密的数据，换成 Rust 引擎后，nekodrop 一收到它就让整次传输失败。现在和以前一样跳过，继续连接。 / **Xiaomi Share no longer stops with "clear SDK control" when sending** (#487, thanks @YJMAII for the report). Some phones first send a short unencrypted frame, and since the move to the Rust engine nekodrop failed the whole transfer on it. It is skipped again, as before.
+- **BE211：连续发送时第二次不再变慢**（[#488](https://github.com/zheznanohana/nekodrop/pull/488)，感谢 @Kaleidoscope-C）：隔几秒再发一次时，会继续使用已经协商好的快速传输。 / **BE211: a second send right after the first stays fast** (#488, thanks @Kaleidoscope-C). It reuses the fast transfer mode that was already agreed instead of asking for it again.
+- **清理旧版留下的两个 Clash 快捷方式**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan）：2.5 和 2.6 版放在开始菜单里的「enable / disable Clash TUN switching」，更新或卸载时会一并删除。 / **Two leftover Clash shortcuts are cleaned up** (#481, thanks @loikuan). Updating or uninstalling now removes the "enable / disable Clash TUN switching" entries that 2.5 and 2.6 put in the Start menu.
+
+## v3.1.4 (Stable / 稳定版)
 
 - **AX201（`8086:7A70`，子系统 `00748086`）默认恢复 80 MHz，遇卡顿再自动切 20 MHz**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @yamabuki-saaya 的对照日志）：这款网卡在不同机型上表现不一致，之前统一锁定 20 MHz 后，原本 80 MHz 正常的机器反而收不到 iPhone 的宽频数据帧、握手超时。现在 `7A70:00748086` 默认使用 80 MHz，仅在实际检测到 5 GHz 发送停滞时自动切换并记住 20 MHz；`7AF0:00748086` 保持 20 MHz 不变。 / **Intel AX201 (`8086:7A70`, subsystem `00748086`) starts at 80 MHz again and drops to 20 MHz only if TX stalls** (#478, thanks @yamabuki-saaya for the side-by-side logs). Machines with this ID do not all behave the same: forcing 20 MHz broke ones that worked at 80 MHz by preventing reception of wide-channel iPhone frames during TLS handshake. `7A70:00748086` now starts at 80 MHz and switches to 20 MHz automatically (and remembers it) only if a 5 GHz TX stall occurs; `7AF0:00748086` stays at 20 MHz.
-- **未开启小米妙享时不再在启动时报错或刷屏日志**（[#484](https://github.com/zheznanohana/nekodrop/issues/484)，感谢 @diao123886 的日志）：此前只开启 AirDrop 时，客户端仍会尝试启动未启用的 `xiaomi-lyra` 并留下 `xiaomi-lyra startup failed` 与 `Rust protocol.look: protocol is not active`。现在未开启的协议不会尝试启动，也不会再刷屏。 / **Disabled Xiaomi Lyra no longer fails at startup or spams engine logs** (#484, thanks @diao123886 for the logs). On AirDrop-only setups, the client still tried to start the disabled `xiaomi-lyra` protocol, logging `xiaomi-lyra startup failed` and repeated `Rust protocol.look: protocol is not active` entries. Disabled protocols are now skipped cleanly.
+- **未开启小米妙享时不再在启动时报错或刷屏日志**（[#484](https://github.com/zheznanohana/nekodrop/issues/484)，感谢 @Altair16823 的日志）：此前只开启 AirDrop 时，客户端仍会尝试启动未启用的 `xiaomi-lyra` 并留下 `xiaomi-lyra startup failed` 与 `Rust protocol.look: protocol is not active`。现在未开启的协议不会尝试启动，也不会再刷屏。 / **Disabled Xiaomi Lyra no longer fails at startup or spams engine logs** (#484, thanks @Altair16823 for the logs). On AirDrop-only setups, the client still tried to start the disabled `xiaomi-lyra` protocol, logging `xiaomi-lyra startup failed` and repeated `Rust protocol.look: protocol is not active` entries. Disabled protocols are now skipped cleanly.
 - **并发模式读取当前 Wi-Fi 密钥更可靠，无法读取时正确回落到按需模式**（[#484](https://github.com/zheznanohana/nekodrop/issues/484)）：放宽了 Rust 服务读取 Windows 当前 Wi-Fi 配置文件时的解析限制；即便密钥无法明文读取，也不再误判为未连接 Wi-Fi 而空占网卡断网，同时补充了 Wi-Fi 继承与回落的诊断日志。 / **Concurrent Wi-Fi inheritance reads the current Windows profile more reliably and falls back cleanly instead of stranding the card offline** (#484). Relaxed profile XML key extraction in the Rust service, kept unreadable-key networks visible to the on-demand fallback path instead of treating Wi-Fi as disconnected, and added `Wi-Fi:` diagnostic log lines.
 - **主界面、发送窗口或访达窗口已在前台时，不再重复弹出 Windows 系统通知**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的建议）。 / **Suppress redundant Windows transfer toast notifications while the main radar, send, or Finder window is active in the foreground** (#481, thanks @loikuan).
 
