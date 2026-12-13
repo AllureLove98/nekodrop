@@ -633,6 +633,16 @@ int main(int argc, char **argv) {
       if constexpr (Dev::kCapabilities.supports_aggregate) return dev.agg_queued();
       else return 0u;
     };
+    /* A-MPDU frames go out with no rate from us: the firmware picks one rate for
+     * the whole chain from the TLC_MNG_CONFIG_CMD v6 table that agg_enable installs
+     * as soon as the peer agrees to Block Ack. With no rate table (or with CMD_RATE
+     * on every MPDU) it sent each MPDU on its own instead (measured on the BE211,
+     * 2026-12-13: 140 frames, 0 Block Acks, largest 0, 140 singles). transmit_agg
+     * keeps the optional rate argument for a port with its own rate control. */
+    const auto agg_transmit = [&](const std::vector<uint8_t> &qos, const TxRate &r) -> int {
+      (void)r;
+      return dev.transmit_agg(qos.data(), qos.size(), false);
+    };
     /* The card's channel flags; a backend that does not enforce passive
      * channels reads every channel as active (radio::channel_allows_tx). */
     const auto chan_flags = [&](uint8_t ch) -> uint32_t {
@@ -673,6 +683,10 @@ int main(int argc, char **argv) {
     }
     const bool yield_capable = ax203 || late_card;
     bool ma = false;
+    /* Sc/WH (BE211) asserts on a VHT80 2SS data frame; its ladder stays 1SS.
+     * Everything else keeps two streams. */
+    bool vht_1ss = false;
+    if constexpr (std::is_same_v<Dev, IwxDevice>) vht_1ss = dev.vht_single_stream();
     if constexpr (std::is_same_v<Dev, IwxDevice>) ma = dev.ma_card();
     /* Ma keeps Block Ack: declined, the iPhone sent no data frame at all
      * (hardware, 7E40, 2026-12-01). */
@@ -1057,10 +1071,18 @@ int main(int argc, char **argv) {
     constexpr size_t kQueueLimit = 4096; /* large uploads must not overflow at 1024 */
     unsigned inflight = 0;
     uint64_t resent = 0, gave_up = 0, uq_dropped = 0, missing_status = 0;
-    awdl::RateLadder ladder;
-    ladder.step = txc.initial_rate_step;
-    bool ladder_seeded = false;
     const bool wide80 = opt.channel > 14 && opt.width >= 80;
+    /* The BE211 (Sc/WH) sends at one stream, so the data rate is its only lever:
+     * on 80 MHz start at VHT MCS 4 rather than HT MCS 4 on 20 MHz. */
+    const unsigned ladder_base = (vht_1ss && wide80) ? 4u : txc.initial_rate_step;
+    /* A one-stream link loses about one frame in sixteen, which sits between the
+     * 5% "climb" and 20% "drop" rules, so the ladder never moved: measured
+     * 2026-12-12, rate step 0 (0 up, 1 down) and 3.3 MB/s sending. Let that card
+     * climb while up to one frame in ten fails; the 20% rule still drops back. */
+    const unsigned up_div = vht_1ss ? 10u : 20u;
+    awdl::RateLadder ladder;
+    ladder.step = ladder_base;
+    bool ladder_seeded = false;
     const auto rate_for_step = [&](unsigned st) -> TxRate {
       TxRate r;
       if (st == 0) {
@@ -1072,7 +1094,14 @@ int main(int argc, char **argv) {
       } else {
         r.kind = TxRate::Vht;
         r.mcs = awdl::kRateMcs[st];
-        r.nss = 2;
+        /* One stream on the BE211 (Sc/WH). Two streams is what the WH firmware
+         * asserts on: the first VHT80 2SS data frame raised LMAC
+         * ADVANCED_SYSASSERT (data1 held that frame's rate, 0x0011d317) and the
+         * card self-reset. VHT80 1SS keeps the 80 MHz airtime gain -- four times
+         * the HT40 frame rate at the same share of the channel -- without the
+         * second stream the firmware cannot take. The FM radio (BE200/BE201)
+         * keeps two streams: upstream measured 2SS clean on that firmware. */
+        r.nss = vht_1ss ? 1 : 2;
         r.wide80 = true;
       }
       return r;
@@ -1090,7 +1119,7 @@ int main(int argc, char **argv) {
         if (inflight) --inflight;
         tx.slot = -1;
         const uint64_t now = now_us();
-        if (f.data && tx.attempts == 1) ladder.note(acked, wide80);
+        if (f.data && tx.attempts == 1) ladder.note_with_limit(acked, wide80 ? 7u : 4u, up_div);
         if (acked) {
           tx.acked = true; /* the pump pops completed frames from the front */
           return;
@@ -1188,7 +1217,7 @@ int main(int argc, char **argv) {
           if (f.data) {
             if (!ladder_seeded && !opt.fixed_rate && awdl_dbm > -120 && ladder.ups == 0 && ladder.downs == 0 &&
                 ladder.ok == 0 && ladder.failed == 0) {
-              ladder.step = awdl::rssi_initial_rate_step(awdl_dbm, wide80, txc.initial_rate_step);
+              ladder.step = awdl::rssi_initial_rate_step(awdl_dbm, wide80, ladder_base);
               ladder_seeded = true;
             }
             f.rate = data_rate();
@@ -1747,6 +1776,7 @@ int main(int argc, char **argv) {
               (agg.peer_window < awdl::kBaWindowMax && agg.peer_window < hw_cap) ? agg.peer_window : hw_cap;
           bool agg_sent = false;
           std::vector<uint8_t> qos;
+          const TxRate agg_r = data_rate();
           while (agg.step == Agg::Agreed && !agg.wait.empty() && !agg.pause.paused && !draining &&
                  dev.agg_queued() < agg_cap) {
             if (!awdl::build_qos_data(agg.wait.front().data(), agg.wait.front().size(), 0, dev.agg_seq(), qos)) {
@@ -1754,7 +1784,7 @@ int main(int argc, char **argv) {
               agg.wait.pop_front();
               continue;
             }
-            if (dev.transmit_agg(qos.data(), qos.size(), false) < 0) break;
+            if (agg_transmit(qos, agg_r) < 0) break;
             agg.wait.pop_front();
             agg.last_agg_us = t;
             agg_sent = true;

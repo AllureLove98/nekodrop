@@ -440,6 +440,8 @@ bool IwxDevice::sta_associated(uint16_t aid, uint8_t dtim_period) {
     if (!nic_lock()) return false;
     int err = 0;
     if (_sta.width > 20) {
+      _log("station: widening channel " + std::to_string(_sta.channel) + " to " +
+           std::to_string(_sta.width) + " MHz for the associated AP");
       err = phy_cmd(kStaPhy, _sta.channel, _sta.width, IWX_FW_CTXT_ACTION_MODIFY);
       if (err) {
         _log("station: MLD wide PHY refused (" + std::to_string(err) + "), staying at 20 MHz");

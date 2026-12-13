@@ -14,7 +14,10 @@ struct RateLadder {
   unsigned step = 0;
   uint32_t ok = 0, failed = 0, consec_fail = 0, ups = 0, downs = 0;
   void note(bool acked, bool wide80) { note_with_limit(acked, wide80 ? 7u : 4u); }
-  void note_with_limit(bool acked, unsigned top) {
+  /* up_div = the reciprocal of the failure rate it still climbs through: 20 is
+   * "under 5%" (the default), 10 is "under 10%" for the one-stream card that
+   * would otherwise sit in the gap between the climb and the drop rule. */
+  void note_with_limit(bool acked, unsigned top, unsigned up_div = 20) {
     if (acked) {
       ++ok;
       consec_fail = 0;
@@ -32,7 +35,7 @@ struct RateLadder {
     if (failed * 5 > window && step > 0) {
       --step;
       ++downs;
-    } else if (failed * 20 < window && step + 1 < top) {
+    } else if (failed * up_div < window && step + 1 < top) {
       ++step;
       ++ups;
     }

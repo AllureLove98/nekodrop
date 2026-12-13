@@ -24,7 +24,12 @@ public sealed class IntelBackend : IVendorBackend
         if (s.CoexPlan && supported.HasFlag(RadioOptions.CoexPlan)) args.Add("--coex-plan");
         if (s.BtCoexBalanced) args.AddRange(["--bt-coex", "1"]);
         if (s.HighThroughput && supported.HasFlag(RadioOptions.HighThroughput)) args.Add("--he80");
-        if (s.Profile.DeviceId == "272B") args.Add("--bz-block-ack");
+        /* BE200 answers peers' receive ADDBA (#439 fixed the _staq / ADDBA stalls
+         * that made the firmware's receive sessions unusable on the FM radio).
+         * The BE211 runs the same Bz/MLD listener on the WH radio, so it takes the
+         * same help: without it every peer's request is declined (status 37) and
+         * uploads run one MPDU at a time (2026-12-12). */
+        if (s.Profile.DeviceId is "272B" or "E440") args.Add("--bz-block-ack");
         args.AddRange(chip.ChipArgs(s));
         return args;
     }
@@ -39,15 +44,22 @@ public sealed class IwxChip : IChipModule
     // IwxDevice::stop() resets the firmware and DMA; a hard kill leaves the card degraded.
     public ChipTraits Traits { get; } = new() { Stop = RadioStop.QuitCheckExit, EarlyFirmwareFault = true };
 
-    /// <summary>The station options need Concurrent (the radio runs the station); the high-throughput
-    /// mode needs A-MPDU sending, which the Bz/MLD cards (BE200, BE201) do not have.</summary>
+    /// <summary>The station options need Concurrent (the radio runs the station).
+    /// --he80 is the 22000/AX210 listener's high-throughput mode; the Bz/MLD cards
+    /// aggregate with --aggregate instead and keep their own listener layout.</summary>
     public RadioOptions Supported(AdapterProfile profile)
     {
         var caps = profile.Capabilities;
         var options = RadioOptions.None;
         if (caps.SupportsConcurrentWifi)
             options |= RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6;
-        if (caps.SupportsAggregate) options |= RadioOptions.HighThroughput;
+        /* --he80 is the 22000/AX210 listener's mode. The BE211 (E440, WH radio)
+         * aggregates through --aggregate, but HE80 on that MLD listener is untested;
+         * the VHT80 path is the one measured at 23.8 MB/s receiving and 24.6 MB/s
+         * peak sending (18+ MB/s sustained), so it stays there. Every other card
+         * keeps the options it shipped with. */
+        if (caps.SupportsAggregate && profile.DeviceId is not "E440")
+            options |= RadioOptions.HighThroughput;
         return options;
     }
 

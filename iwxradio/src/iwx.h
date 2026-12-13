@@ -67,6 +67,9 @@ public:
    * client link activates, so only PHY 0 is created at start-up and
    * listener_ensure() adds the rest after association. False everywhere else. */
   bool late_listener() const { return _card.late_listener; }
+  /* Sc/WH (BE211): the firmware asserts on a VHT80 2SS data frame, so the
+   * AWDL rate ladder must stay at one stream. False for the FM radio. */
+  bool vht_single_stream() const { return _card.vht_1ss; }
   /* True when AWDL can transmit and receive now: the late listener is up, or
    * the card always keeps its listener. */
   bool awdl_listener_ready() const {
@@ -119,7 +122,7 @@ public:
   bool agg_pause(bool on);
   /* Flushes TID 0 of the peer station (after DELBA so SSN restarts cleanly). */
   bool agg_flush();
-  int transmit_agg(const uint8_t *frame, size_t len, bool kick = true);
+  int transmit_agg(const uint8_t *frame, size_t len, bool kick = true, const TxRate *rate = nullptr);
   void kick_agg();
   unsigned agg_queued() const { return _aggq.queued; }
   /* Up to 128 in flight (two BA windows), leaving 16 slots of headroom on AX210's 128-entry ring. */
@@ -127,6 +130,9 @@ public:
   uint16_t agg_seq() const { return _agg_seq; }
   /* Goes up whenever the peer station is replaced: everything set up for the old one is gone. */
   uint32_t ba_epoch() const { return _ba_epoch; }
+  /* The MLD/Bz listener has no legacy station 3: the peer station and the queue
+   * are the whole setup, and TLC v6 is missing, so the caller passes the rate. */
+  bool agg_own_rate() const { return use_mld(); }
   const uint8_t *ba_peer() const { return _ba_station ? _ba_peer : nullptr; }
   using AggStats = RadioAggStats;
   const AggStats &agg_stats() const { return _agg_stats; }
@@ -156,6 +162,13 @@ public:
   const std::string &current_country() const { return _current_mcc; }
   /* IWX_NVM_CHANNEL_* flags the firmware last reported for a channel (6, 36, 44, 149). */
   uint32_t channel_flags(uint8_t channel) const { return _chan_flags[channel]; }
+  /* The widest channel the firmware's own regulatory table allows here (0 when
+   * it has not reported one yet). This is the cap the station link must respect:
+   * the WH firmware raises LMAC ADVANCED_SYSASSERT when the association's PHY
+   * context is wider than the country allows -- China permits only 80 MHz on
+   * channel 44, and an AP that advertises 160 there took the card down two
+   * seconds after the join (data1 0x00016000, measured 2026-12-12). */
+  unsigned reg_max_width(uint8_t channel) const;
   /* Queues one frame (802.11 header first, no FCS). False if the ring is full
    * or the frame is malformed. */
   bool transmit(const uint8_t *frame, size_t len, const TxRate &rate) {
@@ -179,7 +192,18 @@ public:
     _sta.ht = p.ht;
     _sta.vht = p.vht;
     _sta.mimo = p.mimo;
-    _sta.width = (_sta_shared_binding && p.width > _width) ? _width : p.width;
+    /* Never wider than the country allows on this channel. The AP's capability
+     * says what it could do, not what the firmware will accept: widening the
+     * station's PHY context past the MCC table asserts the LMAC. */
+    unsigned width = p.width;
+    const unsigned cap = reg_max_width(p.channel);
+    if (cap && width > cap) {
+      _log("station: this country allows " + std::to_string(cap) + " MHz on channel " +
+           std::to_string(p.channel) + "; joining at " + std::to_string(cap) +
+           " MHz instead of the AP's " + std::to_string(width) + " MHz");
+      width = cap;
+    }
+    _sta.width = (_sta_shared_binding && width > _width) ? _width : width;
     _sta.beacon_int = p.beacon_int;
     _sta.he = p.he && sta_he_capable();
     _sta.ap_he = p.ap_he;
@@ -360,7 +384,9 @@ private:
   int disable_queue(uint8_t sta_id, uint8_t tid);
   /* Bz receive Block Ack: one firmware station per AWDL peer (stations
    * IWX_BZ_PEER_STA_ID..), and the firmware's BAID allocation/release. */
-  int bz_peer_station(const uint8_t peer[6]);
+  int bz_peer_station(const uint8_t peer[6], bool tx_agg = false);
+  int bz_peer_sta_cfg(unsigned sta, const uint8_t peer[6], bool tx_agg);
+  int bz_peer_tlc(unsigned sta, bool vht, bool two);
   bool bz_peer_drop(unsigned slot);
   void bz_recount_ba_tids();
   int bz_baid_add(unsigned sta_id, unsigned tid, uint16_t ssn, uint16_t window, uint32_t &baid);
@@ -461,6 +487,11 @@ private:
   uint32_t _sta_agg_notifs = 0;
   bool _agg_queue_enabled = false;
   bool _agg_active = false;
+  /* MLD listener: where the peer station is, and how its rate table (TLC) is
+   * asked for once the peer has agreed to a Block Ack session. */
+  int _agg_tlc_slot = -1;
+  bool _agg_tlc_vht = false;
+  bool _agg_tlc_two = false;
   bool _agg_he80_active = false;
   bool _he80_fallback = false;
   uint16_t _agg_seq = 0;
@@ -532,6 +563,8 @@ private:
     uint8_t token[8] = {};
     uint32_t baid[8] = {};
     uint64_t last_us = 0;
+    bool tx_agg = false; /* the station carries the transmit A-MPDU limits */
+    bool tx_tlc = false; /* the station has a firmware rate table (TLC) */
   };
   static constexpr unsigned kBzPeers = 4;
   /* Ma: peers from station 4, since 2 is the monitor (broadcast) station and

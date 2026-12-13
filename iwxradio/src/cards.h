@@ -28,6 +28,11 @@ struct CardInfo {
    * AWDL listener's MAC 0 exists, so this card creates PHY 0 at start-up and
    * the rest of the listener after the station associates (docs/BE200.md §6). */
   bool late_listener = false;
+  /* VHT80 with one spatial stream only. The Sc/WH firmware (BE211) asserts on
+   * the first VHT80 2SS data frame (LMAC ADVANCED_SYSASSERT, data1 = that
+   * frame's rate, 0x0011d317), so the AWDL rate ladder stays at 1SS there.
+   * The FM radio (BE200/BE201) takes two streams and keeps them. */
+  bool vht_1ss = false;
 };
 
 namespace cards {
@@ -106,6 +111,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
   const bool hr = rf == 0x10A || rf == 0x10C; /* HR2, HR1: Wi-Fi 6 */
   const bool gf = rf == 0x10D;                /* GF: Wi-Fi 6E */
   const bool fm = rf == 0x112;                /* FM: Wi-Fi 7 (BE200/BE201) */
+  const bool wh = rf == 0x113;                /* WH: Wi-Fi 7 on Panther Lake CNVi (BE211, E440) */
   if (device == 0x2723) {
     c.firmware = "iwlwifi-cc-a0-68.ucode";
     c.name = "Intel(R) Wi-Fi 6 AX200 160MHz";
@@ -169,11 +175,27 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }
   } else if (c.bz) {
-    if (device == 0xE440) { /* Sc MAC: 8086:E440 (Panther Lake). The GF radio (rf_id 0x2010d000)
-                       * runs the core-100 sc-a0-gf firmware; the WH radio is not ported yet. */
-      if (mac != 0x48 || !gf) {
+    if (device == 0xE440) { /* Sc MAC: 8086:E440 (Panther Lake).
+                       * GF radio (rf_id 0x2010d000): core-100 sc-a0-gf firmware, upstream tested.
+                       * WH radio (rf_id 0x2011xxxx, rf type 0x113): BE211. Linux aliases
+                       * iwl_rf_wh to iwl_rf_fm but keeps a separate image
+                       * (iwlwifi-sc-a0-wh-b0), and the loader refuses an image whose
+                       * section header names another radio. Ported locally: the core-102
+                       * WH image boots on this board and AWDL carries a real iPhone; the
+                       * client link needs the AWDL listener created after association, so
+                       * it takes late_listener like BE200/BE201 (which also gives it the
+                       * buffered macro-TDMA yield in radio_main). */
+      if (mac != 0x48 || !(gf || wh)) {
         c.why = "Intel Wi-Fi 7 (8086:E440) with RF type " + std::to_string(rf) +
-                ": the WH radio is not ported yet, only the GF (AX211) variant runs";
+                ": only the GF (AX211) and WH (BE211) radios are ported";
+        return c;
+      }
+      if (wh) {
+        c.firmware = "iwlwifi-sc-a0-wh-b0-c102.ucode";
+        c.name = "Intel(R) Wi-Fi 7 BE211 320MHz";
+        c.late_listener = true;
+        c.vht_1ss = true;
+        c.known = true;
         return c;
       }
       c.firmware = "iwlwifi-sc-a0-gf-a0-100.ucode";
