@@ -27,6 +27,7 @@
 - [@xiaoyueRX](https://github.com/xiaoyueRX)：Realtek RTL8852BE（`10EC:B852` / `B85B`）实验性按需支持与真机固件/DMA 验证（[#242](../../../pull/242)）。
 - [@mitang-tal](https://github.com/mitang-tal)：Realtek RTL8822CE（`10EC:C822`）实验性按需支持与真机测试日志（[#462](../../../pull/462)）。
 - [@Kaleidoscope-C](https://github.com/Kaleidoscope-C)：Intel Wi-Fi 7 BE211（`8086:E440`，Panther Lake）支持，并在 MLD 路径上实现 A-MPDU 发送，与 iPhone 16 Pro 实测持续 18 MB/s 以上（[#477](../../../pull/477)）。
+- [@Valtarean](https://github.com/Valtarean)：联发科 MT7920（`14C3:7920`）按需接管支持，与 iPhone 16 Pro 双向实测（[#490](../../../pull/490)）。
 - [@GUOLTAI](https://github.com/GUOLTAI)：Apple ID 登录 -22410 的完整排查，找出旧版 iTunes 残留的陈旧 ADI 才是根因（[#244](../../../issues/244)），并第一时间提醒大家不要执行恶意评论里的命令。
 - [@leod86](https://github.com/leod86)：Meteor Lake 平台 Intel AX211（`8086:7E40`，Ma + GF）实验性支持与真机双向验证（[#246](../../../pull/246)）。
 - [@jebhi](https://github.com/jebhi)：收到的 AirDrop 纯文本与 Apple 备忘录自动写入剪贴板（[#248](../../../pull/248)）。

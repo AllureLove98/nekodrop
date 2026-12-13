@@ -115,6 +115,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修復後）電腦 → iPhon
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738（`14C3:7927` / `6639` / `0738`，Wi-Fi 7） | 按需接管 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>實驗性，單卡實測</sub> |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同時連 Wi-Fi/ 按需 | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>雙向已跑通，傳送約 0.5 MB/s</sub> |
+| **MediaTek** | `mtkradio` | MT7920 (`14C3:7920`) | 按需接管 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>實驗性，單機實測雙向傳輸</sub> |
 | **Realtek** | `devourer` | RTL8852CE | 按需接管 | <img src="../badges/tier-gold.png" alt="Gold" height="24"> |
 | **Realtek** | `rtw89radio` | [RTL8922AE（`10EC:8922`，Wi-Fi 7）](../RTL8922AE.md) | 僅按需接管 | <img src="../badges/tier-gold.png" alt="Gold" height="24"><br><sub>實測 22–33 MB/s</sub> |
 | **Realtek** | `devourer` | RTL8852BE（`10EC:B852` / `B85B`） | 按需接管 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>單機實測，雙向 32–40 MB/s</sub> |

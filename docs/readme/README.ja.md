@@ -115,6 +115,7 @@ Intel AX211（`v2.4.1+`、AX210 ファミリ A-MPDU 修正後）：PC → iPhone
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738（`14C3:7927` / `6639` / `0738`、Wi-Fi 7） | オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>実験的、1 枚で実機検証</sub> |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同時 Wi-Fi/ オンデマンド | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>双方向動作、送信は約 0.5 MB/s</sub> |
+| **MediaTek** | `mtkradio` | MT7920 (`14C3:7920`) | オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>実験的。1 台で双方向を確認</sub> |
 | **Realtek** | `devourer` | RTL8852CE | オンデマンド | <img src="../badges/tier-gold.png" alt="Gold" height="24"> |
 | **Realtek** | `rtw89radio` | [RTL8922AE（`10EC:8922`、Wi-Fi 7）](../RTL8922AE.md) | オンデマンドのみ | <img src="../badges/tier-gold.png" alt="Gold" height="24"><br><sub>実測 22–33 MB/s</sub> |
 | **Realtek** | `devourer` | RTL8852BE（`10EC:B852` / `B85B`） | オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>1 台で実測、双方向 32–40 MB/s</sub> |

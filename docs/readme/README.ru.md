@@ -115,6 +115,7 @@ Intel AX211 (`v2.4.1+`, после исправления A-MPDU семейст�
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738 (`14C3:7927` / `6639` / `0738`, Wi-Fi 7) | По запросу | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Экспериментально, проверено на одной карте</sub> |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 ГГц одновременный Wi-Fi / По запросу | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | По запросу | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Работает в обе стороны; отправка ~0,5 МБ/с</sub> |
+| **MediaTek** | `mtkradio` | MT7920 (`14C3:7920`) | По запросу | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Экспериментально; проверено в обе стороны на одном ПК</sub> |
 | **Realtek** | `devourer` | RTL8852CE | По запросу | <img src="../badges/tier-gold.png" alt="Gold" height="24"> |
 | **Realtek** | `rtw89radio` | [RTL8922AE (`10EC:8922`, Wi-Fi 7)](../RTL8922AE.md) | Только по запросу | <img src="../badges/tier-gold.png" alt="Gold" height="24"><br><sub>Замерено 22–33 МБ/с</sub> |
 | **Realtek** | `devourer` | RTL8852BE (`10EC:B852` / `B85B`) | По запросу | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Проверено на одном ПК, 32–40 МБ/с в обе стороны</sub> |

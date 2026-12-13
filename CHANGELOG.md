@@ -6,10 +6,9 @@
 
 ---
 
-## Unreleased / 未发布
+## v3.1.9 (Preview / 预览版)
 
-- Add experimental On-Demand AirDrop for MediaTek MT7920 (14C3:7920) using the MT7961 1a firmware (#463).
-- 新增联发科 MT7920（14C3:7920）实验性按需接管支持，使用 MT7961 1a 固件（#463）。
+- **新增联发科 MT7920（`14C3:7920`）支持**（实验性，[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#463](https://github.com/zheznanohana/nekodrop/issues/463)，感谢 @Valtarean）：只支持按需模式，收发 AirDrop 时会暂时接管网卡，用完交还给 Windows。作者已用 iPhone 16 Pro 完成双向传输。 / **MediaTek MT7920 (`14C3:7920`) support** (experimental, #490, #463, thanks @Valtarean). On-demand mode only: nekodrop takes the card while you use AirDrop and gives it back to Windows afterwards. The author has sent files both ways with an iPhone 16 Pro.
 
 ## v3.1.8 (Preview / 预览版)
 

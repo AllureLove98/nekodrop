@@ -115,6 +115,7 @@ Intel AX211(`v2.4.1+`, AX210 계열 A-MPDU 수정 이후): PC → iPhone 커뮤�
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738(`14C3:7927` / `6639` / `0738`, Wi-Fi 7) | 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>실험적, 카드 1개로 검증</sub> |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 동시 Wi-Fi / 온디맨드 | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>양방향 동작, 전송 약 0.5 MB/s</sub> |
+| **MediaTek** | `mtkradio` | MT7920 (`14C3:7920`) | 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>실험적, PC 한 대에서 양방향 확인</sub> |
 | **Realtek** | `devourer` | RTL8852CE | 온디맨드 | <img src="../badges/tier-gold.png" alt="Gold" height="24"> |
 | **Realtek** | `rtw89radio` | [RTL8922AE(`10EC:8922`, Wi-Fi 7)](../RTL8922AE.md) | 온디맨드 전용 | <img src="../badges/tier-gold.png" alt="Gold" height="24"><br><sub>실측 22–33 MB/s</sub> |
 | **Realtek** | `devourer` | RTL8852BE(`10EC:B852` / `B85B`) | 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>PC 1대 실측, 양방향 32–40 MB/s</sub> |
