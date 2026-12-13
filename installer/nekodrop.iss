@@ -111,6 +111,9 @@ Name: "{autoprograms}\nekodrop\nekodrop - diagnostic report"; Filename: "{app}\r
 Type: files; Name: "{autoprograms}\nekodrop.lnk"
 Type: files; Name: "{autoprograms}\nekodrop - restore Windows Wi-Fi.lnk"
 Type: files; Name: "{autoprograms}\nekodrop - diagnostic report.lnk"
+; 2.5 and 2.6 also put these two there (#481); the plugin store replaced them.
+Type: files; Name: "{autoprograms}\nekodrop - enable Clash TUN switching.lnk"
+Type: files; Name: "{autoprograms}\nekodrop - disable Clash TUN switching.lnk"
 
 [Run]
 ; Started as the signed-in user: the first start registers the Explorer

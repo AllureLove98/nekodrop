@@ -142,7 +142,8 @@ function Remove-NekodropPath([string]$Path, [switch]$KeepUninstaller) {
 }
 
 function Remove-NekodropShortcuts {
-  $names = @('nekodrop.lnk', 'nekodrop - diagnostic report.lnk', 'nekodrop - restore Windows Wi-Fi.lnk')
+  $names = @('nekodrop.lnk', 'nekodrop - diagnostic report.lnk', 'nekodrop - restore Windows Wi-Fi.lnk',
+    'nekodrop - enable Clash TUN switching.lnk', 'nekodrop - disable Clash TUN switching.lnk')
   $startDirs = @(
     (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs')

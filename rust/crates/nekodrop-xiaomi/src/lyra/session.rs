@@ -41,6 +41,27 @@ fn sync(a: &Account, service: &str, reply: bool) -> LogicalInner {
         .to_vec();
     msg!(LogicalInner,kind:5,sync:msg!(LogicalSync,service:service.into(),timeout_ms:if reply{10000}else{30000},trust:if service==NET||reply{16}else{48},uid_feature:msg!(UidFeature,nonce:nonce,digest:digest).encode_to_vec()))
 }
+/// The body of SDK control `kind` in `frame` (flag byte, then the packet), or None for
+/// any other packet. Phones also send short unencrypted ones on this slot; they are
+/// skipped, not an error (#487). A port reply may come in clear, as it holds no secret;
+/// a port request carries the media key, so that one must be encrypted.
+fn sdk_control(key: &[u8; 32], frame: &[u8], kind: u8) -> Result<Option<Vec<u8>>> {
+    let (flag, packet) = frame.split_first().ok_or("empty SDK frame")?;
+    let encrypted = flag & 1 != 0;
+    let clear = if encrypted {
+        open(key, packet)?
+    } else {
+        packet.to_vec()
+    };
+    if clear.len() < 16 || clear[2] != kind || (!encrypted && kind != 3) {
+        return Ok(None);
+    }
+    ensure(
+        usize::from(u16::from_be_bytes([clear[4], clear[5]])) == clear.len(),
+        "bad SDK length",
+    )?;
+    Ok(Some(clear[16..].to_vec()))
+}
 fn user(data: Vec<u8>) -> Vec<u8> {
     msg!(UserInfo,platform:2,package_name:b"org.xconnect.lab".to_vec(),user_data:data,version:1)
         .encode_to_vec()
@@ -306,14 +327,8 @@ impl Session {
             if u32::from(slot) != c.local {
                 continue;
             }
-            ensure(b[0] == 1, "clear SDK control")?;
-            let r = open(c.key()?, &b[1..])?;
-            if r.len() >= 16 && r[2] == kind {
-                ensure(
-                    usize::from(u16::from_be_bytes([r[4], r[5]])) == r.len(),
-                    "bad SDK length",
-                )?;
-                return Ok(r[16..].to_vec());
+            if let Some(body) = sdk_control(c.key()?, &b, kind)? {
+                return Ok(body);
             }
         }
     }
@@ -344,4 +359,29 @@ impl Session {
         express::Media::server(Link::accept(s,self.peer).await?,key,id).await
     }).await?
     }
+}
+#[test]
+fn sdk_control_skips_unencrypted_frames() {
+    let key = [7; 32];
+    let packet = |kind: u8| {
+        let mut b = vec![16, 0, kind, 16, 0, 18];
+        b.resize(16, 0);
+        b.extend([8, 1]);
+        b
+    };
+    let sealed = |kind| [vec![1], seal(&key, &packet(kind)).unwrap()].concat();
+    let clear = |kind| [vec![0], packet(kind)].concat();
+    let read = |frame: &[u8], kind| sdk_control(&key, frame, kind).unwrap();
+    // What a phone sent before its port reply (#487).
+    assert_eq!(read(&[0, 1, 2, 3], 3), None);
+    assert_eq!(read(&sealed(3), 3), Some(vec![8, 1]));
+    assert_eq!(read(&clear(3), 3), Some(vec![8, 1]));
+    assert_eq!(read(&sealed(4), 3), None);
+    assert_eq!(read(&sealed(2), 2), Some(vec![8, 1]));
+    assert_eq!(
+        read(&clear(2), 2),
+        None,
+        "a media key is never taken in clear"
+    );
+    assert!(sdk_control(&[8; 32], &sealed(3), 3).is_err());
 }
