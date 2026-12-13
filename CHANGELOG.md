@@ -6,6 +6,11 @@
 
 ---
 
+## v3.1.6 (Preview / 预览版)
+
+- **拖拽发送时不再重复弹出系统通知**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的截图）：拖拽小窗还开着、已经显示发送结果时，不再另外弹一条「已发送」或「发送失败」。收起小窗后，通知照常弹出。 / **No duplicate notification when you send by drag and drop** (#481, thanks @loikuan for the screenshot). While the drag window is open and shows the result, nekodrop no longer adds a "sent" or "failed" notification. They still appear once the window is closed.
+- **第三方模块的日志重新写进 engine.log**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)）：v3 把模块放进独立进程后，模块自己的日志和蓝牙报错都丢了。现在恢复，并多记录蓝牙广播什么时候真正开始、什么时候为 AirDrop 传输暂停和恢复。 / **Third-party module logs are back in engine.log** (#481). Since v3 runs modules in a separate process, their own log lines and Bluetooth errors were lost. They are written again, along with when a Bluetooth advertisement really starts, pauses for an AirDrop transfer and resumes.
+
 ## v3.1.5 (Preview / 预览版)
 
 - **小米互传：发送时不再因为「clear SDK control」中断**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的报告）：有些手机会先发一小段未加密的数据，换成 Rust 引擎后，nekodrop 一收到它就让整次传输失败。现在和以前一样跳过，继续连接。 / **Xiaomi Share no longer stops with "clear SDK control" when sending** (#487, thanks @YJMAII for the report). Some phones first send a short unencrypted frame, and since the move to the Rust engine nekodrop failed the whole transfer on it. It is skipped again, as before.

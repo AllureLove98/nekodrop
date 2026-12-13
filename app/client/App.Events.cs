@@ -523,7 +523,7 @@ public sealed partial class App
                     }
                     else if (sent)
                     {
-                        if (!HasForegroundTransferWindow)
+                        if (!ShowsSendResult(info.DeviceId))
                             Shell.DoneToast(id, partial ? L.T("send.partialTitle") : L.F("done.sent", targetName), summary, null);
                     }
                     else if (state == "failed")
@@ -533,7 +533,7 @@ public sealed partial class App
                         // package being opened): explain it the same way.
                         if (SendRules.FromEngine(reason, info.Files) is { } problem)
                             ShowSendError(problem);
-                        else if (!HasForegroundTransferWindow)
+                        else if (!ShowsSendResult(info.DeviceId))
                             Shell.DoneToast(id, L.T("send.failedTitle"), failureDetail, null);
                     }
                 }

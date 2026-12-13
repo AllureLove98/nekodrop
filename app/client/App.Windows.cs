@@ -142,6 +142,9 @@ public sealed partial class App
     bool HasForegroundTransferWindow =>
         IsForegroundWindow(_window) || IsForegroundWindow(_send) || IsForegroundWindow(_finderWindow);
 
+    /// <summary>The drag window stays on top but never takes the focus, so being visible is enough (#481).</summary>
+    bool ShowsSendResult(string deviceId) => HasForegroundTransferWindow || _dragFloat?.ShowsSendTo(deviceId) == true;
+
     /// <summary>Starts or stops global file-drag watching according to Settings.DragFloatWindow.</summary>
     public void ApplyDragFloat()
     {

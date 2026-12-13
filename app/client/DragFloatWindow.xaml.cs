@@ -174,6 +174,9 @@ public partial class DragFloatWindow : Window
     /// <summary>True while showing the staged multi-device dispatch view.</summary>
     public bool IsStagedVisible => IsVisible && _stage == FloatStage.Staged;
 
+    /// <summary>True while the staged view lists this device, with the state of its send.</summary>
+    public bool ShowsSendTo(string deviceId) => IsStagedVisible && _targets.Any(t => t.Id == deviceId);
+
     public DragFloatWindow()
     {
         InitializeComponent();

@@ -73,6 +73,7 @@ internal sealed class ModuleBluetooth(Action<JsonObject> post, Func<long> pendin
         {
             if (_disposed || _yield == yield) return;
             _yield = yield;
+            if (_scan || _advert is not null) log($"Bluetooth {(yield ? "paused for an AirDrop transfer" : "resumed")}");
             if (yield) { StopScan(); StopAdvertising(); return; }
             try { Resume(); }
             catch (Exception e) { log($"Bluetooth did not resume: {e.GetType().Name} (0x{e.HResult:X8})"); }
@@ -215,6 +216,9 @@ internal sealed class ModuleBluetooth(Action<JsonObject> post, Func<long> pendin
 
     void OnPublisher(BluetoothLEAdvertisementPublisher sender, BluetoothLEAdvertisementPublisherStatusChangedEventArgs e)
     {
+        // Start() returns before this: only Started means that it is on the air.
+        if (e.Status is BluetoothLEAdvertisementPublisherStatus.Started or BluetoothLEAdvertisementPublisherStatus.Waiting)
+            log($"ble_advertise: {e.Status}");
         if (e.Status != BluetoothLEAdvertisementPublisherStatus.Aborted) return;
         lock (_gate)
         {
