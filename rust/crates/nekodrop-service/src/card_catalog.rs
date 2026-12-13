@@ -97,6 +97,19 @@ impl AdapterCapabilities {
         min_bar_bytes: 0x2000,
         station_on_24ghz: true,
     };
+    /// Intel BE211 (Sc/WH radio, 8086:E440): the WH image needs the listener after
+    /// association (late_listener, like BE200/BE201, which also gives it the
+    /// buffered macro-TDMA yield), and the card takes the same fast-send window.
+    /// It also takes `--aggregate`: chained MPDUs are what lift the AirDrop send
+    /// from 3.0-3.9 MB/s to 18 MB/s sustained / 24.6 MB/s peak (measured against
+    /// an iPhone 16 Pro, 2026-12-13).
+    pub const BE211: Self = Self {
+        supports_concurrent_wifi: true,
+        supports_fast_send: true,
+        supports_aggregate: true,
+        min_bar_bytes: 0x2000,
+        station_on_24ghz: true,
+    };
     pub const RTL8852: Self = Self {
         supports_concurrent_wifi: false,
         supports_fast_send: false,
@@ -356,6 +369,21 @@ pub fn ax211_bz_profile() -> AdapterProfile {
     intel("A840", "AX211 (Bz, experimental)")
 }
 
+/// AX211 (GF radio) on `8086:E440&SUBSYS_00948086`: the other radio of the Panther
+/// Lake card, whose usual carrier is the BE211 (WH) in `builtin_profiles()`.
+pub fn ax211_sc_profile() -> AdapterProfile {
+    pcie(
+        "8086",
+        "E440",
+        "Intel",
+        "AX211 (Panther Lake GF, experimental)",
+        ChipKind::Iwx,
+        AdapterCapabilities::INTEL_DEFAULT,
+        INTEL_PROVIDERS,
+        None,
+    )
+}
+
 /// Whether `profile` is one of the AX201 SoF/HR2 variants (`7AF0` or `7A70` `SUBSYS_00748086`).
 pub fn is_ax201_sof_hr(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_profile() || *profile == ax201_sof_hr_7a70_profile()
@@ -382,9 +410,18 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
         intel("51F1", "AX210 / AX211 / AX411"),
         intel("54F0", "AX210 / AX211 / AX411"),
         intel("7F70", "AX210 / AX211 / AX411"),
-        // Intel AX203 (Bz) / AX211 Panther Lake GF / BE201 / AX211 Ma / BE200 (5)
+        // Intel AX203 (Bz) / BE211 Panther Lake WH / BE201 / AX211 Ma / BE200 (5)
         intel("7740", "AX203 (Bz)"),
-        intel("E440", "AX211 (Panther Lake GF, experimental)"),
+        pcie(
+            "8086",
+            "E440",
+            "Intel",
+            "BE211 (Panther Lake WH, experimental)",
+            ChipKind::Iwx,
+            AdapterCapabilities::BE211,
+            INTEL_PROVIDERS,
+            None,
+        ),
         pcie(
             "8086",
             "A840",
@@ -667,12 +704,14 @@ pub fn classify_instance_id_with_plugins(
         {
             return Some(ax211_bz_profile());
         }
-        if bus == RadioBus::Pci
-            && vendor == "8086"
-            && device == "E440"
-            && !matches_prefix_id(instance_id, E440_GF_SUBSYS_ID)
+        if bus == RadioBus::Pci && vendor == "8086" && device == "E440"
+            && matches_prefix_id(instance_id, E440_GF_SUBSYS_ID)
         {
-            return None;
+            // 8086:E440 carries the WH radio (BE211) on most Panther Lake boards
+            // and the GF radio (AX211) on subsystem 0094 -- same split as
+            // CardCatalog.Classify in C#. Both are taken now: the Sc/WH port is
+            // in this build, so the card no longer has to be refused here.
+            return Some(ax211_sc_profile());
         }
         if let Some(builtin) = builtin_profiles()
             .into_iter()
@@ -696,19 +735,14 @@ pub fn match_active(instance_id: &str) -> Option<AdapterProfile> {
     classify_instance_id(instance_id).filter(|p| p.active)
 }
 
-/// Matches a slice of profiles by `(bus, vid, pid)` while enforcing the E440 GF subsystem gate.
+/// Matches a slice of profiles by `(bus, vid, pid)`. Every `8086:E440` subsystem
+/// takes its built-in BE211 profile: the WH radio is ported, and the 0094 boards
+/// (AX211, GF radio) share the same transport.
 pub fn match_profile<'a>(
     profiles: &'a [AdapterProfile],
     instance_id: &str,
 ) -> Option<&'a AdapterProfile> {
     let (bus, vid, pid) = parse_pnp_id(instance_id)?;
-    if bus == RadioBus::Pci
-        && vid == "8086"
-        && pid == "E440"
-        && !matches_prefix_id(instance_id, E440_GF_SUBSYS_ID)
-    {
-        return None;
-    }
     profiles.iter().find(|p| {
         p.active
             && p.bus == bus
@@ -1036,19 +1070,34 @@ mod tests {
     }
 
     #[test]
-    fn enforces_e440_subsystem_gate() {
+    fn takes_e440_on_both_radios() {
+        // SUBSYS 0094 carries the GF radio (AX211).
         let gf = match_active(r"PCI\VEN_8086&DEV_E440&SUBSYS_00948086&REV_00\3&11583659&0&A3")
             .expect("8086:E440 SUBSYS_00948086 must match");
         assert_eq!(gf.family_name, "AX211 (Panther Lake GF, experimental)");
         assert_eq!(gf.chip, ChipKind::Iwx);
         assert_eq!(gf.capabilities, AdapterCapabilities::INTEL_DEFAULT);
 
-        assert!(classify_instance_id(r"PCI\VEN_8086&DEV_E440&SUBSYS_01148086").is_none());
-        assert!(classify_instance_id(r"PCI\VEN_8086&DEV_E440").is_none());
-        assert!(classify_instance_id(r"PCI\VEN_8086&DEV_E440&SUBSYS_009480860").is_none());
+        // Every other subsystem is the WH radio (BE211): late listener, so it keeps
+        // Wi-Fi beside AirDrop, and A-MPDU sending on for the 24 MB/s AirDrop path.
+        let wh = match_active(r"PCI\VEN_8086&DEV_E440&SUBSYS_41108086&REV_00\3&11583659&0&A3")
+            .expect("the WH radio is ported, so 8086:E440 must match on any subsystem");
+        assert_eq!(wh.family_name, "BE211 (Panther Lake WH, experimental)");
+        assert_eq!(wh.capabilities, AdapterCapabilities::BE211);
+        assert!(wh.capabilities.supports_concurrent_wifi);
+        assert!(wh.capabilities.supports_fast_send);
+        assert!(wh.capabilities.supports_aggregate);
+
+        // A bare (no-subsystem) id is the WH side as well.
+        assert_eq!(
+            classify_instance_id(r"PCI\VEN_8086&DEV_E440").map(|p| p.family_name),
+            Some("BE211 (Panther Lake WH, experimental)".to_string())
+        );
+        // A different device id (or a truncated one) is still not this card.
+        assert!(classify_instance_id(r"PCI\VEN_8086&DEV_E44").is_none());
 
         let profiles = builtin_profiles();
-        assert!(match_profile(&profiles, r"PCI\VEN_8086&DEV_E440&SUBSYS_01148086").is_none());
+        assert!(match_profile(&profiles, r"PCI\VEN_8086&DEV_E440&SUBSYS_01148086").is_some());
         assert!(match_profile(&profiles, r"PCI\VEN_8086&DEV_E440&SUBSYS_00948086").is_some());
     }
 

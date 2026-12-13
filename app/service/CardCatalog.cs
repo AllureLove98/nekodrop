@@ -91,6 +91,16 @@ public static class CardCatalog
     // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
     // station associates, which is what lets the firmware run both (docs/BE200.md).
     static readonly AdapterCapabilities Be201Caps = new(true, false, false, 0x2000, SupportsHotMacRotation: false);
+    /* Be211Caps: the BE211 (Panther Lake CNVi, 8086:E440, WH radio) runs the Bz/MLD path in
+     * iwxradio, so it inherits BE200's concurrency: the AWDL listener is created after the
+     * station associates (late_listener) and radio_main gives it the buffered macro-TDMA
+     * yield (4.5 s AWDL bursts / 0.5 s Wi-Fi drains). Fast send works (--tx-window 64).
+     * A-MPDU sending is on and is what makes this card usable in the AirDrop direction:
+     * the peer is only available 37.5% of the time, so single MPDUs measured 3.0-3.9 MB/s,
+     * while chained ones measured 18 MB/s sustained and 24.6 MB/s peak (iPhone 16 Pro,
+     * 2.4 GHz-free 5 GHz channel 149, 2026-12-13). Hot MAC rotation stays off because the
+     * listener lives on the firmware's PHY 0. */
+    static readonly AdapterCapabilities Be211Caps = new(true, true, true, 0x2000, SupportsHotMacRotation: false);
 
     /* The card completes no frame that waits for an acknowledgement on 2.4 GHz
      * (mtradio's --test-kinds), and a station's every frame does: 5 GHz only.
@@ -137,9 +147,11 @@ public static class CardCatalog
         // Intel AX203 on Arrow Lake (Bz family, HR radio): experimental, run on
         // real hardware by the project.
         Intel("7740", "AX203 (Bz)"),
-        // Intel AX211/BE211 (Sc CNVi, Panther Lake, 8086:E440): experimental. The GF
-        // radio runs (shown as AX211); the WH radio is refused by the radio itself (not ported).
-        Intel("E440", "AX211 (Panther Lake GF, experimental)"),
+        // Intel BE211 (Sc CNVi, Panther Lake, 8086:E440, WH radio): experimental, ported
+        // locally. The same PCI ID on the 0094 subsystem is Intel's AX211 (GF radio) and
+        // is classified separately below.
+        new AdapterProfile("8086", "E440", "Intel", "BE211 (Panther Lake WH, experimental)", ChipKind.Iwx, Be211Caps,
+            ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
         // Intel BE201 (Bz CNVi, FM radio): iwxradio identifies it by PCI ID.
         new AdapterProfile("8086", "A840", "Intel", "BE201 (experimental)", ChipKind.Iwx, Be201Caps,
             ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
@@ -278,6 +290,8 @@ public static class CardCatalog
         @"^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     internal static readonly AdapterProfile Ax211Bz = Intel("A840", "AX211 (Bz, experimental)");
+    /// <summary>8086:E440 on subsystem 0094 is Intel's AX211 (GF radio), not the BE211 (WH).</summary>
+    internal static readonly AdapterProfile Ax211Sc = Intel("E440", "AX211 (Panther Lake GF, experimental)");
 
     /// <summary>The profile of a card the service takes, or null (unknown, Ethernet, or listed but not active).</summary>
     public static AdapterProfile? MatchActive(string instanceId) => Classify(instanceId) is { Active: true } p ? p : null;
@@ -290,7 +304,10 @@ public static class CardCatalog
             if (MatchesPrefixId(instanceId, Ax201SofHrId)) return Ax201SofHr;
             if (MatchesPrefixId(instanceId, Ax201SofHr7A70Id)) return Ax201SofHr7A70;
             if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
-            if (bus == PciBus && vendor == "8086" && device == "E440" && !MatchesPrefixId(instanceId, @"PCI\VEN_8086&DEV_E440&SUBSYS_00948086")) return null;
+            /* 8086:E440 carries the WH radio (BE211) on most Panther Lake boards and the
+             * GF radio (AX211) on subsystem 0094. Both are taken now: the WH radio's Sc
+             * port is in this build, so the card no longer has to be refused here. */
+            if (MatchesPrefixId(instanceId, @"PCI\VEN_8086&DEV_E440&SUBSYS_00948086")) return Ax211Sc;
             if (AllProfiles.FirstOrDefault(profile => profile.Bus == bus && profile.VendorId == vendor && profile.DeviceId == device) is { } builtin)
                 return builtin;
         }
@@ -461,13 +478,13 @@ public static class CardCatalog
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
-            var subsystem = dev switch { "A840" => "00E4", "E440" => "0094", _ => "0090" }; // A840 with 0090 is an AX211, checked below
+            var subsystem = dev switch { "A840" => "00E4", "E440" => "4110", _ => "0090" }; // A840 with 0090 and E440 with 0094 are AX211, checked below
             var id = $"PCI\\VEN_8086&DEV_{dev}&SUBSYS_{subsystem}8086&REV_00\\3&11583659&0&A3";
             var p = MatchActive(id);
             if (p is null) { fail.Add($"8086:{dev} is not taken"); continue; }
             Check(p.HardwareId == $"PCI\\VEN_8086&DEV_{dev}", $"8086:{dev} hardware ID {p.HardwareId}");
             Check(p.VendorName == "Intel" && p.Chip == ChipKind.Iwx, $"8086:{dev} vendor {p.VendorName} backend {p.Chip}");
-            var expectedCaps = dev == "A840" ? Be201Caps : AdapterCapabilities.IntelDefault;
+            var expectedCaps = dev == "A840" ? Be201Caps : dev == "E440" ? Be211Caps : AdapterCapabilities.IntelDefault;
             Check(p.Capabilities == expectedCaps, $"8086:{dev} capabilities {p.Capabilities}");
             Check(p.Capabilities.MinBarBytes == 0x2000, $"8086:{dev} BAR {p.Capabilities.MinBarBytes:x}");
             Check(p.ProxyInfName == "winawdl_regproxy.inf" && p.ProxyInfStem == "winawdl_regproxy",
@@ -481,8 +498,20 @@ public static class CardCatalog
             }
         }
 
-        Check(MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_01148086") is null &&
-              MatchActive(@"PCI\VEN_8086&DEV_E440") is null, "the E440 WH or unknown subsystem must not be taken");
+        var e440Wh = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_41108086");
+        var e440WhOem = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_01148086");
+        var e440Gf = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_00948086");
+        Check(e440Wh is { FamilyName: "BE211 (Panther Lake WH, experimental)" } &&
+              e440WhOem is { FamilyName: "BE211 (Panther Lake WH, experimental)" } &&
+              e440Gf == Ax211Sc && e440Gf.Capabilities == AdapterCapabilities.IntelDefault,
+              "E440: WH subsystems become BE211, 0094 stays the AX211");
+        Check(e440Wh is { } wh && wh.Capabilities == Be211Caps && wh.Capabilities.SupportsConcurrentWifi,
+              "E440 WH does not carry Be211Caps with Concurrent Wi-Fi");
+        Check(e440Wh is not null &&
+              SameLaunch(BuildRadioLaunch(e440Wh, 149, "CN", null, true, false),
+                         "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN",
+                         "--tx-window", "64", "--aggregate", "--bz-block-ack"),
+              "E440 WH launch args carry --aggregate and --bz-block-ack, as the BE200's do");
 
         // Parsing: case, boundaries, other buses.
         Check(TryParsePciId("pci\\ven_8086&dev_43f0&subsys_00748086\\3&1", out var v1, out var d1) && v1 == "8086" && d1 == "43F0",
