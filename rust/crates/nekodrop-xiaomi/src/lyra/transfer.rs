@@ -7,6 +7,9 @@ use tokio::{fs::File, net::TcpSocket, task::JoinSet};
 use uuid::Uuid;
 
 const IDLE: Duration = Duration::from_secs(120);
+const LANES: u8 = 8;
+/// Chunks wait here when one lane is ahead of another: two of the largest per lane.
+const MAX_BUFFERED: usize = LANES as usize * 2 * MAX_CHUNK;
 pub struct Job {
     pub id: String,
     pub local: Ipv4Addr,
@@ -177,7 +180,6 @@ impl Job {
     ) -> Result<Vec<String>> {
         let listener = TcpListener::bind((self.local, 0)).await?;
         let key = rand::random::<[u8; 16]>();
-        const LANES: u8 = 8;
         m.send(
             1,
             &[
@@ -210,7 +212,7 @@ impl Job {
         let accept = matches!(timeout(IDLE,answer.wait_for(|a|a.is_some())).await,Ok(Ok(v)) if *v==Some(true));
         m.envelope(envelope(2,msg!(FileSendRequestResponseBody,request_id:offer.request_id(),reject_reason:u64::from(!accept)))).await?;
         ensure(accept, "declined")?;
-        let (tx, mut rx) = mpsc::channel(64);
+        let (tx, mut rx) = mpsc::channel(LANES as usize);
         let mut readers = JoinSet::new();
         timeout(Duration::from_secs(30), async {
             while readers.len() < LANES as usize {
@@ -221,7 +223,10 @@ impl Job {
                 let tx = tx.clone();
                 readers.spawn(async move {
                     loop {
-                        let c = read_chunk(&mut s, &key).await;
+                        // A lane the phone is done with; the others may still be busy.
+                        let Some(c) = read_chunk(&mut s, &key).await.transpose() else {
+                            break;
+                        };
                         let stop = c.is_err();
                         if tx.send(c).await.is_err() || stop {
                             break;
@@ -312,7 +317,7 @@ async fn stage(
         )?;
         buffered += c.data.len();
         ensure(
-            buffered <= 64 * 1024 * 1024 && pending.len() < 8192,
+            buffered <= MAX_BUFFERED && pending.len() < 8192,
             "too many out of order chunks",
         )?;
         pending.insert(offset, c.data);

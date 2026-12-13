@@ -216,14 +216,20 @@ pub struct Chunk {
     pub offset: u64,
     pub data: Vec<u8>,
 }
-pub async fn read_chunk(s: &mut TcpStream, key: &[u8]) -> Result<Chunk> {
+/// The largest chunk taken from a phone. They grow with the file, past 2 MiB (#487).
+pub const MAX_CHUNK: usize = 16 * 1024 * 1024;
+/// The next chunk on a lane, or None once the phone has closed it between chunks.
+pub async fn read_chunk(s: &mut TcpStream, key: &[u8]) -> Result<Option<Chunk>> {
     let mut h = [0; 10];
-    s.read_exact(&mut h).await?;
+    let got = s.read(&mut h).await?;
+    if got == 0 {
+        return Ok(None);
+    }
+    s.read_exact(&mut h[got..]).await?;
     let n = u32::from_be_bytes(h[6..].try_into()?) as usize;
-    ensure(
-        (30..=2 * 1024 * 1024).contains(&n),
-        "invalid TCP chunk length",
-    )?;
+    if !(30..=MAX_CHUNK).contains(&n) {
+        return Err(format!("invalid TCP chunk length {n}").into());
+    }
     let mut b = vec![0; n];
     s.read_exact(&mut b).await?;
     b[12..].rotate_left(16);
@@ -238,11 +244,41 @@ pub async fn read_chunk(s: &mut TcpStream, key: &[u8]) -> Result<Chunk> {
         "wrong streamlet length",
     )?;
     data.truncate(pos);
-    Ok(Chunk {
+    Ok(Some(Chunk {
         id: f.num(1)?,
         offset: f.size(2)?,
         data,
-    })
+    }))
+}
+#[cfg(test)]
+#[tokio::test]
+async fn large_chunks_and_a_closed_lane() -> Result<()> {
+    let key = [9; 16];
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let mut phone = TcpStream::connect(listener.local_addr()?).await?;
+    let (mut pc, _) = listener.accept().await?;
+    let sizes = [1usize, 2 * 1024 * 1024, 4 * 1024 * 1024, 12 * 1024 * 1024];
+    let sender = tokio::spawn(async move {
+        for n in sizes {
+            chunk(&mut phone, &key, 1, n as u64, &vec![n as u8; n])
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok::<_, String>(phone)
+    });
+    for n in sizes {
+        let c = read_chunk(&mut pc, &key).await?.ok_or("closed early")?;
+        assert!(c.id == 1 && c.offset == n as u64 && c.data == vec![n as u8; n]);
+    }
+    let mut phone = sender.await??;
+    let mut header = [0; 10];
+    header[6..].copy_from_slice(&(MAX_CHUNK as u32 + 1).to_be_bytes());
+    phone.write_all(&header).await?;
+    let e = read_chunk(&mut pc, &key).await.err().ok_or("took an oversize chunk")?;
+    assert!(e.to_string().contains("16777217"), "{e}");
+    drop(phone);
+    assert!(read_chunk(&mut pc, &key).await?.is_none());
+    Ok(())
 }
 #[test]
 fn media_wire() {

@@ -6,6 +6,10 @@
 
 ---
 
+## v3.1.10 (Preview / 预览版)
+
+- **小米互传：视频和较大的文件也能从手机发到电脑了**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的日志）：文件越大，手机每次发来的数据块也越大。换成 Rust 引擎后，nekodrop 最多只接受 2 MB 的数据块，所以图片正常，视频一开始传就中断。现在恢复为以前的 16 MB。 / **Xiaomi Share: videos and larger files now arrive from the phone too** (#487, thanks @YJMAII for the logs). The larger the file, the larger the pieces the phone sends. Since the move to the Rust engine nekodrop took pieces of up to 2 MB only, so pictures worked and videos stopped right at the start. The limit is back to 16 MB.
+
 ## v3.1.9 (Preview / 预览版)
 
 - **新增联发科 MT7920（`14C3:7920`）支持**（实验性，[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#463](https://github.com/zheznanohana/nekodrop/issues/463)，感谢 @Valtarean）：只支持按需模式，收发 AirDrop 时会暂时接管网卡，用完交还给 Windows。作者已用 iPhone 16 Pro 完成双向传输。 / **MediaTek MT7920 (`14C3:7920`) support** (experimental, #490, #463, thanks @Valtarean). On-demand mode only: nekodrop takes the card while you use AirDrop and gives it back to Windows afterwards. The author has sent files both ways with an iPhone 16 Pro.
