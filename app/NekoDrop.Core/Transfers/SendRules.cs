@@ -94,11 +94,22 @@ static class SendRules
         "same_name" => L.T("send.sameNameShort"),
         "unreadable" => L.T("send.unreadableShort"),
         "mta_v1_receive_only" => L.T("dev.mtaV1"),
+        _ when OppoShareFailure(reason) is { } text => text,
         _ => L.F("send.genericFailure", reason),
+    };
+
+    /// <summary>What nekodrop-mta reports when an OPPO Share phone cannot take files yet.</summary>
+    static string? OppoShareFailure(string reason) => reason switch
+    {
+        "mta_unreachable" => L.T("mta.err.bleConnect"),
+        "mta_no_service" => L.T("mta.err.gattMissing"),
+        "MTA peer busy" => L.T("mta.err.peerBusy"),
+        _ => null,
     };
 
     public static string FailureDetail(string reason, IEnumerable<string> paths)
     {
+        if (OppoShareFailure(reason) is { } text) return text;
         if (reason == "mta_v1_receive_only") return L.T("mta.err.v1");
         var problem = FromEngine(reason, paths);
         return problem is null ? L.F("send.genericFailure", reason) : problem.Lead + "\n" + problem.Body;

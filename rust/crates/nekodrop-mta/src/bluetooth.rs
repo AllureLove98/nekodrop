@@ -180,6 +180,40 @@ fn advertise(tx: SyncSender<Input>, state: Arc<Mutex<String>>) -> W<Ads> {
     Ok(ads)
 }
 
+/// The reason the client shows for a phone whose receive service did not answer (#491).
+fn service_failure(status: GattCommunicationStatus) -> &'static str {
+    if status == GattCommunicationStatus::Success {
+        // Connected, but the phone is not ready to receive.
+        "mta_no_service"
+    } else {
+        "mta_unreachable"
+    }
+}
+/// The phone's receive service. One attempt often fails while the phone is waking up.
+fn receive_service(
+    device: &BluetoothLEDevice,
+    cache: BluetoothCacheMode,
+    job: &Job,
+) -> Result<GattDeviceService> {
+    let mut reason = "";
+    for attempt in 1..=3 {
+        job.check()?;
+        let found = device
+            .GetGattServicesForUuidWithCacheModeAsync(uuid(0x9999), cache)?
+            .get()?;
+        let status = found.Status()?;
+        if status == GattCommunicationStatus::Success {
+            if let Some(service) = found.Services()?.into_iter().next() {
+                return Ok(service);
+            }
+        }
+        reason = service_failure(status);
+        eprintln!("MTA send: receive service not found, attempt {attempt}: {reason} (GATT status {})", status.0);
+        thread::sleep(Duration::from_millis(500));
+    }
+    Err(reason.into())
+}
+
 fn transmit(
     addr: u64,
     local: Ipv4Addr,
@@ -192,11 +226,7 @@ fn transmit(
     let session = GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId()?)?.get()?;
     session.SetMaintainConnection(true)?;
     let cache = BluetoothCacheMode::Uncached;
-    let service = device
-        .GetGattServicesForUuidWithCacheModeAsync(uuid(0x9999), cache)?
-        .get()?
-        .Services()?
-        .GetAt(0)?;
+    let service = receive_service(&device, cache, &job)?;
     let chars = service
         .GetCharacteristicsWithCacheModeAsync(cache)?
         .get()?
@@ -552,4 +582,10 @@ pub fn run() -> Result<()> {
         job.cancel()
     }
     Ok(())
+}
+
+#[test]
+fn a_missing_service_names_its_cause() {
+    assert_eq!(service_failure(GattCommunicationStatus::Success), "mta_no_service");
+    assert_eq!(service_failure(GattCommunicationStatus::Unreachable), "mta_unreachable");
 }

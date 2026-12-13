@@ -6,6 +6,10 @@
 
 ---
 
+## v3.1.11 (Preview / 预览版)
+
+- **OPPO 互传：发送失败时说明原因，并自动重试**（[#491](https://github.com/zheznanohana/nekodrop/issues/491)，感谢 @RegineChoi 的分析）：手机没有回应或还没准备好接收时，以前只显示「0x8000000B」。现在会先重试几次，仍然不行就写明是蓝牙连不上手机，还是手机没有打开互传接收。 / **OPPO Share explains why a send failed, and retries first** (#491, thanks @RegineChoi for the analysis). When the phone did not answer or was not ready to receive, nekodrop only showed "0x8000000B". It now tries a few times, then says whether Bluetooth could not reach the phone or the phone's Share was not ready to receive.
+
 ## v3.1.10 (Preview / 预览版)
 
 - **小米互传：视频和较大的文件也能从手机发到电脑了**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的日志）：文件越大，手机每次发来的数据块也越大。换成 Rust 引擎后，nekodrop 最多只接受 2 MB 的数据块，所以图片正常，视频一开始传就中断。现在恢复为以前的 16 MB。 / **Xiaomi Share: videos and larger files now arrive from the phone too** (#487, thanks @YJMAII for the logs). The larger the file, the larger the pieces the phone sends. Since the move to the Rust engine nekodrop took pieces of up to 2 MB only, so pictures worked and videos stopped right at the start. The limit is back to 16 MB.
