@@ -9,6 +9,8 @@ namespace NekoDrop;
 public sealed class Settings
 {
     public string DeviceName { get; set; } = Environment.MachineName;
+    /// <summary>The Windows name DeviceName was taken from; null when the user typed their own (#479).</summary>
+    public string? DeviceNameFromPc { get; set; }
     [JsonIgnore]
     public string SaveFolder
     {
@@ -183,14 +185,36 @@ public sealed class Settings
                 if (!loaded.Ask && loaded.AutoAcceptMode == "off") loaded.AutoAcceptMode = "everyone";
                 loaded.Ask = loaded.AutoAcceptMode != "everyone";
                 Modules.Apply(loaded);
-                if (!ReadOnly && ModuleSettings.Migrate(loaded)) loaded.Save();
+                var renamed = loaded.FollowPcName(Environment.MachineName);
+                if (!ReadOnly && (ModuleSettings.Migrate(loaded) | renamed)) loaded.Save();
                 return loaded;
             }
         }
         catch (Exception) { }
         var fresh = new Settings { Desktop = desktop };
+        fresh.FollowPcName(Environment.MachineName);
         Modules.Apply(fresh);
         return fresh;
+    }
+
+    /// <summary>
+    /// A device name taken from Windows follows it when the PC is renamed, or when
+    /// the settings were copied to another PC (#479). One the user typed stays.
+    /// True when something changed.
+    /// </summary>
+    internal bool FollowPcName(string pc)
+    {
+        var fromPc = string.IsNullOrWhiteSpace(DeviceName) || DeviceName == pc || DeviceName == DeviceNameFromPc;
+        if (!fromPc || (DeviceName == pc && DeviceNameFromPc == pc)) return false;
+        DeviceName = DeviceNameFromPc = pc;
+        return true;
+    }
+
+    /// <summary>What the user put in the name box; an empty box goes back to the Windows name.</summary>
+    internal void SetDeviceName(string name, string pc)
+    {
+        DeviceName = name.Length > 0 ? name : pc;
+        DeviceNameFromPc = DeviceName == pc ? pc : null;
     }
 
     /// <summary>Set by --snapshot and other offline renders: they change settings to draw a window and must not keep them.</summary>

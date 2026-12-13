@@ -589,7 +589,7 @@ public partial class SettingsWindow : Window
     {
         var s = A.Settings;
         var name = NameBox.Text.Trim();
-        if (name.Length > 0) s.DeviceName = name;
+        s.SetDeviceName(name, Environment.MachineName);
         s.CustomSaveFolder = _customFolder;
         s.AutoAcceptMode = AutoAcceptEveryone.IsChecked == true ? "everyone" : AutoAcceptContacts.IsChecked == true ? "contacts" : "off";
         s.Ask = s.AutoAcceptMode != "everyone";
@@ -855,7 +855,7 @@ public partial class SettingsWindow : Window
         {
             if (remote is null || !await remote.PreviewPairingAsync(new Settings { CustomSaveFolder = _customFolder }.SaveFolder))
                 throw new System.IO.IOException("Rust Xiaomi receiver unavailable");
-            A.Xiaomi.UseName(name.Length > 0 ? name : A.Settings.DeviceName);
+            A.Xiaomi.UseName(name.Length > 0 ? name : Environment.MachineName);
             A.Model.XiaomiOn = true;
             for (int i = 0; i < 100 && A.Xiaomi.Pairing is null; i++) await Task.Delay(50);
             if (A.Xiaomi.Pairing is null) throw new System.IO.IOException("Xiaomi listener not ready");
