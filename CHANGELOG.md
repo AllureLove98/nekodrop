@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **AX201（SoF/HR2，`8086:7AF0` / `8086:7A70`，子系统 `00748086`）固定到 44 信道时不再卡住发送**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @5k7p6zh9sc-commits）：这款网卡在 5 GHz 用 80 MHz 会停止发送，之前只在 149 信道自动改用 20 MHz，现在 44 信道也一样。 / **AX201 (SoF/HR2, `8086:7AF0` / `8086:7A70`, subsystem `00748086`) no longer stops sending when pinned to channel 44** (#478, thanks @5k7p6zh9sc-commits). This card stalls at 80 MHz on 5 GHz. It already switched to 20 MHz on channel 149, and now does so on 44 too.
+
 ## v3.0.9 (Preview / 预览版)
 
 - **AirDrop 可以收发 8 GB 及以上的文件**（[#476](https://github.com/zheznanohana/nekodrop/issues/476)，感谢 @caixiaohu1641687398）：以前发送时会提示文件太大，iPhone 或 Mac 发来的也收不下。现在和苹果设备一样，有文件达到 8 GB 就换用另一种打包格式，没有单个文件的大小上限，对方有足够的空间就行。两台电脑之间传，双方都要更新到这个版本；小文件的传输方式不变。 / **AirDrop sends and receives files of 8 GB and more** (#476, thanks @caixiaohu1641687398). Sending one used to be refused as too large, and one from an iPhone or Mac could not be received. nekodrop now does what Apple devices do and switches to another archive format once a file reaches 8 GB, so there is no size limit for a single file as long as the receiver has the space. Between two PCs, both need this version. Smaller files are sent as before.

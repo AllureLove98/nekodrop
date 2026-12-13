@@ -637,6 +637,10 @@ public static class CardCatalog
             Check(narrow.AwdlHe80Override is false &&
                   SameLaunch(narrow, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
                   $"SoF/HR2 ({devId}) width probe must keep channel 149 and disable HE80 on both daemons");
+            var ch44 = Plan(variant, 44, true);
+            Check(ch44.AwdlHe80Override is false &&
+                  SameLaunch(ch44, "nekodrop-radio.exe", "44", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"),
+                  $"SoF/HR2 ({devId}) must use 20 MHz on channel 44 too");
             const string stationConfig = @"C:\run\sta.conf";
             var withStation = Plan(variant, 149, true, stationConfig);
             Check(withStation.AwdlHe80Override is false && SameLaunch(withStation, "nekodrop-radio.exe", "149", "--width", "20", "--country", "CN",
@@ -657,7 +661,7 @@ public static class CardCatalog
             Check(normal.AwdlHe80Override is null && normal.Args.SequenceEqual(Plan(generic, 149, false).Args) &&
                   SameLaunch(normal, "nekodrop-radio.exe", "149", "--width", "80", "--country", "CN", "--tx-window", "64", "--aggregate", "--he80"),
                   $"SoF/HR2 ({devId}) default launch changed");
-            foreach (var (profile, channel) in new[] { (generic, 149), (variant, 44), (variant, 6) })
+            foreach (var (profile, channel) in new[] { (generic, 149), (generic, 44), (variant, 6) })
             {
                 var original = Plan(profile, channel, false);
                 var enabled = Plan(profile, channel, true);

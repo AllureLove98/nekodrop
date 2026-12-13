@@ -437,8 +437,9 @@ fn adapt_start(start: &RadioStart) -> RadioStart {
     s.width = start.effective_width();
     match s.profile.chip {
         ChipKind::Iwx
-            // AX201 SoF/HR2 (docs/AX201-SOF.md): channel 149 at 20 MHz, without HE80.
-            if s.ax201_sof_narrow_149 && is_ax201_sof_hr(&s.profile) && s.channel == 149 => {
+            // AX201 SoF/HR2 (docs/AX201-SOF.md): 5 GHz at 20 MHz, without HE80. Sending
+            // stalls at 80 MHz on 44 as well as on 149 (#478).
+            if s.ax201_sof_narrow_149 && is_ax201_sof_hr(&s.profile) && s.channel > 14 => {
                 s.width = 20;
                 s.high_throughput = false;
                 s.awdl_he80_off = true;
@@ -884,9 +885,17 @@ mod tests {
                 ],
             );
 
-            // Narrowing must not affect ch 44 / ch 6 or generic 7AF0/7A70
+            let ch44 = plan(variant.clone(), 44, "CN", None, true, false, false, false, true, true);
+            assert_eq!(ch44.awdl_he80_override, Some(false));
+            assert_launch(
+                &ch44,
+                "nekodrop-radio.exe",
+                &["44", "--width", "20", "--country", "CN", "--tx-window", "64", "--aggregate"],
+            );
+
+            // Narrowing must not affect ch 6 or generic 7AF0/7A70
             let generic = match_active(&format!(r"PCI\VEN_8086&DEV_{dev}")).unwrap();
-            for (p, ch) in [(generic, 149), (variant.clone(), 44), (variant, 6)] {
+            for (p, ch) in [(generic.clone(), 149), (generic, 44), (variant, 6)] {
                 let off = plan(p.clone(), ch, "CN", None, true, false, false, false, true, false);
                 let on = plan(p, ch, "CN", None, true, false, false, false, true, true);
                 assert_eq!(off.awdl_he80_override, None);
