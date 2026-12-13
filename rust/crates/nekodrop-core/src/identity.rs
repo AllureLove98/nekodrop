@@ -29,24 +29,12 @@ pub const SELF_SIGNED_KEY_FILE: &str = "key.self-signed.pem";
 // Identity directory & private file helpers (Identity.cs)
 // ---------------------------------------------------------------------------
 
-/// Directory holding the receiver's self-signed TLS certificate and key
-/// (`%LOCALAPPDATA%\winawdl\keys` on Windows).
-pub fn keys_dir() -> PathBuf {
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        if !local.is_empty() {
-            return PathBuf::from(local).join("winawdl").join("keys");
-        }
-    }
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        if !home.is_empty() {
-            return PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("winawdl")
-                .join("keys");
-        }
-    }
-    PathBuf::from("winawdl").join("keys")
+/// Where the desktop client keeps the Apple ID AirDrop identity
+/// (`AppleIdentity.Dir`), given its data folder (`%LOCALAPPDATA%\nekodrop`).
+/// Not the folder of the receiver's self-signed certificate: the engine finds
+/// that one itself.
+pub fn apple_identity_dir(data: &Path) -> PathBuf {
+    data.join("appleid").join("identity")
 }
 
 /// Encodes `der` as a standard 64-column PEM block with a trailing `\n`,

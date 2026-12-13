@@ -6,6 +6,12 @@
 
 ---
 
+## v3.0.7 (Preview / 预览版)
+
+- **修复登录了 Apple ID 却经常搜不到 iPhone**：v3.0.5-alpha 和 v3.0.6 到错误的文件夹里找 Apple ID 身份，AirDrop 实际上没有带身份运行。iPhone 的「所有人」10 分钟后会变回「仅限联系人」，之后就不再回应这台电脑，要在手机上重新开关 AirDrop 才会出现。 / **Fixed iPhones often missing even with an Apple ID signed in**: v3.0.5-alpha and v3.0.6 looked for the Apple ID identity in the wrong folder, so AirDrop ran without it. An iPhone goes from Everyone back to Contacts Only after 10 minutes, and from then on it ignored this PC until AirDrop was switched off and on again on the phone.
+- **修复「仅限联系人」接收不起作用**：同一个原因，这两个版本选了「仅限联系人」后，仍然会向所有人开放接收。用了这个选项的请尽快更新。 / **Fixed receiving from Contacts Only**: for the same reason, these two versions stayed open to everyone with that option chosen. If you use it, please update soon.
+- `engine.log` 会写明 AirDrop 启动时有没有带上 Apple ID 身份。 / `engine.log` says whether AirDrop started with the Apple ID identity.
+
 ## v3.0.6 (Preview / 预览版)
 
 > Rust 重构版的第一个预览版，包含测试版 v3.0.5-alpha 的全部改动，并修复它的问题。装过 v3.0.5-alpha 的请务必更新。 / The first preview of the Rust rewrite, with everything in v3.0.5-alpha and fixes for it. If you installed v3.0.5-alpha, please update.

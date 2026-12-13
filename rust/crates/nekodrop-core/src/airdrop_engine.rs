@@ -688,7 +688,9 @@ mod tests {
     #[test]
     fn build_launch_spec_matches_engine_cs_cli_and_env() {
         let root = test_dir("launch-spec");
-        let id_dir = root.join("identity");
+        // Where the desktop client writes it (AppleIdentity.Dir).
+        let id_dir = crate::identity::apple_identity_dir(&root);
+        assert_eq!(id_dir, root.join("appleid").join("identity"));
         fs::create_dir_all(&id_dir).unwrap();
         fs::write(id_dir.join("certificate.der"), b"cert").unwrap();
         fs::write(id_dir.join("key.pk8.der"), b"key").unwrap();

@@ -23,7 +23,8 @@ impl AppPaths {
         }
     }
 
-    pub fn discover() -> io::Result<Self> {
+    /// The desktop client's per-user data folder (`%LOCALAPPDATA%\nekodrop`).
+    pub fn data_dir() -> io::Result<PathBuf> {
         let local = env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
@@ -31,11 +32,16 @@ impl AppPaths {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "missing user data directory")
             })?;
+        Ok(local.join("nekodrop"))
+    }
+
+    pub fn discover() -> io::Result<Self> {
+        let data = Self::data_dir()?;
         let exe = env::current_exe()?;
         let app = exe
             .parent()
             .ok_or_else(|| io::Error::other("missing executable directory"))?;
-        Ok(Self::new(&local.join("nekodrop"), app))
+        Ok(Self::new(&data, app))
     }
 }
 

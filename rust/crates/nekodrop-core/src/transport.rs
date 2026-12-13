@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Supervised protocol processes. Only fixed application binaries are launched here.
 use crate::{
-    airdrop_engine::{AirdropEngine, AirdropOptions},
+    airdrop_engine::{has_apple_identity, AirdropEngine, AirdropOptions},
     identity,
     networking::{LanAddress, LanCandidate},
+    persistence::AppPaths,
     plugin_host::{IncomingDecision, PluginBridgeEngine, WorkerSink},
     plugin_runtime::BridgeWorker,
     protocols::{ProtocolSpec, Readiness, ShareProtocol},
@@ -141,8 +142,16 @@ impl Launch {
         }
         if self.name == "airdrop" {
             let preserve = settings.preserve_timestamps;
-            let opts =
-                AirdropOptions::from_settings(&mut settings, preserve, Some(identity::keys_dir()));
+            let identity = AppPaths::data_dir()
+                .ok()
+                .map(|data| identity::apple_identity_dir(&data));
+            if settings.apple_id_on && !identity.as_deref().is_some_and(has_apple_identity) {
+                self.emit(
+                    "protocol.log",
+                    json!({"line":"AirDrop: the Apple ID identity is on but incomplete; starting without it"}),
+                );
+            }
+            let opts = AirdropOptions::from_settings(&mut settings, preserve, identity);
             let mut engine = AirdropEngine::start_with_spec(
                 &crate::airdrop_engine::build_launch_spec(binary, &opts),
             )

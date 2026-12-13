@@ -241,6 +241,24 @@ pub fn apple() -> Option<&'static AppleId> {
         .as_ref()
 }
 
+/// Says in the log which identity this engine runs with: without one, an iPhone
+/// set to Contacts Only neither wakes for the beacon nor answers.
+pub fn log_apple() {
+    match apple() {
+        Some(a) => {
+            let (emails, phones) = record_hashes(&a.record().unwrap_or_default());
+            log::info!(
+                "Apple ID identity: {} email and {} phone hashes, {} contacts, receiving from {}",
+                emails.len(),
+                phones.len(),
+                a.contacts().len(),
+                if a.contacts_only { "contacts" } else { "everyone" }
+            );
+        }
+        None => log::info!("no Apple ID identity"),
+    }
+}
+
 impl AppleId {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
         std::fs::read(self.dir.join(name)).ok()

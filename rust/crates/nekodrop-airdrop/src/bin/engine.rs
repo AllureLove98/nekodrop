@@ -214,6 +214,7 @@ async fn main() {
         }
     };
     nekodrop_airdrop::common::logger::init(args.trace);
+    identity::log_apple();
     let events = Events::stdout();
 
     let server_tls = match identity::server_config(&args.keys) {
