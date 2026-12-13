@@ -6,6 +6,11 @@
 
 ---
 
+## v3.0.9 (Preview / 预览版)
+
+- **AirDrop 可以收发 8 GB 及以上的文件**（[#476](https://github.com/zheznanohana/nekodrop/issues/476)，感谢 @caixiaohu1641687398）：以前发送时会提示文件太大，iPhone 或 Mac 发来的也收不下。现在和苹果设备一样，有文件达到 8 GB 就换用另一种打包格式，没有单个文件的大小上限，对方有足够的空间就行。两台电脑之间传，双方都要更新到这个版本；小文件的传输方式不变。 / **AirDrop sends and receives files of 8 GB and more** (#476, thanks @caixiaohu1641687398). Sending one used to be refused as too large, and one from an iPhone or Mac could not be received. nekodrop now does what Apple devices do and switches to another archive format once a file reaches 8 GB, so there is no size limit for a single file as long as the receiver has the space. Between two PCs, both need this version. Smaller files are sent as before.
+- **新支持 Intel BE211（`8086:E440`，Panther Lake 笔记本，Wi-Fi 7，实验性）**（[#477](https://github.com/zheznanohana/nekodrop/pull/477)，感谢 @Kaleidoscope-C）：可以同时连 Wi-Fi，也可以按需使用。与 iPhone 16 Pro 实测，发送峰值 24.6 MB/s、持续 18 MB/s 以上，接收 23.8 MB/s。Lunar Lake 笔记本上的 BE211（`8086:A840`）仍不支持。 / **New: Intel BE211 (`8086:E440`, Panther Lake laptops, Wi-Fi 7, experimental)** (#477, thanks @Kaleidoscope-C), Concurrent or On demand. Measured with an iPhone 16 Pro: sending peaks at 24.6 MB/s and holds 18 MB/s or more, receiving reaches 23.8 MB/s. The BE211 in Lunar Lake laptops (`8086:A840`) is still not supported.
+
 ## v3.0.8 (Stable / 稳定版)
 
 > 新的稳定版，替代 `v3.0.3`，包含 `v3.0.4`–`v3.0.7` 的全部改动。直接覆盖安装即可升级，设置、接收目录和 AirDrop 身份都会保留。装过 `v3.0.5-alpha` 或 `v3.0.6` 的请务必更新。 / New **Stable**, superseding `v3.0.3`, with everything from `v3.0.4`–`v3.0.7`. It installs over your current version and keeps settings, the receive folder and the AirDrop identity. If you installed `v3.0.5-alpha` or `v3.0.6`, please update.
