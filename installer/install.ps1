@@ -1139,6 +1139,11 @@ Step 'firewall: AirDrop (link-local), Android Share, LocalSend, Quick Share, Hua
   New-NetFirewallRule @lan -DisplayName 'nekodrop Huawei Share discovery' -Protocol UDP -LocalPort 5684 | Out-Null
   # Xiaomi Share / ShareMe (experimental, opt-in): QR-paired TCP control and file host.
   New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi Share' -Protocol TCP -LocalPort '38181-38200' | Out-Null
+  # HyperOS phones connect back to a UDP and a TCP port that the worker picks for each transfer (#487).
+  $xiaomiExe = Join-Path $Target 'nekodrop-xiaomi.exe'
+  if (Test-Path -LiteralPath $xiaomiExe) {
+    New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi HyperOS receiver' -Program $xiaomiExe | Out-Null
+  }
 }
 
 'Service'

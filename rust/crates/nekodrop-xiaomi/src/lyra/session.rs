@@ -284,7 +284,9 @@ impl Session {
                 }
             }
         };
-        timeout(Duration::from_secs(45), self.authenticate(c, service)).await?
+        timeout(Duration::from_secs(45), self.authenticate(c, service))
+            .await
+            .map_err(|_| "the phone did not finish signing in")?
     }
     async fn authenticate(&mut self, mut c: Channel, service: String) -> Result<Channel> {
         self.write(&c, sync(&self.account, &service, true)).await?;
@@ -350,14 +352,29 @@ impl Session {
     }
     pub async fn inbound(&mut self) -> Result<express::Media> {
         let c = self.accept_channel().await?;
-        timeout(Duration::from_secs(30),async{
-        let r=PeerPortRequest::decode(&self.sdk(&c,2).await?[..])?;
-        let key=r.key().try_into()?;
-        let s=UdpSocket::bind((self.ip,0)).await?;
-        let id=random_id();
-        self.control(&c,3,msg!(PeerPortResponse,request_id:r.id(),sdk_id:id,port:s.local_addr()?.port() as u32,version:1)).await?;
-        express::Media::server(Link::accept(s,self.peer).await?,key,id).await
-    }).await?
+        let c = timeout(Duration::from_secs(30), self.sdk(&c, 2))
+            .await
+            .map_err(|_| "the phone did not ask for a media port")?
+            .map(|request| (c, request))?;
+        self.media(c).await
+    }
+    async fn media(&mut self, (c, request): (Channel, Vec<u8>)) -> Result<express::Media> {
+        let s = UdpSocket::bind((self.ip, 0)).await?;
+        let port = s.local_addr()?.port();
+        timeout(Duration::from_secs(30), async {
+            let r = PeerPortRequest::decode(&request[..])?;
+            let key = r.key().try_into()?;
+            let id = random_id();
+            self.control(
+                &c,
+                3,
+                msg!(PeerPortResponse,request_id:r.id(),sdk_id:id,port:port as u32,version:1),
+            )
+            .await?;
+            express::Media::server(Link::accept(s, self.peer).await?, key, id).await
+        })
+        .await
+        .map_err(|_| format!("the phone did not reach UDP port {port} on this PC (firewall?)"))?
     }
 }
 #[test]

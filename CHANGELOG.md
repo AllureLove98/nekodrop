@@ -6,6 +6,11 @@
 
 ---
 
+## v3.1.7 (Preview / 预览版)
+
+- **小米互传：手机发到电脑时不再「连接失败」**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的日志）：手机发文件时要连进电脑的一个临时端口，v3.0.5 换了接收程序后，安装器没有给它放行 Windows 防火墙。现在安装时会放行（仅限本地网络）；一次接收结束或失败后，也会马上准备好接收下一次，不用再等 15 秒。 / **Xiaomi Share: sending from the phone to the PC no longer ends in "connection failed"** (#487, thanks @YJMAII for the logs). The phone connects to a temporary port on the PC. v3.0.5 moved receiving to a new program, and the installer did not allow it through Windows Firewall. It does now (local network only). nekodrop is also ready for the next transfer right after one ends or fails, instead of 15 seconds later.
+- **日志写清是哪个协议出错**（[#489](https://github.com/zheznanohana/nekodrop/issues/489)）：端口被占用之类的错误现在会带上协议名，诊断报告不再一律算作 AirDrop 的错误。 / **Logs say which protocol failed** (#489). Errors such as a port already in use now carry the protocol's name, and the diagnostic report no longer calls them all AirDrop errors.
+
 ## v3.1.6 (Preview / 预览版)
 
 - **拖拽发送时不再重复弹出系统通知**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的截图）：拖拽小窗还开着、已经显示发送结果时，不再另外弹一条「已发送」或「发送失败」。收起小窗后，通知照常弹出。 / **No duplicate notification when you send by drag and drop** (#481, thanks @loikuan for the screenshot). While the drag window is open and shows the result, nekodrop no longer adds a "sent" or "failed" notification. They still appear once the window is closed.

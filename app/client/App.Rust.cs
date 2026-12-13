@@ -84,7 +84,13 @@ public sealed partial class App
                 return;
             }
             if (frame["data"] is not JsonObject data) return;
-            if (kind == "protocol.log") { EngineLog((string?)data["line"] ?? ""); return; }
+            if (kind == "protocol.log")
+            {
+                // How a worker's main() reports why it ended: say which worker (#489).
+                var line = (string?)data["line"] ?? "";
+                EngineLog(line.StartsWith("Error: ", StringComparison.Ordinal) ? $"{wire}: {line}" : line);
+                return;
+            }
             if (kind == "plugin.call") engine.Call(data);
             if (kind == "protocol.event") engine.Receive(data);
         }

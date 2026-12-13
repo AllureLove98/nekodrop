@@ -133,6 +133,7 @@ struct Peer {
     name: String,
     seen: Instant,
     retry: Instant,
+    began: Instant,
     waiting: bool,
 }
 struct Pending {
@@ -173,12 +174,16 @@ pub async fn run(opts: PluginLaunchOptions) -> Result<()> {
                let id=format!("mlx:{ep}");
                if peers.len()>=64&&!peers.contains_key(&id){continue}
                emit(json!({"event":"peer","protocol":"xiaomi-lyra","id":id,"name":name,"model":"Xiaomi HyperOS","address":ep.ip()}));
-               let p=peers.entry(id).or_insert_with(||Peer{ep,name:name.clone(),seen:Instant::now(),retry:Instant::now(),waiting:false});
+               let p=peers.entry(id).or_insert_with(||Peer{ep,name:name.clone(),seen:Instant::now(),retry:Instant::now(),began:Instant::now(),waiting:false});
                p.seen=Instant::now();p.name=name;
            },
            Some(task)=tasks.join_next()=>{
                let (id,peer)=task?;jobs.remove(&id);
-               if let Some(p)=peers.get_mut(&peer){p.waiting=false;p.retry=Instant::now()+Duration::from_secs(15)}
+               if let Some(p)=peers.get_mut(&peer){
+                   // A phone that let us in can send again at once; one that refused gets a pause.
+                   let pause=if p.began.elapsed()>Duration::from_secs(10){0}else{15};
+                   p.waiting=false;p.retry=Instant::now()+Duration::from_secs(pause)
+               }
            },
            _=tick.tick()=>{
                peers.retain(|id,p|{
@@ -187,7 +192,7 @@ pub async fn run(opts: PluginLaunchOptions) -> Result<()> {
                for (peer,p) in &mut peers{
                    if p.waiting||p.retry>Instant::now()||tasks.len()>=12{continue}
                    let Ok(account)=load(true) else{break};
-                   p.waiting=true;
+                   p.waiting=true;p.began=Instant::now();
                    let id=format!("xlyra:{}",uuid::Uuid::new_v4());
                    let job=Job{id:id.clone(),local,peer:*p.ep.ip(),name:p.name.clone(),folder:opts.save_folder.clone().into()};
                    let (answer,decision)=watch::channel(None);let (cancel,mut stop)=watch::channel(false);
