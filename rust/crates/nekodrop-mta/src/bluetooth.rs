@@ -210,11 +210,20 @@ fn transmit(
     };
     let read = get(0x9897)?;
     let write = get(0x9896)?;
-    let reply = read.ReadValueWithCacheModeAsync(cache)?.get()?;
-    if reply.Status()? != GattCommunicationStatus::Success {
-        return Err("GATT read failed".into());
-    }
-    let peer: Value = serde_json::from_slice(&bytes(&reply.Value()?)?)?;
+    // A phone stays busy for a moment after a cancelled transfer.
+    let until = Instant::now() + Duration::from_secs(6);
+    let peer: Value = loop {
+        job.check()?;
+        let reply = read.ReadValueWithCacheModeAsync(cache)?.get()?;
+        if reply.Status()? != GattCommunicationStatus::Success {
+            return Err("GATT read failed".into());
+        }
+        let peer: Value = serde_json::from_slice(&bytes(&reply.Value()?)?)?;
+        if peer["state"].as_i64().unwrap_or(0) == 0 || Instant::now() > until {
+            break peer;
+        }
+        thread::sleep(Duration::from_millis(500));
+    };
     let key = LinkKey::generate();
     let link = key.agree(&peer)?;
     let listener = (38771..=38779)
@@ -244,7 +253,9 @@ fn transmit(
             if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
                 return;
             }
-            for _ in 0..30 {
+            let until = Instant::now() + Duration::from_secs(45);
+            let mut failed = false;
+            while Instant::now() < until {
                 if connected.load(Ordering::Acquire) || job.check().is_err() {
                     break;
                 }
@@ -256,8 +267,10 @@ fn transmit(
                         )?
                         .get()
                 })();
-                if !matches!(result, Ok(GattCommunicationStatus::Success)) {
-                    break;
+                // One lost write must not leave the phone without our address.
+                if !matches!(result, Ok(GattCommunicationStatus::Success)) && !failed {
+                    failed = true;
+                    eprintln!("MTA send: Bluetooth write failed, trying again");
                 }
                 thread::sleep(Duration::from_millis(450));
             }

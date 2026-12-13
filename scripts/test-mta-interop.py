@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import socket
 import ssl
 import tempfile
 import zipfile
@@ -70,17 +71,30 @@ async def read(proc):
     return json.loads(await proc.stdout.readline())
 
 
-async def python_receive(proc, key, accept):
+async def udp_burst(sock):
+    """What ColorOS does: no bandwidth result until packets arrive on port + 1."""
+    loop = asyncio.get_running_loop()
+    for _ in range(50):
+        assert len(await asyncio.wait_for(loop.sock_recv(sock, 2048), 3)) == 1400
+
+
+async def python_receive(proc, key, accept, phone):
     write(proc, dict(state=0, key=public(key), version="10014", pv=4, isFast=0))
     init, offer = await read(proc), await read(proc)
     decode = transform(key, init, True)
     assert decode(init["device_name"]) == "电脑" and int(decode(init["number"])) == len(FILES)
     assert decode(offer["ip"]) == HOST
-    addr = f"{HOST}:{int(decode(offer['port']))}"
+    port = int(decode(offer['port']))
+    addr = f"{HOST}:{port}"
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.setblocking(False)
+    udp.bind((HOST, port + 1))
     async with ClientSession() as client:
         async with client.ws_connect(f"wss://{addr}/websocket", ssl=False) as ws:
             assert (await ws.receive_str()).startswith("action:0:wlanBandwidth?")
-            await ws.send_str('ack:0:wlanBandwidth?{"speed":"1.23"}')
+            if phone != "silent":
+                await udp_burst(udp)
+                await ws.send_str('ack:0:wlanBandwidth?{"speed":"1.23"}')
             assert (await ws.receive_str()).startswith("action:1:versionNegotiation?")
             await ws.send_str('ack:1:versionNegotiation?{"version":1,"threadLimit":1}')
             header, body = (await ws.receive_str()).split("?", 1)
@@ -89,7 +103,8 @@ async def python_receive(proc, key, accept):
             task = req["id"]
             assert req["totalSize"] == sum(map(len, FILES.values()))
             if accept:
-                await ws.send_str("ack:2:sendRequest")
+                if phone != "silent":
+                    await ws.send_str("ack:2:sendRequest")
                 async with client.get(f"https://{addr}/download?taskId={task}", ssl=False) as resp:
                     assert resp.status == 200
                     with zipfile.ZipFile(io.BytesIO(await resp.read())) as z:
@@ -98,9 +113,10 @@ async def python_receive(proc, key, accept):
                             assert sha(z.read(name)) == sha(data)
             await ws.send_str("action:101:status?" + json.dumps(dict(taskId=task, type=1 if accept else 3)))
             assert (await ws.receive_str()).startswith("ack:101:status")
+    udp.close()
 
 
-async def python_send(proc, key, accept, root):
+async def python_send(proc, key, accept, root, phone):
     done = asyncio.get_running_loop().create_future()
     task = "task01234"
     downloaded = False
@@ -114,7 +130,7 @@ async def python_send(proc, key, accept, root):
             assert (await ws.receive_str()).startswith("ack:1:versionNegotiation?")
             await ws.send_str("action:2:sendRequest?" + json.dumps(dict(taskId=task,
                               fileName=next(iter(FILES)), fileCount=len(FILES),
-                              totalSize=sum(map(len, FILES.values())), mimeType="*/*")))
+                              totalSize=sum(map(len, FILES.values())) + (phone == "chunked"), mimeType="*/*")))
             if accept:
                 assert await ws.receive_str() == "ack:2:sendRequest"
             head, body = (await ws.receive_str()).split("?", 1)
@@ -133,6 +149,15 @@ async def python_send(proc, key, accept, root):
             for name, data in FILES.items():
                 z.writestr(name, data)
         downloaded = True
+        if phone == "chunked":  # OnePlus: no Content-Length
+            resp = web.StreamResponse(headers={"Content-Type": "application/zip"})
+            resp.enable_chunked_encoding()
+            await resp.prepare(request)
+            data = buf.getvalue()
+            for i in range(0, len(data), 60000):
+                await resp.write(data[i:i + 60000])
+            await resp.write_eof()
+            return resp
         return web.Response(body=buf.getvalue(), content_type="application/zip")
 
     app = web.Application()
@@ -157,7 +182,7 @@ async def python_send(proc, key, accept, root):
         await runner.cleanup()
 
 
-async def check(role, policy):
+async def check(role, policy, phone="normal"):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name, data in FILES.items():
@@ -168,11 +193,11 @@ async def check(role, policy):
         try:
             key = ec.generate_private_key(ec.SECP256R1())
             if role == "send":
-                await python_receive(proc, key, policy == "accept")
+                await python_receive(proc, key, policy == "accept", phone)
             else:
-                await python_send(proc, key, policy == "accept", root)
+                await python_send(proc, key, policy == "accept", root, phone)
             assert await proc.wait() == 0
-            print(f"PASS Rust {role} / Python peer: {policy}", flush=True)
+            print(f"PASS Rust {role} / Python peer: {policy}, {phone}", flush=True)
         finally:
             if proc.returncode is None:
                 proc.kill()
@@ -183,6 +208,9 @@ async def main():
     for role in ("send", "receive"):
         for policy in ("accept", "decline"):
             await asyncio.wait_for(check(role, policy), 25)
+    # A phone that answers neither the bandwidth test nor the request, only downloads.
+    await asyncio.wait_for(check("send", "accept", "silent"), 25)
+    await asyncio.wait_for(check("receive", "accept", "chunked"), 25)
 
 
 if __name__ == "__main__":

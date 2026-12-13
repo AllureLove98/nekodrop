@@ -79,34 +79,36 @@ fn send<S: Read + Write>(ws: &mut WebSocket<S>, s: impl Into<String>) -> Result<
     ws.send(Message::Text(s.into().into()))?;
     Ok(())
 }
-fn read<S: Read + Write>(ws: &mut WebSocket<S>) -> Result<(String, u32, String, Value)> {
+type Wire = (String, u32, String, Value);
+fn parse(text: &str) -> Result<Wire> {
+    if text.len() > 65536 {
+        return Err("control message too large".into());
+    }
+    let (head, body) = text.split_once('?').unwrap_or((text, ""));
+    let mut fields = head.splitn(3, ':');
+    let kind = fields.next().ok_or("no command")?;
+    let idx = fields.next().ok_or("no index")?.parse()?;
+    let act = fields.next().ok_or("no action")?;
+    Ok((
+        kind.into(),
+        idx,
+        act.into(),
+        if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(body)?
+        },
+    ))
+}
+fn read<S: Read + Write>(ws: &mut WebSocket<S>) -> Result<Wire> {
     loop {
         let msg = ws.read()?;
         if msg.is_close() {
             return Err("closed".into());
         }
-        if !msg.is_text() {
-            continue;
+        if msg.is_text() {
+            return parse(msg.to_text()?);
         }
-        let text = msg.to_text()?;
-        if text.len() > 65536 {
-            return Err("control message too large".into());
-        }
-        let (head, body) = text.split_once('?').unwrap_or((text, ""));
-        let mut fields = head.splitn(3, ':');
-        let kind = fields.next().ok_or("no command")?;
-        let idx = fields.next().ok_or("no index")?.parse()?;
-        let act = fields.next().ok_or("no action")?;
-        return Ok((
-            kind.into(),
-            idx,
-            act.into(),
-            if body.is_empty() {
-                Value::Null
-            } else {
-                serde_json::from_str(body)?
-            },
-        ));
     }
 }
 
@@ -164,7 +166,95 @@ fn archive(job: &Job, files: &[PathBuf]) -> Result<fs::File> {
     f.rewind()?;
     Ok(f)
 }
-fn unpack(job: &Job, f: fs::File, folder: &Path, count: usize, size: u64) -> Result<Vec<String>> {
+/// The announced size and count are only a guide: a phone may convert a photo
+/// or drop its location while it packs the archive. This stops a runaway one.
+fn limit(size: u64, count: usize) -> u64 {
+    size.saturating_mul(2)
+        .saturating_add(64 * 1024 * 1024 + count as u64 * 65536)
+}
+/// Wait for the phone to confirm our status before the connection goes away.
+fn settle(ws: &mut WebSocket<StreamOwned<ClientConnection, TcpStream>>) {
+    let _ = ws
+        .get_ref()
+        .sock
+        .set_read_timeout(Some(Duration::from_millis(1500)));
+    let _ = read(ws);
+}
+/// Reads an HTTP body. Phones pack the ZIP while they send it, so there is
+/// often no Content-Length: the body is chunked, or ends with the connection.
+fn download(
+    job: &Job,
+    head: &[String],
+    src: &mut impl Read,
+    dst: &mut impl Write,
+    max: u64,
+    mut progress: impl FnMut(u64),
+) -> Result<()> {
+    let field = |name: &str| {
+        head.iter()
+            .filter_map(|s| s.split_once(':'))
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.trim().to_ascii_lowercase())
+    };
+    let check = |len: u64| -> Result<u64> {
+        if len > max {
+            Err("oversized archive".into())
+        } else {
+            Ok(len)
+        }
+    };
+    if field("transfer-encoding").is_some_and(|v| v.contains("chunked")) {
+        let mut done = 0u64;
+        loop {
+            let line = line(src)?;
+            let len = u64::from_str_radix(line.split(';').next().unwrap_or_default().trim(), 16)?;
+            if len == 0 {
+                return Ok(()); // Trailers, if any, are of no use to us.
+            }
+            check(done.saturating_add(len))?;
+            copy(job, &mut *src, &mut *dst, len, |n| progress(done + n))?;
+            done += len;
+            if !line_end(src)? {
+                return Err("bad chunk".into());
+            }
+        }
+    }
+    if let Some(len) = field("content-length") {
+        return copy(job, src, dst, check(len.parse()?)?, progress);
+    }
+    let (mut buf, mut done) = (vec![0u8; 128 * 1024], 0u64);
+    loop {
+        job.check()?;
+        let n = match src.read(&mut buf) {
+            Ok(n) => n,
+            // No TLS close_notify. The ZIP directory shows if anything is missing.
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => 0,
+            Err(e) => return Err(e.into()),
+        };
+        if n == 0 {
+            return Ok(());
+        }
+        done = check(done + n as u64)?;
+        dst.write_all(&buf[..n])?;
+        progress(done)
+    }
+}
+fn line(src: &mut impl Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    while bytes.len() < 1024 {
+        let mut b = [0u8; 1];
+        src.read_exact(&mut b)?;
+        if b[0] == b'\n' {
+            return Ok(String::from_utf8(bytes)?.trim().to_owned());
+        }
+        bytes.push(b[0]);
+    }
+    Err("bad chunk".into())
+}
+fn line_end(src: &mut impl Read) -> Result<bool> {
+    Ok(line(src)?.is_empty())
+}
+fn unpack(job: &Job, f: fs::File, folder: &Path, size: u64) -> Result<Vec<String>> {
     let mut zip = ZipArchive::new(f)?;
     if zip.len() > 20000 {
         return Err("too many ZIP entries".into());
@@ -178,7 +268,7 @@ fn unpack(job: &Job, f: fs::File, folder: &Path, count: usize, size: u64) -> Res
         if entry.is_dir() {
             continue;
         }
-        if entry.is_symlink() || staged.len() >= count {
+        if entry.is_symlink() {
             return Err("unexpected ZIP entry".into());
         }
         let path = entry.enclosed_name().ok_or("invalid ZIP path")?;
@@ -197,8 +287,8 @@ fn unpack(job: &Job, f: fs::File, folder: &Path, count: usize, size: u64) -> Res
         }
         staged.push((temp, name));
     }
-    if staged.len() != count || remaining != 0 {
-        return Err("ZIP manifest mismatch".into());
+    if staged.is_empty() {
+        return Err("empty archive".into());
     }
     job.check()?;
     staged
@@ -214,36 +304,6 @@ fn unpack(job: &Job, f: fs::File, folder: &Path, count: usize, size: u64) -> Res
         .collect()
 }
 
-fn accept(
-    listener: &TcpListener,
-    job: &Job,
-    tls: Arc<ServerConfig>,
-    peer: Option<std::net::IpAddr>,
-) -> Result<StreamOwned<ServerConnection, TcpStream>> {
-    let until = Instant::now() + Duration::from_secs(75);
-    loop {
-        job.check()?;
-        if Instant::now() > until {
-            return Err("connection timeout".into());
-        }
-        match listener.accept() {
-            Ok((s, addr)) => {
-                if peer.is_some_and(|p| p != addr.ip()) {
-                    continue;
-                }
-                s.set_nonblocking(false)?;
-                return Ok(StreamOwned::new(
-                    ServerConnection::new(tls)?,
-                    job.socket(s)?,
-                ));
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25))
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-}
 fn headers(stream: &mut impl Read) -> Result<Vec<String>> {
     let mut bytes = Vec::new();
     while bytes.len() < 16384 {
@@ -259,6 +319,252 @@ fn headers(stream: &mut impl Read) -> Result<Vec<String>> {
     }
     Err("HTTP header too large".into())
 }
+type Tls = StreamOwned<ServerConnection, TcpStream>;
+
+/// How long the phone may take to answer the bandwidth test before we go on.
+const BANDWIDTH_WAIT: Duration = Duration::from_millis(3500);
+
+/// One outgoing transfer. The phone opens several connections: the /websocket
+/// control channel and, once accepted, /download. Each gets its own thread.
+struct Share<'a> {
+    job: &'a Job,
+    /// Owns the sockets and the archive work; cancelled when the transfer ends.
+    work: Job,
+    files: &'a [PathBuf],
+    task: String,
+    request: Value,
+    local: std::net::SocketAddr,
+    connected: &'a AtomicBool,
+    peer: std::sync::OnceLock<std::net::IpAddr>,
+    zip: std::sync::OnceLock<std::result::Result<Mutex<fs::File>, String>>,
+    state: Mutex<State>,
+}
+struct State {
+    active: Instant,
+    downloads: usize,
+    downloaded: bool,
+    acked: bool,
+    closed: Option<(Instant, String)>,
+    outcome: Option<std::result::Result<&'static str, String>>,
+}
+
+impl Share<'_> {
+    fn log(&self, text: &str) {
+        if !self.job.quiet {
+            eprintln!("MTA send: {text}")
+        }
+    }
+    fn zip(&self) -> Result<std::sync::MutexGuard<'_, fs::File>> {
+        self.zip
+            .get_or_init(|| {
+                archive(&self.work, self.files)
+                    .map(Mutex::new)
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map(|f| f.lock().unwrap())
+            .map_err(|e| e.clone().into())
+    }
+    fn end(&self, outcome: std::result::Result<&'static str, String>) {
+        self.state.lock().unwrap().outcome.get_or_insert(outcome);
+    }
+    /// The result once there is one. Called by the accept loop.
+    fn poll(&self) -> Option<Result<&'static str>> {
+        let mut s = self.state.lock().unwrap();
+        if let Some(outcome) = s.outcome.take() {
+            return Some(outcome.map_err(Into::into));
+        }
+        if s.downloads > 0 {
+            return None;
+        }
+        // Some phones close the control channel instead of sending a status.
+        if s.downloaded && (s.acked || s.closed.is_some()) {
+            return Some(Ok("sent"));
+        }
+        if let Some((at, why)) = &s.closed {
+            if at.elapsed() > Duration::from_secs(5) {
+                return Some(Err(why.clone().into()));
+            }
+        }
+        let limit = if self.connected.load(Ordering::Acquire) {
+            120
+        } else {
+            75
+        };
+        (s.active.elapsed() > Duration::from_secs(limit)).then(|| Err("connection timeout".into()))
+    }
+    fn connection(&self, mut tls: Tls) -> Result<()> {
+        let ip = tls.sock.peer_addr()?.ip();
+        let head = headers(&mut tls)?;
+        let target = head
+            .first()
+            .and_then(|l| l.strip_prefix("GET "))
+            .and_then(|l| l.split_whitespace().next())
+            .unwrap_or_default();
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let key = head
+            .iter()
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.eq_ignore_ascii_case("sec-websocket-key"))
+            .map(|(_, v)| v.trim());
+        match (path, key) {
+            ("/websocket", Some(key)) if *self.peer.get_or_init(|| ip) == ip => {
+                let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
+                write!(tls,"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n")?;
+                tls.flush()?;
+                self.connected.store(true, Ordering::Release);
+                {
+                    let mut s = self.state.lock().unwrap();
+                    s.active = Instant::now();
+                    s.closed = None;
+                }
+                let result = self.control(tls, ip);
+                let why = match result {
+                    Ok(()) => return Ok(()),
+                    Err(e) => e.to_string(),
+                };
+                self.state.lock().unwrap().closed = Some((Instant::now(), why.clone()));
+                Err(why.into())
+            }
+            ("/download", _) if self.peer.get() == Some(&ip) => {
+                if !query
+                    .split('&')
+                    .any(|q| q.strip_prefix("taskId=") == Some(self.task.as_str()))
+                {
+                    tls.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")?;
+                    return Err("wrong download task".into());
+                }
+                self.state.lock().unwrap().downloads += 1;
+                self.log("download started");
+                let result = self.download(&mut tls);
+                let mut s = self.state.lock().unwrap();
+                s.downloads -= 1;
+                s.active = Instant::now();
+                s.downloaded |= result.is_ok();
+                result
+            }
+            _ => {
+                tls.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")?;
+                Err("unknown request".into())
+            }
+        }
+    }
+    fn download(&self, tls: &mut Tls) -> Result<()> {
+        let mut file = self.zip()?;
+        file.rewind()?;
+        let len = file.metadata()?.len();
+        write!(tls,"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+        let mut shown: Option<Instant> = None;
+        copy(&self.work, &mut *file, &mut *tls, len, |done| {
+            if done == len || shown.is_none_or(|t| t.elapsed() > Duration::from_millis(120)) {
+                shown = Some(Instant::now());
+                self.job
+                    .event(json!({"event":"send","state":"sending","done":done,"total":len}))
+            }
+        })?;
+        tls.flush()?;
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+        Ok(())
+    }
+    /// The phone measures this burst on our port + 1 and only then answers
+    /// wlanBandwidth. Without it ColorOS stays on "connecting".
+    fn burst(&self, ip: std::net::IpAddr) -> Result<()> {
+        thread::sleep(Duration::from_millis(120));
+        let udp = std::net::UdpSocket::bind((self.local.ip(), 0))?;
+        let port = self.local.port().checked_add(1).ok_or("no UDP port")?;
+        for i in 0..360 {
+            self.work.check()?;
+            udp.send_to(&[0u8; 1400], (ip, port))?;
+            if i & 7 == 7 {
+                thread::sleep(Duration::from_millis(1))
+            }
+        }
+        Ok(())
+    }
+    fn control(&self, tls: Tls, ip: std::net::IpAddr) -> Result<()> {
+        self.log("phone connected");
+        let mut ws = WebSocket::from_raw_socket(tls, tungstenite::protocol::Role::Server, None);
+        send(&mut ws, "action:0:wlanBandwidth?{}")?;
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                if let Err(e) = self.burst(ip) {
+                    self.log(&format!("bandwidth test: {e}"))
+                }
+            });
+            self.negotiate(&mut ws)
+        })
+    }
+    fn negotiate(&self, ws: &mut WebSocket<Tls>) -> Result<()> {
+        const VERSION: &str = r#"action:1:versionNegotiation?{"versions":[1],"version":1}"#;
+        let opened = Instant::now();
+        let (mut version, mut asked) = (false, false);
+        loop {
+            self.work.check()?;
+            if !version && opened.elapsed() > BANDWIDTH_WAIT {
+                self.log("no bandwidth result, going on without it");
+                version = true;
+                send(ws, VERSION)?;
+            }
+            // Poll, so a phone that says nothing cannot hold this thread.
+            ws.get_ref().sock.set_nonblocking(true)?;
+            let msg = ws.read();
+            ws.get_ref().sock.set_nonblocking(false)?;
+            let msg = match msg {
+                Ok(m) => m,
+                Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(15));
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
+            if msg.is_close() {
+                return Err("phone closed the connection".into());
+            }
+            if !msg.is_text() {
+                continue;
+            }
+            let Ok((kind, i, act, body)) = parse(msg.to_text()?) else {
+                self.log("ignored an unreadable message");
+                continue;
+            };
+            self.state.lock().unwrap().active = Instant::now();
+            match (kind.as_str(), act.as_str()) {
+                ("ack", "wlanBandwidth") if !version => {
+                    version = true;
+                    send(ws, VERSION)?;
+                }
+                ("ack", "versionNegotiation") if !asked => {
+                    asked = true;
+                    send(ws, format!("action:2:sendRequest?{}", self.request))?;
+                    self.log("request sent, waiting for the user");
+                }
+                ("action", _) => {
+                    let tail = if body.is_null() {
+                        String::new()
+                    } else {
+                        format!("?{body}")
+                    };
+                    send(ws, format!("ack:{i}:{act}{tail}"))?;
+                    if act == "cancel" {
+                        self.end(Ok("cancelled"));
+                    } else if act == "status" {
+                        if body["taskId"].as_str().is_some_and(|v| v != self.task) {
+                            return Err("wrong status task".into());
+                        }
+                        match body["type"].as_i64() {
+                            Some(1) => self.state.lock().unwrap().acked = true,
+                            Some(3) => self.end(Ok("declined")),
+                            _ => self.end(Err("transfer failed".into())),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 pub fn serve(
     listener: TcpListener,
     job: &Job,
@@ -287,74 +593,68 @@ pub fn serve(
             .checked_add(f.metadata()?.len())
             .ok_or("size overflow")?;
     }
-    let req = json!({"id":task,"senderId":&task[..12],"senderName":name,"fileName":files[0].file_name().ok_or("no file")?.to_string_lossy(),"fileCount":files.len(),"number":files.len().to_string(),"totalSize":size,"mimeType":mime(files),"wlan":true});
-    let stream = accept(&listener, job, tls.clone(), None)?;
-    let ip = stream.sock.peer_addr()?.ip();
-    let mut ws = tungstenite::accept_hdr(
-        stream,
-        |req: &tungstenite::handshake::server::Request, res| {
-            if req.uri().path() == "/websocket" {
-                Ok(res)
-            } else {
-                Err(tungstenite::http::Response::builder()
-                    .status(404)
-                    .body(None)
-                    .unwrap())
-            }
+    let request = json!({"id":task,"senderId":&task[..12],"senderName":name,"fileName":files[0].file_name().ok_or("no file")?.to_string_lossy(),"fileCount":files.len(),"number":files.len().to_string(),"totalSize":size,"mimeType":mime(files),"wlan":true});
+    let share = Share {
+        job,
+        work: Job {
+            quiet: true,
+            ..Default::default()
         },
-    )
-    .map_err(|_| "invalid websocket upgrade")?;
-    connected.store(true, Ordering::Release);
-    send(&mut ws, "action:0:wlanBandwidth?{}")?;
-    let mut state = 0;
-    for _ in 0..32 {
-        let (kind, i, act, body) = read(&mut ws)?;
-        match (kind.as_str(), act.as_str()) {
-            ("ack", "wlanBandwidth") if state == 0 => {
-                send(
-                    &mut ws,
-                    r#"action:1:versionNegotiation?{"versions":[1],"version":1}"#,
-                )?;
-                state = 1;
+        files,
+        task,
+        request,
+        local: listener.local_addr()?,
+        connected,
+        peer: Default::default(),
+        zip: Default::default(),
+        state: Mutex::new(State {
+            active: Instant::now(),
+            downloads: 0,
+            downloaded: false,
+            acked: false,
+            closed: None,
+            outcome: None,
+        }),
+    };
+    thread::scope(|scope| {
+        let share = &share;
+        // Ready by the time the user accepts, so a large file starts at once.
+        scope.spawn(move || {
+            drop(share.zip());
+        });
+        let result = loop {
+            if let Err(e) = job.check() {
+                break Err(e);
             }
-            ("ack", "versionNegotiation") if state == 1 => {
-                send(&mut ws, format!("action:2:sendRequest?{req}"))?;
-                state = 2;
+            if let Some(result) = share.poll() {
+                break result;
             }
-            ("ack", "sendRequest") if state == 2 => {
-                let mut http = accept(&listener, job, tls.clone(), Some(ip))?;
-                let h = headers(&mut http)?;
-                if h[0] != format!("GET /download?taskId={task} HTTP/1.1") {
-                    http.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")?;
-                    return Err("wrong download task".into());
+            match listener.accept() {
+                Ok((socket, _)) => {
+                    share.state.lock().unwrap().active = Instant::now();
+                    let tls = tls.clone();
+                    scope.spawn(move || {
+                        let result = (|| {
+                            socket.set_nonblocking(false)?;
+                            let socket = share.work.socket(socket)?;
+                            share.connection(StreamOwned::new(ServerConnection::new(tls)?, socket))
+                        })();
+                        if let Err(e) = result {
+                            if share.work.check().is_ok() {
+                                share.log(&format!("connection ended: {e}"))
+                            }
+                        }
+                    });
                 }
-                let file = archive(job, files)?;
-                let len = file.metadata()?.len();
-                write!(http,"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
-                copy(job, file, &mut http, len, |done| {
-                    job.event(json!({"event":"send","state":"sending","done":done,"total":len}))
-                })?;
-                http.flush()?;
-                http.conn.send_close_notify();
-                let _ = http.flush();
-                state = 3;
-            }
-            ("action", "status") => {
-                if body["taskId"].as_str().is_some_and(|v| v != task) {
-                    return Err("wrong status task".into());
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(20))
                 }
-                send(&mut ws, format!("ack:{i}:status?{body}"))?;
-                return match body["type"].as_i64() {
-                    Some(1) if state == 3 => Ok("sent"),
-                    Some(3) => Ok("declined"),
-                    _ => Err("transfer failed".into()),
-                };
+                Err(e) => break Err(e.into()),
             }
-            ("action", "cancel") => return Ok("cancelled"),
-            _ => {}
-        }
-    }
-    Err("incomplete negotiation".into())
+        };
+        share.work.cancel();
+        result
+    })
 }
 pub fn receive(addr: SocketAddrV4, job: &Job, sender: &str, folder: &Path) -> Result<bool> {
     let cfg = Arc::new(
@@ -373,7 +673,7 @@ pub fn receive(addr: SocketAddrV4, job: &Job, sender: &str, folder: &Path) -> Re
     };
     let (mut ws, _) = tungstenite::client(format!("wss://{addr}/websocket"), connect()?)
         .map_err(|_| "websocket unavailable")?;
-    send(&mut ws, r#"ack:0:wlanBandwidth?{"speed":"0.00"}"#)?;
+    send(&mut ws, r#"ack:0:wlanBandwidth?{"speed":"10.00"}"#)?;
     for _ in 0..32 {
         let (kind, idx, act, body) = read(&mut ws)?;
         if kind != "action" {
@@ -381,7 +681,7 @@ pub fn receive(addr: SocketAddrV4, job: &Job, sender: &str, folder: &Path) -> Re
         }
         let ack = format!("ack:{idx}:{act}");
         match act.as_str() {
-            "wlanBandwidth" => send(&mut ws, format!(r#"{ack}?{{"speed":"0.00"}}"#))?,
+            "wlanBandwidth" => send(&mut ws, format!(r#"{ack}?{{"speed":"10.00"}}"#))?,
             "versionNegotiation" => {
                 send(&mut ws, format!(r#"{ack}?{{"version":1,"threadLimit":1}}"#))?
             }
@@ -412,6 +712,7 @@ pub fn receive(addr: SocketAddrV4, job: &Job, sender: &str, folder: &Path) -> Re
                 if *job.answer.lock().unwrap() != Some(true) {
                     let response = json!({"taskId":task,"id":task,"type":3,"reason":"user refuse"});
                     send(&mut ws, format!("action:101:status?{response}"))?;
+                    settle(&mut ws);
                     return Ok(false);
                 }
                 send(&mut ws, ack)?;
@@ -422,30 +723,42 @@ pub fn receive(addr: SocketAddrV4, job: &Job, sender: &str, folder: &Path) -> Re
                 if h[0].split_whitespace().nth(1) != Some("200") {
                     return Err("download refused".into());
                 }
-                let len = h
-                    .iter()
-                    .filter_map(|s| s.split_once(':'))
-                    .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-                    .ok_or("missing archive size")?
-                    .1
-                    .trim()
-                    .parse::<u64>()?;
-                if len > size.saturating_add(1048576 + count as u64 * 65536) {
-                    return Err("oversized archive".into());
-                }
                 let mut tmp = tempfile::tempfile()?;
-                copy(job, &mut http, &mut tmp, len, |done| {
-                    job.event(json!({"event":"incoming","done":done,"total":len}))
+                let mut shown: Option<Instant> = None;
+                download(job, &h, &mut http, &mut tmp, limit(size, count), |done| {
+                    if shown.is_none_or(|t| t.elapsed() > Duration::from_millis(120)) {
+                        shown = Some(Instant::now());
+                        job.event(json!({"event":"incoming","done":done,"total":size.max(done)}))
+                    }
                 })?;
                 tmp.rewind()?;
-                let names = unpack(job, tmp, folder, count, size)?;
+                let names = unpack(job, tmp, folder, limit(size, count))?;
                 job.event(json!({"event":"stored","folder":folder,"names":names}));
                 let response = json!({"id":task,"taskId":task,"type":1,"reason":"ok"});
                 let _ = send(&mut ws, format!("action:100:status?{response}"));
+                settle(&mut ws);
                 return Ok(true);
             }
             _ => send(&mut ws, ack)?,
         }
     }
     Err("no transfer request".into())
+}
+
+#[cfg(test)]
+#[test]
+fn download_bodies() {
+    let get = |head: &str, mut body: &[u8], max| {
+        let mut out = Vec::new();
+        let head = [head.to_owned()];
+        download(&Job::default(), &head, &mut body, &mut out, max, |_| {}).map(|_| out)
+    };
+    let chunked = b"4\r\nnek\x0a\r\n3;x=1\r\nodr\r\n0\r\n\r\n";
+    assert_eq!(get("Transfer-Encoding: chunked", chunked, 9).unwrap(), b"nek\nodr");
+    assert!(get("Transfer-Encoding: chunked", chunked, 5).is_err());
+    assert!(get("Transfer-Encoding: chunked", &chunked[..12], 9).is_err());
+    assert_eq!(get("Content-Length: 3", b"neko", 9).unwrap(), b"nek");
+    assert!(get("Content-Length: 5", b"neko", 9).is_err());
+    assert_eq!(get("Connection: close", b"neko", 9).unwrap(), b"neko");
+    assert!(get("Connection: close", b"neko", 3).is_err());
 }
