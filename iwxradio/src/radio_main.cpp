@@ -1795,7 +1795,8 @@ int main(int argc, char **argv) {
            * have stopped taking (#4). */
           if (agg.step == Agg::Agreed && !agg.pause.paused &&
               awdl::ba_tx_session_idle(agg.bulk.bulk, agg.wait.size(), dev.agg_queued(), agg.last_agg_us,
-                                       agg.agreed_us, t)) {
+                                       agg.agreed_us, t,
+                                       bz_card ? awdl::kBzBaTxIdleEndUS : awdl::kBaTxIdleEndUS)) {
             static const uint8_t kAwdlBssid[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
             uint8_t delba[awdl::kDelbaLength];
             awdl::build_delba(delba, agg.peer, dev_address, kAwdlBssid, 0, true, ++mgmt_seq);

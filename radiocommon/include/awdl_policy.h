@@ -243,11 +243,18 @@ inline size_t build_delba(uint8_t *out, const uint8_t *peer, const uint8_t *own,
  * next send's frames went out as A-MPDUs the peer no longer accepted:
  * connection refused, then the peer gone until the radio restarted (#4). */
 constexpr uint64_t kBaTxIdleEndUS = 2500000;
+/* BE211 (Sc/WH): a second send within a few seconds of the first used to send
+ * a fresh ADDBA after we tore the session down, and the peer left all 20 asks
+ * unanswered -- the transfer then ran in the single-frame queue (~3 MB/s).
+ * Keeping the already-agreed BA alive through a short gap reuses that session
+ * instead of negotiating again. Only the BE211 path uses the longer value;
+ * every other radio keeps the upstream 2.5 s timeout. */
+constexpr uint64_t kBzBaTxIdleEndUS = 8000000;
 inline bool ba_tx_session_idle(bool bulk, size_t waiting, unsigned queued, uint64_t last_agg_us, uint64_t agreed_us,
-                               uint64_t now_us) {
+                               uint64_t now_us, uint64_t idle_us = kBaTxIdleEndUS) {
   if (bulk || waiting || queued) return false;
   const uint64_t since = last_agg_us > agreed_us ? last_agg_us : agreed_us;
-  return since && now_us - since >= kBaTxIdleEndUS;
+  return since && now_us - since >= idle_us;
 }
 
 /* Status 37 (REQUEST_DECLINED): the peer sends unaggregated and does not
