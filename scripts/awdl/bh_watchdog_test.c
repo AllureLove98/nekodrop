@@ -53,15 +53,36 @@ int main(void) {
 	/* 4. Normal reply (bh_watchdog_on_rx) resets burst and protects active transfers */
 	bh_watchdog_init(&wd, 1);
 	bh_watchdog_on_rx(&wd, 100000000ULL);
-	/* 4 TX over 4.5 s right after RX must NOT trigger (active threshold is 5 TX / 6.0 s) */
+	/* 4 TX over 4.5 s right after RX must NOT trigger (active threshold is 5 TX / 15 s) */
 	expect(bh_watchdog_on_tx(&wd, peer_a, 101000000ULL, 100950000ULL, -48) == 0, "active tx #1");
 	expect(bh_watchdog_on_tx(&wd, peer_a, 102000000ULL, 101950000ULL, -48) == 0, "active tx #2");
 	expect(bh_watchdog_on_tx(&wd, peer_a, 103500000ULL, 103450000ULL, -48) == 0, "active tx #3");
 	expect(bh_watchdog_on_tx(&wd, peer_a, 105500000ULL, 105450000ULL, -48) == 0,
 	       "transient 4.5s RF dip during active transfer does NOT kill socket");
-	/* Sustained 6.0s + 5 TX during active session DOES heal */
-	expect(bh_watchdog_on_tx(&wd, peer_a, 107100000ULL, 107050000ULL, -48) == 1,
-	       "sustained 6s active-session black hole does trigger rotation");
+	/* #478: the iPhone left the channel for 6-9 s during a transfer and came back */
+	expect(bh_watchdog_on_tx(&wd, peer_a, 107300000ULL, 107250000ULL, -48) == 0,
+	       "6.3 s pause during a transfer does NOT change the address");
+	expect(bh_watchdog_on_tx(&wd, peer_a, 112000000ULL, 111950000ULL, -48) == 0,
+	       "nor does an 11 s pause, though the last RX is 12 s old");
+	/* Sustained 15 s + 5 TX during active session DOES heal */
+	expect(bh_watchdog_on_tx(&wd, peer_a, 116100000ULL, 116050000ULL, -48) == 1,
+	       "sustained 15 s active-session black hole does trigger rotation");
+
+	/* 4b. Rotations that bring no reply get rarer: 15, 30, 60, 120, 120 s; a reply resets that */
+	bh_watchdog_init(&wd, 1);
+	uint64_t last = 0, want[] = {0, 15, 30, 60, 120, 120};
+	int seen = 0;
+	for (uint64_t t = 10000000ULL; seen < 6 && t < 700000000ULL; t += 1000000ULL) {
+		if (!bh_watchdog_on_tx(&wd, peer_a, t, t, -31))
+			continue;
+		expect(last == 0 || t - last == want[seen] * 1000000ULL, "fruitless rotations back off");
+		bh_watchdog_note_rotated(&wd, t);
+		last = t;
+		seen++;
+	}
+	expect(seen == 6, "a silent peer is still retried");
+	bh_watchdog_on_rx(&wd, last + 1000000ULL);
+	expect(bh_watchdog_cooldown_us(&wd) == BH_WD_COOLDOWN_US, "a reply restores the 15 s cooldown");
 
 	/* 5. Failure backoff: failed rotation does NOT consume 15s cooldown, backs off 5s */
 	bh_watchdog_init(&wd, 1);

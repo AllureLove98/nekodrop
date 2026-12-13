@@ -9,14 +9,17 @@
  *
  * This header-only state machine detects that signature conservatively:
  *   1. Multiple unicast TX frames sent to a specific peer with zero unicast RX
- *      replies over a sustained window (2.5 s when idle, 6.0 s if unicast RX
- *      was active within the last 10 s so transient RF fades never interrupt
- *      an ongoing file transfer).
+ *      replies over a sustained window (2.5 s when idle, 15 s if unicast RX
+ *      was active within the last 30 s: an iPhone leaves the channel for
+ *      several seconds in the middle of a transfer and then comes back, while
+ *      a new MAC address ends the transfer, #478).
  *   2. That SAME peer continued sending AWDL Action frames at least 1.0 s
  *      AFTER our first unanswered unicast TX (proving the peer is awake and
  *      on-channel, not asleep or out of range).
  *   3. Rate-limited by a 15 s anti-flap cooldown (and 5 s backoff on local
- *      rotation failure).
+ *      rotation failure). While rotations bring no reply at all, the cooldown
+ *      doubles up to 2 min: the old address was not the reason, and every
+ *      rotation ends the connection attempts in progress (#478).
  */
 #pragma once
 
@@ -27,11 +30,12 @@
 #define BH_WD_IDLE_MIN_TX 3u
 #define BH_WD_IDLE_MIN_ELAPSED_US 2500000ULL
 #define BH_WD_ACTIVE_MIN_TX 5u
-#define BH_WD_ACTIVE_MIN_ELAPSED_US 6000000ULL
-#define BH_WD_RECENT_RX_US 10000000ULL
+#define BH_WD_ACTIVE_MIN_ELAPSED_US 15000000ULL
+#define BH_WD_RECENT_RX_US 30000000ULL
 #define BH_WD_ACTION_ADVANCE_US 1000000ULL
 #define BH_WD_BURST_RESET_US 15000000ULL
 #define BH_WD_COOLDOWN_US 15000000ULL
+#define BH_WD_MAX_COOLDOWN_SHIFT 3u
 #define BH_WD_FAIL_BACKOFF_US 5000000ULL
 /* Suppress global MAC rotation for distant/weak-signal peers (e.g. -85..-72 dBm
  * in another room or neighbor apartment) whose unanswered TCP SYNs are RF loss
@@ -52,6 +56,7 @@ struct bh_watchdog {
 	uint64_t last_rotate_us;
 	uint64_t last_fail_us;
 	uint32_t rotate_count;
+	uint32_t fruitless; /* rotations since the last unicast RX */
 	struct bh_peer_slot slots[BH_WD_PEERS];
 	/* Snapshot populated whenever bh_watchdog_on_tx returns 1 (for logging). */
 	uint32_t trigger_tx;
@@ -71,7 +76,13 @@ static inline void bh_watchdog_clear_slots(struct bh_watchdog *wd) {
  * all peers so we never rotate our local MAC while any peer transfer is live. */
 static inline void bh_watchdog_on_rx(struct bh_watchdog *wd, uint64_t now_us) {
 	wd->last_rx_us = now_us;
+	wd->fruitless = 0;
 	bh_watchdog_clear_slots(wd);
+}
+
+static inline uint64_t bh_watchdog_cooldown_us(const struct bh_watchdog *wd) {
+	uint32_t shift = wd->fruitless > 1u ? wd->fruitless - 1u : 0u;
+	return BH_WD_COOLDOWN_US << (shift > BH_WD_MAX_COOLDOWN_SHIFT ? BH_WD_MAX_COOLDOWN_SHIFT : shift);
 }
 
 /* Call ONLY after MAC + Wintun IPv6 rotation has actually succeeded. */
@@ -79,6 +90,7 @@ static inline void bh_watchdog_note_rotated(struct bh_watchdog *wd, uint64_t now
 	wd->last_rotate_us = now_us;
 	wd->last_fail_us = 0;
 	wd->rotate_count++;
+	wd->fruitless++;
 	bh_watchdog_clear_slots(wd);
 }
 
@@ -166,7 +178,7 @@ static inline int bh_watchdog_on_tx(struct bh_watchdog *wd, const uint8_t dst_ma
 	if (peer_last_action_us < s->first_tx_us + BH_WD_ACTION_ADVANCE_US)
 		return 0;
 	if (wd->last_rotate_us != 0 && now_us >= wd->last_rotate_us &&
-	    (now_us - wd->last_rotate_us) < BH_WD_COOLDOWN_US)
+	    (now_us - wd->last_rotate_us) < bh_watchdog_cooldown_us(wd))
 		return 0;
 	if (wd->last_fail_us != 0 && now_us >= wd->last_fail_us &&
 	    (now_us - wd->last_fail_us) < BH_WD_FAIL_BACKOFF_US)
