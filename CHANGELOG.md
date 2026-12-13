@@ -6,6 +6,13 @@
 
 ---
 
+## v3.1.2 (Preview / 预览版)
+
+- **修好互传联盟：和 OPPO、一加、真我手机又能互相传文件了**（3.0.6 换成 Rust 引擎后出现的问题） / **Android Share (MTA) works with OPPO, OnePlus and realme phones again, in both directions** (broken since the Rust engine in 3.0.6)
+  - **电脑发到手机**：手机停在「正在连接」，电脑停在「等待接受」。手机要先收到一小段测速数据才会继续，新引擎漏发了；现在会发，手机没有回报测速结果也照样继续。 / **PC to phone**: the phone stayed on "connecting" and the PC on "Waiting…". The phone first expects a short speed test, which the new engine never sent. It is sent again, and a phone that does not report a result no longer holds things up.
+  - **手机发到电脑**：点了接受以后马上失败。手机边打包边发送，没有事先写明总大小，新引擎因此拒收；现在可以正常接收。 / **Phone to PC**: the transfer failed right after you accepted it. The phone packs the files while it sends them and does not state the total size first, which the new engine refused. It is accepted now.
+  - 发送更稳：蓝牙通知丢了一次会继续重发；取消后马上重发，会先等手机空出来，不再立刻提示忙。 / More reliable sending: a lost Bluetooth write is repeated, and sending again right after a cancel waits for the phone instead of failing as busy.
+
 ## v3.1.1 (Preview / 预览版)
 
 - **MT7921 / MT7922：电脑睡眠唤醒后，无线网卡不再停在 Code 10**（[#474](https://github.com/zheznanohana/nekodrop/issues/474)，感谢 @99BA339）：睡眠时网卡断过电，nekodrop 唤醒后没法正常关闭它，就直接还给了 Windows，于是设备管理器报 Code 10，Wi-Fi 和蓝牙都不能用。现在会先重启一次网卡设备，再交还给 Windows。 / **MT7921 / MT7922: the Wi-Fi card no longer ends up with Code 10 after the PC wakes from sleep** (#474, thanks @99BA339). The card lost power during sleep, nekodrop could not shut it down properly on wake, and Windows got it back in that state: Code 10 in Device Manager, no Wi-Fi or Bluetooth. nekodrop now restarts the device when it hands the card back.
