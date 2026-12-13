@@ -203,12 +203,14 @@ public static class CardCatalog
             ProxyInf, ProxyService, ProxyProvider, MediaTekProviders, Active: true),
         new AdapterProfile("14C3", "0738", "MediaTek", "MT7927 (RZ738, experimental)", ChipKind.Mt7927, Mt7927Caps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
-        // MediaTek MT7922 / MT7921 (nekodrop-radio-mtk.exe, mtkradio/):
+        // MediaTek MT7922 / MT7921 / MT7920 (nekodrop-radio-mtk.exe, mtkradio/):
         // Concurrent with a 5 GHz network (experimental, host-side station shares
         // the card's one channel with AWDL) & On-Demand; 1 MiB BAR0.
         new AdapterProfile("14C3", "0616", "MediaTek", "MT7922 (RZ616)", ChipKind.Mt792x, MtkRadioCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "7922", "MediaTek", "MT7922", ChipKind.Mt792x, MtkRadioCaps,
+            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
+        new AdapterProfile("14C3", "7920", "MediaTek", "MT7920", ChipKind.Mt792x, MtkRadioOnDemandCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "7961", "MediaTek", "MT7921", ChipKind.Mt792x, MtkRadioOnDemandCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
@@ -391,7 +393,7 @@ public static class CardCatalog
         new("mt7902", "MediaTek MT7902", "14C3", ChipKind.Mt7902, MediaTekCaps, MediaTekProviders),
         new("mt7925", "MediaTek MT7925", "14C3", ChipKind.Mt7925, Mt7925Caps, MediaTekProviders),
         new("mt7927", "MediaTek MT7927 (experimental)", "14C3", ChipKind.Mt7927, Mt7927Caps, MtkRadioProviders),
-        new("mt7922", "MediaTek MT7922 / MT7921 (RZ616 / RZ608)", "14C3", ChipKind.Mt792x, MtkRadioCaps, MtkRadioProviders),
+        new("mt7922", "MediaTek MT7922 / MT7921 / MT7920 (RZ616 / RZ608)", "14C3", ChipKind.Mt792x, MtkRadioCaps, MtkRadioProviders),
         new("rtl8832cu", "TP-Link RTL8832CU (USB)", "2357", ChipKind.Rtl8852Usb, RtlUsbCaps, ["Realtek", "TP-Link"])
             { Bus = UsbBus, VendorName = "TP-Link" },
     ];
@@ -411,7 +413,7 @@ public static class CardCatalog
         var chip = m.Chip == ChipKind.Mt7902 && d is "7925" or "0717" ? ChipKind.Mt7925
                  : m.Chip == ChipKind.Mt7902 && d is "7927" or "6639" or "0738" ? ChipKind.Mt7927 : m.Chip;
         var caps = chip == ChipKind.Mt7927 ? Mt7927Caps
-                 : chip == ChipKind.Mt792x && d is "7961" or "0608" ? MtkRadioOnDemandCaps
+                 : chip == ChipKind.Mt792x && d is "7920" or "7961" or "0608" ? MtkRadioOnDemandCaps
                  : m.Capabilities;
         var vendorName = m.VendorName != "" ? m.VendorName : v switch { "8086" => "Intel", "14C3" => "MediaTek", _ => "Realtek" };
         var (inf, service) = bus == UsbBus ? (UsbProxyInf, UsbProxyService) : (ProxyInf, ProxyService);
@@ -472,11 +474,11 @@ public static class CardCatalog
               "chip start channels");
 
         // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8852BE (B852/B85B),
-        // RTL8922AE, MT7902, MT7925 and its RZ717 ID (#195), four MT7922/MT7921 IDs, three MT7927 IDs
-        // and the RTL8832CU USB adapter: 36 active profiles.
+        // RTL8922AE, MT7902, MT7925 and its RZ717 ID (#195), five MT7922/MT7921/MT7920 IDs, three MT7927 IDs
+        // and the RTL8832CU USB adapter: 37 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 17, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 17}");
+        Check(ActiveProfiles.Count == intel.Length + 18, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 18}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -860,10 +862,10 @@ public static class CardCatalog
                   "event: wifi connected",
               "Supervisor radio line normalization");
 
-        // Built-in MediaTek MT7922 / MT7921: active, MtkRadio backend, 1 MiB BAR.
+        // Built-in MediaTek MT7922 / MT7921 / MT7920: active, MtkRadio backend, 1 MiB BAR.
         // MT7922 keeps Concurrent (5 GHz only); MT7921 (7961/0608) is forced to OnDemand (#72).
         foreach (var (dev, family, concurrent) in new[] { ("0616", "MT7922 (RZ616)", true), ("7922", "MT7922", true),
-                                                          ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
+                                                          ("7920", "MT7920", false), ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
         {
             var id = $"PCI\\VEN_14C3&DEV_{dev}&SUBSYS_E0CD1A3B&REV_00\\4&1";
             var mtk = MatchActive(id);

@@ -6,6 +6,11 @@
 
 ---
 
+## Unreleased / 未发布
+
+- Add experimental On-Demand AirDrop for MediaTek MT7920 (14C3:7920) using the MT7961 1a firmware (#463).
+- 新增联发科 MT7920（14C3:7920）实验性按需接管支持，使用 MT7961 1a 固件（#463）。
+
 ## v3.1.8 (Preview / 预览版)
 
 - **「互传联盟」改为独立的「OPPO 互传」模块**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的建议）：这个模块用的其实是 OPPO 互传的协议，支持 OPPO / 一加 / 真我手机，以前的名字容易让人以为所有安卓品牌都能用。现在它和小米互传一样单独列出，使用说明和蓝牙诊断也移到了它自己的开关下面。更新后，原来的开关、默认设备、中继规则和已安装的模块都会保留。其他品牌使用的互传联盟（v1）目前仍不支持。 / **"Android Share / Mutual Transmission Alliance" is now its own OPPO Share module** (#481, thanks @loikuan for the suggestion). It speaks OPPO Share's protocol and works with OPPO / OnePlus / realme phones; the old name suggested that every Android brand would work. It is now listed on its own, like Xiaomi Share, with its instructions and Bluetooth diagnostics under its own switch. Your switch, default devices, relay rules and installed module are kept. The Mutual Transmission Alliance (v1) that other brands use is still not supported.
