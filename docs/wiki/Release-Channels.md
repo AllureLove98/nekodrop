@@ -42,4 +42,4 @@ GitHub Releases 页面保留最新的 4 个预览版，稳定版从 v2.8.0 起�
 
 ## 安装包签名
 
-发布版安装程序由 [SignPath Foundation](https://signpath.org) 签名，目前用的是测试证书，正式证书到位后切换。在那之前 Windows SmartScreen 仍可能提示，点「更多信息 → 仍要运行」即可。所有二进制都由开源仓库构建。
+发布版安装程序由 [SignPath Foundation](https://signpath.org) 签名，目前用的是测试证书，正式证书到位后切换。在那之前 Windows SmartScreen 仍可能提示，点「更多信息 → 仍要运行」即可。所有二进制都由开源仓库构建。详见[代码签名政策](https://github.com/zheznanohana/nekodrop/blob/main/docs/CODE-SIGNING.md)。

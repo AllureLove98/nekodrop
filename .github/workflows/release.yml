@@ -85,6 +85,9 @@ jobs:
           if not m:
               sys.exit(f'CHANGELOG.md has no "## {tag} (...)" section')
           kind, body = m.group(1), m.group(2).strip() + '\n'
+          # SignPath Foundation wants its code signing policy linked from the download page.
+          body += (f'\n[代码签名政策 / Code signing policy](https://github.com/{os.environ["GITHUB_REPOSITORY"]}'
+                   '/blob/main/docs/CODE-SIGNING.md)\n')
           stable = kind.lower().startswith('stable')
           test = next((k for k in ('alpha', 'beta') if kind.lower().startswith(k)), None)
           pathlib.Path('notes.md').write_text(body, encoding='utf-8')

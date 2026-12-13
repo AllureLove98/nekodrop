@@ -42,4 +42,4 @@ In **Settings → About & updates**:
 
 ## Installer signing
 
-Release installers are signed by [SignPath Foundation](https://signpath.org), with a test certificate until the real one arrives. Until then Windows SmartScreen may still warn; click **More info → Run anyway**. All binaries are built from the open-source repository.
+Release installers are signed by [SignPath Foundation](https://signpath.org), with a test certificate until the real one arrives. Until then Windows SmartScreen may still warn; click **More info → Run anyway**. All binaries are built from the open-source repository. See the [code signing policy](https://github.com/zheznanohana/nekodrop/blob/main/docs/CODE-SIGNING.md).

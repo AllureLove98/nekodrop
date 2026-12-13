@@ -155,7 +155,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 > **免责声明**：安装和使用 nekodrop 涉及替换或接管无线网卡驱动及系统网络组件，存在导致 Wi-Fi 异常、驱动冲突或其他系统问题的风险。**强烈建议在安装或升级前先创建 Windows 系统还原点**（开始菜单搜索「创建还原点」→ 为系统盘启用保护 → 点击「创建」），并妥善备份重要数据。本软件按「现状」提供，不作任何明示或暗示担保，使用风险与损失需自行承担。
 
 1. 确认环境：**Windows 10 2004+ / Windows 11 x64**、受支持的无线网卡、打开蓝牙。
-2. 从 **[Releases](../../releases/latest)** 下载 `nekodrop-<版本>-setup.exe` 并运行（安装包目前未购置商业代码签名，若 Windows SmartScreen 弹出提示，点击「更多信息 → 仍要运行」即可；所有二进制均由本开源仓库构建，详见[隐私说明](docs/PRIVACY.md)）。
+2. 从 **[Releases](../../releases/latest)** 下载 `nekodrop-<版本>-setup.exe` 并运行（安装包由 SignPath 签名，目前用的还是测试证书，见[代码签名政策](docs/CODE-SIGNING.md)；若 Windows SmartScreen 弹出提示，点击「更多信息 → 仍要运行」即可；所有二进制均由本开源仓库构建，详见[隐私说明](docs/PRIVACY.md)）。
 3. 点击系统托盘里的紫色小猫，打开 **允许接收**；iPhone 隔空投送设为 **所有人（10 分钟）**（或登录 Apple ID 开启「仅限联系人」）。
 4. 如需使用 **安卓互传联盟**、**小米互传**、**Quick Share**、**华为分享**、**LocalSend** 或 **跨生态中继**，在 **设置 → 互传与中继** 中按需开启即可。（预览版 2.7.4 起全新安装只带 AirDrop，先在 **设置 → 插件** 里打开对应模块；升级的用户原有功能都保留。）
 
@@ -186,6 +186,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | [硬件适配补贴计划与收支记录](docs/SPONSOR.zh-CN.md) | 社区网卡适配补贴规则、申请流程与收支明细 |
 | [模块制作指南](docs/MODULE-GUIDE.md) · [模块规范](docs/PLUGINS.md) | 自己写模块、权限和设置、上架插件商店 |
 | [隐私说明](docs/PRIVACY.md) | nekodrop 会连接哪些地址、发送什么数据 |
+| [代码签名政策](docs/CODE-SIGNING.md) | 安装包由谁签名、谁批准，目前的证书状态 |
 | [更新日志](CHANGELOG.md) | 稳定版与预览版完整变更记录 |
 
 ## 交流群
@@ -214,6 +215,16 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 <a href="https://afdian.com/a/nanohana"><img alt="爱发电" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-nanohana-946ce6?style=for-the-badge"></a>
 <a href="https://buymeacoffee.com/nanohana"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-nanohana-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
+
+## 代码签名政策 / Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **提交者 / Committers**：[@zheznanohana](https://github.com/zheznanohana)、[@Futaoj](https://github.com/Futaoj)
+- **审核与签名批准 / Reviewer and approver**：[@zheznanohana](https://github.com/zheznanohana)
+- **隐私政策 / Privacy policy**：[docs/PRIVACY.md](docs/PRIVACY.md)
+
+目前发布版用的是测试证书，正式证书签发后切换。完整内容见[代码签名政策](docs/CODE-SIGNING.md)。
 
 ## 许可
 
