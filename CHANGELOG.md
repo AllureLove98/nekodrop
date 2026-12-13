@@ -1,17 +1,29 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.0.8`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.2`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起全部保留，历史 Git Tag 全部保留。
 
 ---
 
-## v3.1.2 (Preview / 预览版)
+## v3.1.2 (Stable / 稳定版)
 
+> 新的稳定版，替代 `v3.0.8`，包含 `v3.0.9`–`v3.1.1` 的全部改动。直接覆盖安装即可升级，设置、接收目录和 AirDrop 身份都会保留。用互传联盟和 OPPO、一加、真我手机传文件的，请务必更新。 / New **Stable**, superseding `v3.0.8`, with everything from `v3.0.9`–`v3.1.1`. It installs over your current version and keeps settings, the receive folder and the AirDrop identity. If you share files with OPPO, OnePlus or realme phones, please update.
+
+**v3.1.1 之后新增 / New since v3.1.1**
 - **修好互传联盟：和 OPPO、一加、真我手机又能互相传文件了**（3.0.6 换成 Rust 引擎后出现的问题） / **Android Share (MTA) works with OPPO, OnePlus and realme phones again, in both directions** (broken since the Rust engine in 3.0.6)
   - **电脑发到手机**：手机停在「正在连接」，电脑停在「等待接受」。手机要先收到一小段测速数据才会继续，新引擎漏发了；现在会发，手机没有回报测速结果也照样继续。 / **PC to phone**: the phone stayed on "connecting" and the PC on "Waiting…". The phone first expects a short speed test, which the new engine never sent. It is sent again, and a phone that does not report a result no longer holds things up.
   - **手机发到电脑**：点了接受以后马上失败。手机边打包边发送，没有事先写明总大小，新引擎因此拒收；现在可以正常接收。 / **Phone to PC**: the transfer failed right after you accepted it. The phone packs the files while it sends them and does not state the total size first, which the new engine refused. It is accepted now.
   - 发送更稳：蓝牙通知丢了一次会继续重发；取消后马上重发，会先等手机空出来，不再立刻提示忙。 / More reliable sending: a lost Bluetooth write is repeated, and sending again right after a cancel waits for the phone instead of failing as busy.
+
+**自 v3.0.8 以来：主要改动 / Since v3.0.8: main changes**
+- **AirDrop 可以收发 8 GB 及以上的文件**（[#476](https://github.com/zheznanohana/nekodrop/issues/476)，感谢 @caixiaohu1641687398）：两台电脑之间传，双方都要更新到 v3.0.9 或更高版本。 / **AirDrop sends and receives files of 8 GB and more** (#476, thanks @caixiaohu1641687398). Between two PCs, both need v3.0.9 or later.
+- **新支持 Intel BE211（`8086:E440`，Panther Lake 笔记本，Wi-Fi 7，实验性）**（[#477](https://github.com/zheznanohana/nekodrop/pull/477)，感谢 @Kaleidoscope-C）。 / **New: Intel BE211 (`8086:E440`, Panther Lake laptops, Wi-Fi 7, experimental)** (#477, thanks @Kaleidoscope-C).
+- **再次打开窗口时 AirDrop 引擎不再崩溃，找设备更快**：刚唤醒的 iPhone 断开第一次连接后，0.15 秒就会重试。 / **The AirDrop engine no longer crashes when the window is opened again, and devices are found sooner**: an iPhone that was just woken and drops the first connection is tried again after 0.15 s.
+- **向 iPhone 发送时更少中途断开；AX201（SoF/HR2）固定到 44 信道时不再卡住发送**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @yamabuki-saaya 和 @5k7p6zh9sc-commits）。 / **Sending to an iPhone is interrupted less often, and AX201 (SoF/HR2) no longer stalls when pinned to channel 44** (#478, thanks @yamabuki-saaya and @5k7p6zh9sc-commits).
+- **MT7921 / MT7922：电脑睡眠唤醒后，无线网卡不再停在 Code 10**（[#474](https://github.com/zheznanohana/nekodrop/issues/474)，感谢 @99BA339）。 / **MT7921 / MT7922: the Wi-Fi card no longer ends up with Code 10 after the PC wakes from sleep** (#474, thanks @99BA339).
+- **登录 Apple ID 时能收到短信验证码**（[#421](https://github.com/zheznanohana/nekodrop/issues/421)，感谢 @PotatoesCandy）。 / **Apple ID sign-in can get its code by text message again** (#421, thanks @PotatoesCandy).
+- **电脑改名后，其他设备看到的名称会跟着变**（[#479](https://github.com/zheznanohana/nekodrop/issues/479)，感谢 @shaliuxin）：手动填过的名称不变。 / **The name other devices see follows the PC name** (#479, thanks @shaliuxin). A name you typed yourself stays.
 
 ## v3.1.1 (Preview / 预览版)
 
