@@ -1,10 +1,39 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.0.3`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.0.8`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起全部保留，历史 Git Tag 全部保留。
 
 ---
+
+## v3.0.8 (Stable / 稳定版)
+
+> 新的稳定版，替代 `v3.0.3`，包含 `v3.0.4`–`v3.0.7` 的全部改动。直接覆盖安装即可升级，设置、接收目录和 AirDrop 身份都会保留。装过 `v3.0.5-alpha` 或 `v3.0.6` 的请务必更新。 / New **Stable**, superseding `v3.0.3`, with everything from `v3.0.4`–`v3.0.7`. It installs over your current version and keeps settings, the receive folder and the AirDrop identity. If you installed `v3.0.5-alpha` or `v3.0.6`, please update.
+
+**v3.0.7 之后新增 / New since v3.0.7**
+- **切回一直开着的发送窗口时，会重新唤醒 iPhone**：iPhone 只对新出现的蓝牙信号有反应，窗口开久了，锁过屏的手机可能一直不出现。现在切回窗口时，如果没有列出 Apple 设备，就重新发一次。 / **Returning to a send window that stayed open wakes the iPhone again**: an iPhone answers only a Bluetooth signal that has just appeared, so one that had been locked could stay missing from a window left open. Coming back to the window now sends a new signal when no Apple device is listed.
+- **iPhone 没收到第一个信号时，会自动补发**：手机收到信号后通常 3～5 秒就出现，错过了却可能要等一分钟以上。现在 8 秒还没找到 Apple 设备就再发一次，每次打开窗口最多补两次，不会在后台反复发送。 / **The signal is sent again when an iPhone misses it**: an iPhone that hears it usually appears within 3 to 5 seconds, but one that missed it could take over a minute. Now it is sent again if no Apple device is found within 8 seconds, at most twice each time a window opens, never repeatedly in the background.
+
+**自 v3.0.3 以来：升级前请注意 / Since v3.0.3: before you update**
+- **不再支持用 Python 脚本启动的插件**：nekodrop 不再自带 Python，插件里的启动程序必须是 `.exe`。已装的 Python 插件升级后不会加载，设置的商店页会显示提示，请向作者获取新版。开发者可参考[模块制作指南](https://github.com/zheznanohana/nekodrop/blob/main/docs/MODULE-GUIDE.md)。 / **Plugins that start from a Python script are no longer supported**: nekodrop no longer ships Python, so the program inside a plugin must be an `.exe`. Python plugins you already have will not load after the update, and the Store page in Settings says so; ask the author for a new version. Developers can follow the [module guide](https://github.com/zheznanohana/nekodrop/blob/main/docs/MODULE-GUIDE.md).
+
+**自 v3.0.3 以来：主要改动 / Since v3.0.3: main changes**
+- **传输协议和网卡服务全部改用 Rust**（[#460](https://github.com/zheznanohana/nekodrop/pull/460)，感谢 @Futaoj）：安装包不再携带 Python 运行时和旧版 .NET 服务。 / **Transfer protocols and the Wi-Fi service now run on Rust** (#460, thanks @Futaoj). The installer no longer carries the Python runtime or the old .NET service.
+- **新支持 Realtek RTL8822CE（`10EC:C822`，实验性）**（[#462](https://github.com/zheznanohana/nekodrop/pull/462)、[#437](https://github.com/zheznanohana/nekodrop/issues/437)，感谢 @mitang-tal）：按需接管，可以和 iPhone 双向 AirDrop，传完把网卡交还给 Windows。 / **New card: Realtek RTL8822CE (`10EC:C822`, experimental)** (#462, #437, thanks @mitang-tal): on demand, AirDrop both ways with an iPhone, then the card goes back to Windows.
+- **交还网卡后回到原来的 Wi-Fi**（[#473](https://github.com/zheznanohana/nekodrop/issues/473)，感谢 @yuchengzhu24）：之前可能让 Windows 去连另一个已保存、但不在附近的网络，校园网和企业网（802.1X）尤其容易遇到。 / **Windows goes back to the Wi-Fi it was on** when the card is returned (#473, thanks @yuchengzhu24). It could be sent to another saved network that was out of range, most often on campus and enterprise (802.1X) networks.
+- **发送 8 GB 及以上的文件时直接说明原因**（[#476](https://github.com/zheznanohana/nekodrop/issues/476)，感谢 @caixiaohu1641687398），不用等对方点了接受才失败。 / **Files of 8 GB or more are refused up front, with the reason** (#476, thanks @caixiaohu1641687398), instead of failing after the receiver accepts.
+- **关闭窗口 90 秒内重新打开时，会再唤醒一次 iPhone**。 / **Reopening the window within 90 seconds of closing it wakes the iPhone again.**
+- 修复：要求 nekodrop 3.0 或更高版本的插件无法安装。 / Fixed: plugins that need nekodrop 3.0 or later could not be installed.
+- 停止服务时不再被 Windows 误报为失败；日志会记下每次启动和停止网卡的原因，以及 AirDrop 有没有带上 Apple ID 身份。 / Stopping the service is no longer reported as a failure by Windows. The logs record why the card was started or stopped, and whether AirDrop runs with the Apple ID identity.
+
+**只影响 v3.0.5-alpha 和 v3.0.6 的问题，均已修复 / Fixed, and only ever in v3.0.5-alpha and v3.0.6**
+- **选了「仅限联系人」，仍然向所有人开放接收**；登录了 Apple ID 却经常搜不到 iPhone。 / **Receiving stayed open to everyone with Contacts Only chosen**, and iPhones were often missing even with an Apple ID signed in.
+- 每隔约 40 秒断一次网（仅 v3.0.5-alpha）。 / The network dropped about every 40 seconds (v3.0.5-alpha only).
+
+**贡献者 / Contributors**
+
+- [@Futaoj](https://github.com/Futaoj)：Rust 重构 / the Rust rewrite（#460）。
+- [@mitang-tal](https://github.com/mitang-tal)：#462、#475。
 
 ## v3.0.7 (Preview / 预览版)
 

@@ -32,6 +32,10 @@ pub const UNREACHABLE_BACKOFF: [Duration; 4] = [
 ];
 pub const FOLLOW_DURATION: Duration = Duration::from_secs(15);
 pub const BEACON_REPULSE_COOLDOWN: Duration = Duration::from_secs(15);
+/// An iPhone that hears the wake signal answers within 3 to 5 s; one that missed it
+/// can take over a minute. So a signal unanswered by now is sent again, this many times.
+pub const WAKE_ANSWER_WAIT: Duration = Duration::from_secs(8);
+pub const WAKE_RETRIES: u8 = 2;
 pub const POST_SEND_HOLD: Duration = Duration::from_secs(8);
 pub const BEACON_YIELD_AFTER: Duration = Duration::from_secs(3);
 pub const BEACON_RESUME_AFTER: Duration = Duration::from_secs(5);
@@ -80,6 +84,10 @@ struct Inner {
     last_repulse: Option<Instant>,
     /// When this search began: its beacon start was itself a fresh edge.
     began: Option<Instant>,
+    /// When to see whether the wake signal of an opened window was answered, and
+    /// how many more times it may be sent.
+    wake_check_at: Option<Instant>,
+    wake_retries: u8,
     post_send_repulse_at: Option<Instant>,
     /// This computer's address on the link, and a count of its rotations.
     own: Option<Ipv6Addr>,
@@ -98,6 +106,8 @@ impl Inner {
             last_receiving: Instant::now(),
             last_repulse: None,
             began: None,
+            wake_check_at: None,
+            wake_retries: 0,
             post_send_repulse_at: None,
             own: None,
             addr_gen: 0,
@@ -111,6 +121,34 @@ impl Inner {
     fn may_wake_again(&self, now: Instant) -> bool {
         !self.hold_until.values().any(|&t| now < t)
             && self.began.is_some_and(|t| now.duration_since(t) >= BEACON_REPULSE_COOLDOWN)
+    }
+
+    /// The user opened a window, or came back to one, and a wake signal went out.
+    fn expect_answer(&mut self, now: Instant) {
+        self.wake_check_at = Some(now + WAKE_ANSWER_WAIT);
+        self.wake_retries = WAKE_RETRIES;
+    }
+
+    /// Whether the wake signal found nobody and is due again. At most WAKE_RETRIES
+    /// times for each time the user opens a window or returns to it, never without
+    /// end: a beacon repeated in the background pulled iPhones nearby off their Wi-Fi.
+    fn wake_unanswered(&mut self, now: Instant) -> bool {
+        if self.wake_retries == 0 || self.wake_check_at.is_none_or(|t| now < t) {
+            return false;
+        }
+        let busy = self.beacon_held || self.hold_until.values().any(|&t| now < t);
+        if busy || self.peers.values().any(|p| p.name.is_some()) {
+            self.wake_retries = 0;
+            return false;
+        }
+        // Another pulse went out meanwhile: give that one its time first.
+        if let Some(t) = self.last_repulse.filter(|&t| now < t + WAKE_ANSWER_WAIT) {
+            self.wake_check_at = Some(t + WAKE_ANSWER_WAIT);
+            return false;
+        }
+        self.wake_retries -= 1;
+        self.wake_check_at = Some(now + WAKE_ANSWER_WAIT);
+        true
     }
 }
 
@@ -270,7 +308,9 @@ impl Looking {
             if on
                 && self.inner.lock().unwrap_or_else(|e| e.into_inner()).may_wake_again(Instant::now())
             {
-                self.repulse_beacon(Some("look_again"));
+                if self.repulse_beacon(Some("look_again")) {
+                    self.inner.lock().unwrap_or_else(|e| e.into_inner()).expect_answer(Instant::now());
+                }
             }
             return;
         }
@@ -396,6 +436,24 @@ fn repulse_pending(inner: &Arc<Mutex<Inner>>) {
     }
 }
 
+/// Wakes the iPhones nearby again when the signal found nobody.
+fn wake_again_unanswered(inner: &Arc<Mutex<Inner>>) {
+    let now = Instant::now();
+    let beacon = {
+        let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(b) = g.beacon.clone().filter(|b| b.on) else { return };
+        if !g.wake_unanswered(now) {
+            return;
+        }
+        g.last_repulse = Some(now);
+        b
+    };
+    if beacon.repulse() {
+        forget_failures(inner);
+        log::info!("Bluetooth beacon re-pulsed (no_answer)");
+    }
+}
+
 async fn run_looking(
     scope: u32,
     mut stop_rx: watch::Receiver<bool>,
@@ -431,7 +489,11 @@ async fn run_looking(
     let beacon = tokio::task::block_in_place(|| Arc::new(Beacon::acquire(true)));
     let beacon_on = beacon.on;
     let beacon_said = beacon.said.clone();
-    inner.lock().unwrap_or_else(|e| e.into_inner()).beacon = Some(beacon.clone());
+    {
+        let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.beacon = Some(beacon.clone());
+        g.expect_answer(Instant::now());
+    }
     events.say(
         "looking",
         serde_json::json!({"on": true, "beacon": beacon_on, "why": beacon_said}),
@@ -465,6 +527,7 @@ async fn run_looking(
         reconcile(&located, incoming.receiving_for().is_some(), scope, &stop_rx, &events, &tls, &inner);
         yield_beacon(&inner, &incoming);
         repulse_pending(&inner);
+        wake_again_unanswered(&inner);
     }
 
     let was_held = inner.lock().unwrap_or_else(|e| e.into_inner()).beacon_held;
@@ -475,6 +538,7 @@ async fn run_looking(
         let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
         g.beacon_held = false;
         g.post_send_repulse_at = None;
+        g.wake_retries = 0;
         g.beacon.take()
     };
     tokio::task::block_in_place(|| drop(b));
@@ -1101,6 +1165,54 @@ mod tests {
         forget_failures(&inner);
         assert_eq!(inner.lock().unwrap_or_else(|e| e.into_inner()).peers["a"].fail_count, 0);
         assert_eq!(inner.lock().unwrap_or_else(|e| e.into_inner()).peers["b"].fail_count, 3);
+    }
+
+    #[test]
+    fn unanswered_wake_is_repeated_a_few_times_only() {
+        let t0 = Instant::now();
+        let due = t0 + WAKE_ANSWER_WAIT;
+        let armed = || {
+            let mut i = Inner::new();
+            i.expect_answer(t0);
+            i
+        };
+        assert!(!Inner::new().wake_unanswered(due));
+        // However long the window stays open, the count is fixed.
+        let mut i = armed();
+        assert!(!i.wake_unanswered(t0));
+        let pulses = (0..3600).filter(|&s| i.wake_unanswered(t0 + Duration::from_secs(s))).count();
+        assert_eq!(pulses, WAKE_RETRIES as usize);
+        // Not while a file comes in or goes out.
+        let mut i = armed();
+        i.beacon_held = true;
+        assert!(!i.wake_unanswered(due));
+        let mut i = armed();
+        i.hold_until.insert("a".into(), due + Duration::from_secs(5));
+        assert!(!i.wake_unanswered(due));
+        // Another pulse in between gets its own time to be answered.
+        let mut i = armed();
+        i.last_repulse = Some(due - Duration::from_secs(1));
+        assert!(!i.wake_unanswered(due));
+        assert!(i.wake_unanswered(due - Duration::from_secs(1) + WAKE_ANSWER_WAIT));
+        // A receiver that answered ends it; one without a name has not answered.
+        let mut peer = Peer {
+            address: Ipv6Addr::LOCALHOST,
+            port: 1,
+            name: None,
+            model: None,
+            probing: false,
+            next_probe: t0,
+            shy: false,
+            fail_count: 0,
+        };
+        let mut i = armed();
+        i.peers.insert("a".into(), peer.clone());
+        assert!(i.wake_unanswered(due));
+        peer.name = Some("iPhone".into());
+        i.peers.insert("a".into(), peer);
+        assert!(!i.wake_unanswered(due + WAKE_ANSWER_WAIT));
+        i.peers.clear();
+        assert!(!i.wake_unanswered(due + WAKE_ANSWER_WAIT * 4));
     }
 
     #[test]

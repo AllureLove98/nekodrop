@@ -389,6 +389,20 @@ public sealed partial class App
         panel.IsVisibleChanged += (_, _) => ReportPanelVisibility();
         panel.StateChanged += (_, _) => ReportPanelVisibility();
         panel.Closed += (_, _) => ReportPanelVisibility();
+        // Later: a window being restored is activated while it still counts as minimized.
+        panel.Activated += (_, _) => Dispatcher.BeginInvoke(() => WakeOnReturn(panel), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// Back to a window that stayed open: an iPhone that slept meanwhile answers only a
+    /// new Bluetooth signal, so ask for one when no Apple device is listed. The engine
+    /// ignores this in the first 15 s of a search, within 15 s of the last signal and
+    /// during a transfer.
+    /// </summary>
+    void WakeOnReturn(Window panel)
+    {
+        if (!panel.IsVisible || panel.WindowState == WindowState.Minimized || HasActiveTransfer()) return;
+        if (Engine.Running && !Model.Devices.Any(d => d.Protocol == "airdrop" && !d.Stale)) LookForAirDrop(true);
     }
 
     void ReportPanelVisibility()
