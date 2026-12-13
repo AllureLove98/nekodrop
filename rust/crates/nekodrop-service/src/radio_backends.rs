@@ -1265,7 +1265,7 @@ mod tests {
         }
 
         // MT7922 / MT7921 (Mt792x)
-        for dev in ["0616", "7922", "7961", "0608"] {
+        for dev in ["0616", "7922", "7920", "7961", "0608"] {
             let mtk = match_active(&format!(r"PCI\VEN_14C3&DEV_{dev}&SUBSYS_E0CD1A3B\4&1"))
                 .unwrap();
             assert_launch(

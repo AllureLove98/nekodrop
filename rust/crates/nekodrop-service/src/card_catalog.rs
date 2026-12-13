@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Complete 36-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
+//! Complete 37-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
 //! (v2.9.8), plus strict PnP hardware/instance ID parsing, subsystem classification,
 //! manual model overrides, vendor driver matching, and dynamic NPP-Radio v1 plugin profiles.
 
@@ -399,7 +399,7 @@ pub fn is_ax201_sof_hr_7a70(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_7a70_profile()
 }
 
-/// All 36 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
+/// All 37 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
 pub fn builtin_profiles() -> Vec<AdapterProfile> {
     vec![
         // Intel Qu/QuZ CNVi: AX201, 9560 class (7)
@@ -568,7 +568,7 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             MTK_RADIO_PROVIDERS,
             None,
         ),
-        // MediaTek MT7922 / MT7921 (4)
+        // MediaTek MT7922 / MT7921 / MT7920 (5)
         pcie(
             "14C3",
             "0616",
@@ -586,6 +586,16 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             "MT7922",
             ChipKind::Mt792x,
             AdapterCapabilities::MTK_CONCURRENT,
+            MTK_RADIO_PROVIDERS,
+            None,
+        ),
+        pcie(
+            "14C3",
+            "7920",
+            "MediaTek",
+            "MT7920",
+            ChipKind::Mt792x,
+            AdapterCapabilities::MTK_ONDEMAND,
             MTK_RADIO_PROVIDERS,
             None,
         ),
@@ -885,7 +895,7 @@ pub fn manual_models() -> Vec<ManualModel> {
         },
         ManualModel {
             key: "mt7922",
-            name: "MediaTek MT7922 / MT7921 (RZ616 / RZ608)",
+            name: "MediaTek MT7922 / MT7921 / MT7920 (RZ616 / RZ608)",
             vendor_id: "14C3",
             chip: ChipKind::Mt792x,
             capabilities: AdapterCapabilities::MTK_CONCURRENT,
@@ -933,7 +943,7 @@ pub fn manual_profile(instance_or_hw_id: &str, model_key: &str) -> Option<Adapte
     };
     let caps = if chip == ChipKind::Mt7927 {
         AdapterCapabilities::MT7927
-    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7961" | "0608") {
+    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7920" | "7961" | "0608") {
         AdapterCapabilities::MTK_ONDEMAND
     } else {
         m.capabilities
@@ -994,9 +1004,9 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn catalog_has_36_active_unique_valid_profiles() {
+    fn catalog_has_37_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 36);
+        assert_eq!(profiles.len(), 37);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
@@ -1236,6 +1246,9 @@ mod tests {
             assert!(manual_profile(&id, "mt7925").is_none());
         }
         assert!(manual_profile(r"PCI\VEN_14C3&DEV_7925", "mt7927").is_none());
+
+        let m7920 = manual_profile(r"PCI\VEN_14C3&DEV_7920", "mt7922").unwrap();
+        assert_eq!(m7920.capabilities, AdapterCapabilities::MTK_ONDEMAND);
 
         // MT7921 on-demand downgrade when chosen via mt7922 model
         let m7961 = manual_profile(r"PCI\VEN_14C3&DEV_7961", "mt7922").unwrap();

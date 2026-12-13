@@ -487,6 +487,15 @@ bool MtkDevice::probe(std::string &error) {
   if (!driver_own(error)) return false;
 
   _chip_id = l1_rr(MT_HW_CHIPID) & 0xffffu;
+  // Linux mt7921/pci.c: MT7920 can report the MT7921 ID with HW_BOUND bit 7 set.
+  if (_chip_id == 0x7961) {
+    const uint32_t bound = l1_rr(MT_HW_BOUND);
+    if (bound == 0xffffffffu || bound == 0xdeadfeedu) {
+      error = "cannot distinguish MT7920 from MT7921: MT_HW_BOUND read failed";
+      return false;
+    }
+    if (bound & (1u << 7)) _chip_id = 0x7920;
+  }
   _hw_rev = l1_rr(MT_HW_REV) & 0xffu;
   const uint32_t pcie_cmd = _proxy.read32(0x11004);
   const uint32_t pcie_pm = _proxy.read32(MT_PCIE_MAC_PM);
@@ -1181,7 +1190,10 @@ bool MtkDevice::load_firmware(const std::string &fw_dir, std::string &error) {
 
   std::string patch_file = "WIFI_MT7922_patch_mcu_1_1_hdr.bin";
   std::string ram_file = "WIFI_RAM_CODE_MT7922_1.bin";
-  if (_chip_id == 0x7961) {
+  if (_chip_id == 0x7920) {
+    patch_file = "WIFI_MT7961_patch_mcu_1a_2_hdr.bin";
+    ram_file = "WIFI_RAM_CODE_MT7961_1a.bin";
+  } else if (_chip_id == 0x7961) {
     patch_file = "WIFI_MT7961_patch_mcu_1_2_hdr.bin";
     ram_file = "WIFI_RAM_CODE_MT7961_1.bin";
   }
