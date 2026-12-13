@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **iPhone 没有回应时，不再反复打断连接**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @yamabuki-saaya 的日志）：v3.1.1 已经让 nekodrop 在更换无线地址无效时逐次拉长间隔，但 iPhone 只要回一两帧就会重新计时，实际上仍然每 15 秒换一次。现在要真正连通才会重新计时。 / **An iPhone that does not answer no longer has its connection attempts broken again and again** (#478, thanks @yamabuki-saaya for the logs). v3.1.1 made nekodrop wait longer each time a new wireless address did not help, but a frame or two from the iPhone reset that wait, so the address still changed every 15 seconds. Now only a real exchange resets it.
+
 ## v3.1.2 (Stable / 稳定版)
 
 > 新的稳定版，替代 `v3.0.8`，包含 `v3.0.9`–`v3.1.1` 的全部改动。直接覆盖安装即可升级，设置、接收目录和 AirDrop 身份都会保留。用互传联盟和 OPPO、一加、真我手机传文件的，请务必更新。 / New **Stable**, superseding `v3.0.8`, with everything from `v3.0.9`–`v3.1.1`. It installs over your current version and keeps settings, the receive folder and the AirDrop identity. If you share files with OPPO, OnePlus or realme phones, please update.

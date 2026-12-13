@@ -81,8 +81,13 @@ int main(void) {
 		seen++;
 	}
 	expect(seen == 6, "a silent peer is still retried");
-	bh_watchdog_on_rx(&wd, last + 1000000ULL);
-	expect(bh_watchdog_cooldown_us(&wd) == BH_WD_COOLDOWN_US, "a reply restores the 15 s cooldown");
+	/* An address lookup after the rotation is not a conversation. */
+	for (int i = 0; i < 4; i++)
+		bh_watchdog_on_rx(&wd, last + 1000000ULL);
+	expect(bh_watchdog_cooldown_us(&wd) == 8u * BH_WD_COOLDOWN_US, "a few frames keep the backoff");
+	for (int i = 0; i < 4; i++)
+		bh_watchdog_on_rx(&wd, last + 2000000ULL);
+	expect(bh_watchdog_cooldown_us(&wd) == BH_WD_COOLDOWN_US, "a conversation restores the 15 s cooldown");
 
 	/* 5. Failure backoff: failed rotation does NOT consume 15s cooldown, backs off 5s */
 	bh_watchdog_init(&wd, 1);

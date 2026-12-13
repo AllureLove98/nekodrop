@@ -17,9 +17,11 @@
  *      AFTER our first unanswered unicast TX (proving the peer is awake and
  *      on-channel, not asleep or out of range).
  *   3. Rate-limited by a 15 s anti-flap cooldown (and 5 s backoff on local
- *      rotation failure). While rotations bring no reply at all, the cooldown
- *      doubles up to 2 min: the old address was not the reason, and every
- *      rotation ends the connection attempts in progress (#478).
+ *      rotation failure). While rotations do not get a conversation going, the
+ *      cooldown doubles up to 2 min: the old address was not the reason, and
+ *      every rotation ends the connection attempts in progress. A few frames
+ *      are no conversation: an iPhone looks the new address up (1 to 4 frames)
+ *      and still does not answer the connection (#478).
  */
 #pragma once
 
@@ -36,6 +38,7 @@
 #define BH_WD_BURST_RESET_US 15000000ULL
 #define BH_WD_COOLDOWN_US 15000000ULL
 #define BH_WD_MAX_COOLDOWN_SHIFT 3u
+#define BH_WD_FRUITFUL_RX 8u
 #define BH_WD_FAIL_BACKOFF_US 5000000ULL
 /* Suppress global MAC rotation for distant/weak-signal peers (e.g. -85..-72 dBm
  * in another room or neighbor apartment) whose unanswered TCP SYNs are RF loss
@@ -56,7 +59,8 @@ struct bh_watchdog {
 	uint64_t last_rotate_us;
 	uint64_t last_fail_us;
 	uint32_t rotate_count;
-	uint32_t fruitless; /* rotations since the last unicast RX */
+	uint32_t fruitless; /* rotations since the last conversation */
+	uint32_t rx_since_rotate;
 	struct bh_peer_slot slots[BH_WD_PEERS];
 	/* Snapshot populated whenever bh_watchdog_on_tx returns 1 (for logging). */
 	uint32_t trigger_tx;
@@ -76,7 +80,10 @@ static inline void bh_watchdog_clear_slots(struct bh_watchdog *wd) {
  * all peers so we never rotate our local MAC while any peer transfer is live. */
 static inline void bh_watchdog_on_rx(struct bh_watchdog *wd, uint64_t now_us) {
 	wd->last_rx_us = now_us;
-	wd->fruitless = 0;
+	if (wd->rx_since_rotate < BH_WD_FRUITFUL_RX)
+		wd->rx_since_rotate++;
+	if (wd->rx_since_rotate >= BH_WD_FRUITFUL_RX)
+		wd->fruitless = 0;
 	bh_watchdog_clear_slots(wd);
 }
 
@@ -91,6 +98,7 @@ static inline void bh_watchdog_note_rotated(struct bh_watchdog *wd, uint64_t now
 	wd->last_fail_us = 0;
 	wd->rotate_count++;
 	wd->fruitless++;
+	wd->rx_since_rotate = 0;
 	bh_watchdog_clear_slots(wd);
 }
 
