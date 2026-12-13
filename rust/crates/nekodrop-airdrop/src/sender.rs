@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! AirDrop HTTPS sender: probes receivers on `/Discover`, sends `/Ask` for
 //! files or native web URLs, and streams `cpio` -> `DVZip` -> chunked HTTP
-//! over TLS on `/Upload`.
+//! over TLS on `/Upload`. Like Apple's sender it streams a ZIP instead when a
+//! file is 8 GiB or larger (#476).
 
 use crate::cpio::{self, DIRECTORY_MODE, FILE_MODE};
 use crate::dvzip::Encoder;
@@ -9,6 +10,7 @@ use crate::engine::{Events, PROGRESS_GAP};
 use crate::http::{self, Conn, Framing};
 use crate::identity;
 use crate::receiver::{is_web_link, tune_socket, DEFAULT_MODEL};
+use crate::zip;
 use crate::common::names::casefold;
 use crate::common::time::now_secs;
 use plist::Value as PlistValue;
@@ -30,6 +32,8 @@ use tokio_rustls::TlsConnector;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(90);
 pub const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the receiver may take to put a file of 8 GiB or more in its place before it answers.
+const LARGE_ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 const IO_BLOCK_BYTES: usize = 512 * 1024;
 const CHUNK_FLUSH_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
@@ -102,10 +106,6 @@ pub fn outgoing(paths: &[String]) -> Result<Vec<OutgoingFile>, (&'static str, St
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
             .ok_or_else(|| ("not_a_file", format!("{raw} is not a file")))?;
-        // The archive cannot carry it. Say so now, not after the receiver accepted (#476).
-        if meta.len() > cpio::MAX_PORTABLE_BYTES {
-            return Err(("too_large", format!("{raw} is 8 GiB or larger")));
-        }
         if !seen.insert(casefold(&name)) {
             return Err(("same_name", "two of the files have the same name".into()));
         }
@@ -138,7 +138,103 @@ pub fn outgoing_urls(urls: &[String]) -> Result<Vec<String>, (&'static str, Stri
     Ok(cleaned)
 }
 
+/// A file that a cpio archive cannot hold, so the transfer goes as a ZIP.
+fn needs_zip(files: &[OutgoingFile]) -> bool {
+    files.iter().any(|f| f.size > cpio::MAX_PORTABLE_BYTES)
+}
+
+/// The archive as it is written: plain bytes in, what goes on the wire out.
+enum Packer {
+    Cpio(cpio::Writer, Encoder, Vec<u8>),
+    Zip(zip::Writer),
+}
+
+impl Packer {
+    fn new(files: &[OutgoingFile]) -> Self {
+        if needs_zip(files) {
+            Packer::Zip(zip::Writer::new())
+        } else {
+            Packer::Cpio(cpio::Writer::new(), Encoder::new(), Vec::with_capacity(256))
+        }
+    }
+
+    fn content_type(&self) -> &'static str {
+        match self {
+            Packer::Cpio(..) => "application/x-dvzip",
+            Packer::Zip(_) => zip::CONTENT_TYPE,
+        }
+    }
+
+    /// Run one step of the cpio writer and compress what it wrote.
+    fn cpio(
+        step: impl FnOnce(&mut Vec<u8>) -> Result<(), cpio::CpioError>,
+        enc: &mut Encoder,
+        buf: &mut Vec<u8>,
+        wire: &mut Vec<u8>,
+    ) -> Result<u64, cpio::CpioError> {
+        buf.clear();
+        step(buf)?;
+        enc.push(buf, wire);
+        Ok(buf.len() as u64)
+    }
+
+    // Each step returns how many bytes of the archive it made, for progress.
+
+    fn start(&mut self, wire: &mut Vec<u8>) -> Result<u64, cpio::CpioError> {
+        match self {
+            Packer::Cpio(w, enc, buf) => Self::cpio(|b| w.member(b, ".", DIRECTORY_MODE, 0, now_secs() as u64), enc, buf, wire),
+            Packer::Zip(_) => Ok(0),
+        }
+    }
+
+    fn file(&mut self, file: &OutgoingFile, wire: &mut Vec<u8>) -> Result<u64, cpio::CpioError> {
+        match self {
+            Packer::Cpio(w, enc, buf) => {
+                let name = format!("./{}", file.name);
+                Self::cpio(|b| w.member(b, &name, FILE_MODE, file.size, file.mtime), enc, buf, wire)
+            }
+            Packer::Zip(w) => {
+                let before = wire.len();
+                w.member(wire, &file.name, file.size, file.mtime)?;
+                Ok((wire.len() - before) as u64)
+            }
+        }
+    }
+
+    fn data(&mut self, bytes: &[u8], wire: &mut Vec<u8>) -> u64 {
+        match self {
+            Packer::Cpio(_, enc, _) => {
+                enc.push(bytes, wire);
+                bytes.len() as u64
+            }
+            Packer::Zip(w) => {
+                let before = wire.len();
+                w.data(bytes, wire);
+                (wire.len() - before) as u64
+            }
+        }
+    }
+
+    fn finish(&mut self, wire: &mut Vec<u8>) -> Result<u64, cpio::CpioError> {
+        match self {
+            Packer::Cpio(w, enc, buf) => {
+                let made = Self::cpio(|b| w.finish(b), enc, buf, wire)?;
+                enc.finish(wire);
+                Ok(made)
+            }
+            Packer::Zip(w) => {
+                let before = wire.len();
+                w.finish(wire);
+                Ok((wire.len() - before) as u64)
+            }
+        }
+    }
+}
+
 pub fn archive_bytes(files: &[OutgoingFile]) -> u64 {
+    if needs_zip(files) {
+        return zip::archive_length(files.iter().map(|f| (f.name.as_str(), f.size)));
+    }
     let names: Vec<String> = files.iter().map(|f| format!("./{}", f.name)).collect();
     let iter = std::iter::once((".", 0u64)).chain(names.iter().zip(files.iter()).map(|(n, f)| (n.as_str(), f.size)));
     cpio::archive_length(iter)
@@ -569,8 +665,10 @@ pub async fn deliver(
     );
     watch.accepted();
 
+    let mut packer = Packer::new(files);
+    let content_type = packer.content_type();
     let upload_head = format!(
-        "POST /Upload HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: AirDrop/1.0\r\nConnection: keep-alive\r\nTotalBytes: {total}\r\nContent-Type: application/x-dvzip\r\nTransferID: {transfer_id}\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "POST /Upload HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: AirDrop/1.0\r\nConnection: keep-alive\r\nTotalBytes: {total}\r\nContent-Type: {content_type}\r\nTransferID: {transfer_id}\r\nTransfer-Encoding: chunked\r\n\r\n"
     );
     tokio::select! {
         r = tokio::time::timeout(UPLOAD_IDLE_TIMEOUT, conn.write_all(upload_head.as_bytes())) => match r {
@@ -582,27 +680,14 @@ pub async fn deliver(
     }
 
     let started = Instant::now();
-    let mut cw = cpio::Writer::new();
-    let mut enc = Encoder::new();
-    let mut cpio_buf = Vec::with_capacity(256);
+    let broken = |e: cpio::CpioError| DeliverError::Failed { reached: true, detail: e.0 };
     let mut wire_buf = Vec::with_capacity(CHUNK_FLUSH_BYTES * 2);
     let mut read_buf = vec![0u8; IO_BLOCK_BYTES];
-    let mut cpio_done: u64 = 0;
-
-    cw.member(&mut cpio_buf, ".", DIRECTORY_MODE, 0, now_secs() as u64)
-        .map_err(|e| DeliverError::Failed { reached: true, detail: e.0 })?;
-    cpio_done += cpio_buf.len() as u64;
-    enc.push(&cpio_buf, &mut wire_buf);
-    cpio_buf.clear();
+    let mut packed = packer.start(&mut wire_buf).map_err(broken)?;
 
     for file in files {
-        let member_name = format!("./{}", file.name);
-        cw.member(&mut cpio_buf, &member_name, FILE_MODE, file.size, file.mtime)
-            .map_err(|e| DeliverError::Failed { reached: true, detail: e.0 })?;
-        cpio_done += cpio_buf.len() as u64;
-        enc.push(&cpio_buf, &mut wire_buf);
-        cpio_buf.clear();
-        watch.progress(cpio_done);
+        packed += packer.file(file, &mut wire_buf).map_err(broken)?;
+        watch.progress(packed);
 
         let mut f = tokio::fs::File::open(&file.path)
             .await
@@ -624,9 +709,8 @@ pub async fn deliver(
                 });
             }
             remaining -= n as u64;
-            cpio_done += n as u64;
-            enc.push(&read_buf[..n], &mut wire_buf);
-            watch.progress(cpio_done);
+            packed += packer.data(&read_buf[..n], &mut wire_buf);
+            watch.progress(packed);
             if wire_buf.len() >= CHUNK_FLUSH_BYTES {
                 write_chunk(&mut conn, &wire_buf, watch).await?;
                 wire_buf.clear();
@@ -634,12 +718,8 @@ pub async fn deliver(
         }
     }
 
-    cw.finish(&mut cpio_buf)
-        .map_err(|e| DeliverError::Failed { reached: true, detail: e.0 })?;
-    cpio_done += cpio_buf.len() as u64;
-    enc.push(&cpio_buf, &mut wire_buf);
-    enc.finish(&mut wire_buf);
-    watch.progress(cpio_done);
+    packed += packer.finish(&mut wire_buf).map_err(broken)?;
+    watch.progress(packed);
     if !wire_buf.is_empty() {
         write_chunk(&mut conn, &wire_buf, watch).await?;
     }
@@ -658,8 +738,9 @@ pub async fn deliver(
 
     watch.uploaded();
 
+    let patience = if needs_zip(files) { LARGE_ANSWER_TIMEOUT } else { UPLOAD_IDLE_TIMEOUT };
     let resp = tokio::select! {
-        r = conn.read_head(UPLOAD_IDLE_TIMEOUT) => match r {
+        r = conn.read_head(patience) => match r {
             Ok(Some(h)) => h,
             Ok(None) => return Err(DeliverError::Failed { reached: true, detail: "remote disconnected".into() }),
             Err(e) if e.kind() == io::ErrorKind::TimedOut => return Err(DeliverError::Timeout { was_accepted: true }),
@@ -677,7 +758,7 @@ pub async fn deliver(
         return Ok(Outcome::Refused);
     }
     let secs = started.elapsed().as_secs_f64().max(0.001);
-    let mbs = cpio_done as f64 / (1024.0 * 1024.0) / secs;
+    let mbs = packed as f64 / (1024.0 * 1024.0) / secs;
     log::info!("sent, at {mbs:.1} MB/s");
     Ok(Outcome::Sent)
 }
@@ -770,25 +851,25 @@ mod tests {
         assert!(file_icon(None).is_none());
     }
 
-    /// cpio cannot hold 8 GiB in one entry: refused before asking the receiver (#476).
+    /// One file of 8 GiB turns the whole transfer into a ZIP, as Apple's sender does (#476).
     #[test]
-    fn refuses_a_file_the_archive_cannot_carry() {
-        assert_eq!(cpio::MAX_PORTABLE_BYTES, 8 * 1024 * 1024 * 1024 - 1);
-        let dir = std::env::temp_dir().join(format!("nekodrop-large-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("film.mkv");
-        let f = std::fs::File::create(&path).unwrap();
-        // NTFS allocates this without writing it; a disk without the room skips the check.
-        let sized = f.set_len(cpio::MAX_PORTABLE_BYTES + 1).is_ok();
-        let big = outgoing(&[path.to_string_lossy().into_owned()]);
-        f.set_len(10).unwrap();
-        let small = outgoing(&[path.to_string_lossy().into_owned()]);
-        drop(f);
-        let _ = std::fs::remove_dir_all(&dir);
-        if sized {
-            assert_eq!(big.err().map(|e| e.0), Some("too_large"));
-        }
-        assert_eq!(small.unwrap()[0].size, 10);
+    fn large_files_go_as_a_zip() {
+        let file = |name: &str, size| OutgoingFile { path: PathBuf::new(), name: name.into(), size, mtime: 1 };
+        let small = [file("a", 3), file("b", cpio::MAX_PORTABLE_BYTES)];
+        assert_eq!(cpio::MAX_PORTABLE_BYTES, (1 << 33) - 1);
+        assert_eq!(Packer::new(&small).content_type(), "application/x-dvzip");
+        let large = [file("a", 3), file("b", 1 << 33)];
+        let mut packer = Packer::new(&large);
+        assert_eq!(packer.content_type(), "application/zip");
+        assert!(archive_bytes(&large) > (1 << 33) + 3);
+        let mut wire = Vec::new();
+        let mut made = packer.start(&mut wire).unwrap();
+        made += packer.file(&large[0], &mut wire).unwrap();
+        made += packer.data(b"abc", &mut wire);
+        made += packer.finish(&mut wire).unwrap();
+        assert!(wire.starts_with(b"PK\x03\x04"));
+        assert_eq!(made, wire.len() as u64);
+        assert_eq!(made, zip::archive_length([("a", 3)]));
     }
 
     #[test]

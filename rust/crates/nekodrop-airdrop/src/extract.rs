@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Storing an upload as it arrives: wire bytes -> DVZip/gzip decoder -> cpio
-//! parser -> files in the receive folder, in one pass with no temporary file.
+//! parser (or the ZIP parser, for files of 8 GiB and more) -> files in the
+//! receive folder, in one pass with no temporary file.
 //! Every step is bounded, since the bytes come from whoever is in radio range.
 use crate::cpio::{self, CpioError, Header};
 use crate::dvzip::{Decoder, DvzipError};
+use crate::zip;
 use crate::common::{disk, names, store, time, GIB, KIB, MIB};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -32,7 +34,7 @@ impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StoreError::Limit(s) => f.write_str(s),
-            StoreError::Invalid(s) => write!(f, "upload is not a valid bounded DVZip archive: {s}"),
+            StoreError::Invalid(s) => write!(f, "upload is not a valid bounded archive: {s}"),
             StoreError::Io(e) => write!(f, "storage failed: {e}"),
         }
     }
@@ -120,11 +122,15 @@ enum Current {
     File { out: BufWriter<File>, path: PathBuf, key: (String, String), index: usize, mtime: u64 },
 }
 
+enum Format {
+    Cpio(Decoder, cpio::Parser),
+    Zip(zip::Parser),
+}
+
 /// The extractor. Feed it wire bytes; call `finish` when the body ends.
 pub struct Extractor {
     dest: PathBuf,
-    decoder: Decoder,
-    parser: cpio::Parser,
+    format: Format,
     state: State,
 }
 
@@ -134,6 +140,8 @@ struct State {
     dest: PathBuf,
     limit: u64,
     output: u64,
+    /// Decoded bytes of every member, the skipped ones too.
+    seen: u64,
     until_disk_check: u64,
     created: Vec<PathBuf>,
     written: Vec<Stored>,
@@ -147,14 +155,23 @@ struct State {
 
 impl Extractor {
     pub fn new(dest: &Path, byte_limit: u64, preserve_timestamps: bool) -> Self {
+        Self::with(Format::Cpio(Decoder::new(), cpio::Parser::new()), dest, byte_limit, preserve_timestamps)
+    }
+
+    /// For an upload sent as `application/zip`.
+    pub fn new_zip(dest: &Path, byte_limit: u64, preserve_timestamps: bool) -> Self {
+        Self::with(Format::Zip(zip::Parser::new()), dest, byte_limit, preserve_timestamps)
+    }
+
+    fn with(format: Format, dest: &Path, byte_limit: u64, preserve_timestamps: bool) -> Self {
         Extractor {
             dest: dest.to_path_buf(),
-            decoder: Decoder::new(),
-            parser: cpio::Parser::new(),
+            format,
             state: State {
                 dest: dest.to_path_buf(),
                 limit: byte_limit,
                 output: 0,
+                seen: 0,
                 until_disk_check: 0,
                 created: Vec::new(),
                 written: Vec::new(),
@@ -170,23 +187,32 @@ impl Extractor {
 
     /// Bytes of the archive decoded so far, for progress.
     pub fn decoded(&self) -> u64 {
-        self.decoder.decoded
+        match &self.format {
+            Format::Cpio(decoder, _) => decoder.decoded,
+            Format::Zip(parser) => parser.decoded,
+        }
     }
 
     /// Whether what has arrived holds a whole archive.
     pub fn complete(&self) -> bool {
-        self.parser.complete() && self.decoder.at_boundary()
+        match &self.format {
+            Format::Cpio(decoder, parser) => parser.complete() && decoder.at_boundary(),
+            Format::Zip(parser) => parser.complete(),
+        }
     }
 
     pub fn feed(&mut self, wire: &[u8]) -> Result<(), StoreError> {
-        let Extractor { decoder, parser, state, .. } = self;
+        let Extractor { format, state, .. } = self;
         let limit = state.limit;
-        decoder.feed::<StoreError>(wire, &mut |plain| {
-            if parser.consumed() + plain.len() as u64 > limit {
-                return Err(StoreError::Limit(format!("decompressed archive exceeds {limit}-byte limit")));
-            }
-            parser.feed(plain, state)
-        })
+        match format {
+            Format::Cpio(decoder, parser) => decoder.feed::<StoreError>(wire, &mut |plain| {
+                if parser.consumed() + plain.len() as u64 > limit {
+                    return Err(StoreError::Limit(format!("decompressed archive exceeds {limit}-byte limit")));
+                }
+                parser.feed(plain, state)
+            }),
+            Format::Zip(parser) => parser.feed(wire, state),
+        }
     }
 
     /// The body has ended: check the archive is whole and set the times.
@@ -199,8 +225,14 @@ impl Extractor {
     }
 
     fn finish_inner(&mut self) -> Result<Vec<Stored>, StoreError> {
-        self.decoder.finish()?;
-        if !self.parser.trailer_seen() {
+        let whole = match &self.format {
+            Format::Cpio(decoder, parser) => {
+                decoder.finish()?;
+                parser.trailer_seen()
+            }
+            Format::Zip(parser) => parser.complete(),
+        };
+        if !whole {
             return Err(StoreError::Invalid("truncated archive".into()));
         }
         let st = &mut self.state;
@@ -252,9 +284,12 @@ impl cpio::Sink for State {
             Some(i) => (h.pathname[..i].to_string(), h.pathname[i + 1..].to_string()),
             None => (String::new(), h.pathname.clone()),
         };
+        // A ZIP may keep the AppleDouble files apart from the files they belong to.
+        let parent = parent.strip_prefix("__MACOSX").map(|p| p.trim_start_matches('/').to_string()).unwrap_or(parent);
         let live = live_photo_folder(&h.pathname);
         if h.is_file() && leaf.starts_with("._") && leaf.len() > 2 {
-            self.current = if h.size > 0 && h.size <= MAX_APPLEDOUBLE_BYTES {
+            // A streamed ZIP member gives its size only after its data, so `data` checks it too.
+            self.current = if h.size <= MAX_APPLEDOUBLE_BYTES {
                 Current::AppleDouble(parent, leaf[2..].to_string(), Vec::with_capacity(h.size as usize))
             } else {
                 Current::Skip
@@ -297,6 +332,13 @@ impl cpio::Sink for State {
     }
 
     fn data(&mut self, bytes: &[u8]) -> Result<(), StoreError> {
+        self.seen += bytes.len() as u64;
+        if self.seen > self.limit {
+            return Err(StoreError::Limit(format!("decompressed archive exceeds {}-byte limit", self.limit)));
+        }
+        if matches!(&self.current, Current::AppleDouble(_, _, buf) if buf.len() + bytes.len() > MAX_APPLEDOUBLE_BYTES as usize) {
+            self.current = Current::Skip;
+        }
         match &mut self.current {
             Current::File { out, .. } => {
                 let size = bytes.len() as u64;
@@ -365,6 +407,45 @@ pub fn live_photos(stored: &[Stored]) -> Vec<[String; 2]> {
 mod tests {
     use super::*;
     use crate::{cpio::Writer, dvzip::Encoder};
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-tmp")
+            .join(format!("nd-extract-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// An archive macOS made: files are stored, folders and AppleDouble files are not.
+    #[test]
+    fn stores_a_zip() {
+        let dir = scratch("zip");
+        let archive = zip::tests::from_apple();
+        let mut x = Extractor::new_zip(&dir, 1 << 30, true);
+        for p in archive.chunks(5) {
+            assert!(!x.complete());
+            x.feed(p).unwrap();
+        }
+        assert!(x.complete());
+        let stored = x.finish().unwrap();
+        let names: Vec<_> = stored.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["empty", "中文 é.txt", "link", "a.txt", "b.txt"]);
+        assert_eq!(stored[3].mtime, Some(1_735_787_045.0));
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"hello");
+
+        // Cut short, or over the limit: nothing is left behind.
+        let empty = scratch("zip-cut");
+        let mut x = Extractor::new_zip(&empty, 1 << 30, true);
+        x.feed(&archive[..archive.len() - 30]).unwrap();
+        assert!(x.finish().is_err());
+        let mut x = Extractor::new_zip(&empty, 100, true);
+        assert!(matches!(x.feed(&archive), Err(StoreError::Limit(_))));
+        drop(x);
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&empty);
+    }
 
     #[test]
     fn stores_and_pairs() {

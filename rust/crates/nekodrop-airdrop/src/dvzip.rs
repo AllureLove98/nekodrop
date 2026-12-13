@@ -156,7 +156,7 @@ impl Decoder {
 }
 
 /// Inflate `data`; returns how much input was used and whether the stream ended.
-fn inflate<E: From<DvzipError>>(
+pub(crate) fn inflate<E: From<DvzipError>>(
     z: &mut Decompress,
     mut data: &[u8],
     out: &mut [u8],

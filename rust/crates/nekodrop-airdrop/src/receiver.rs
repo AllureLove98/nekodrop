@@ -7,6 +7,7 @@ use crate::beacon::Beacon;
 use crate::engine::{Accepted, Announced, Events, Incoming, Settings, ASK_LONGEST};
 use crate::extract::{Budget, Extractor, StoreError, MAX_ARCHIVE_MEMBERS};
 use crate::http::{self, BodyError, Conn, Framing, Head, MAX_CHUNK_LINE_BYTES};
+use crate::zip;
 use crate::identity;
 use crate::mdns;
 use crate::common::{names, store};
@@ -817,7 +818,8 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    if ctype != "application/x-dvzip" && ctype != "application/x-cpio" {
+    let zipped = ctype == zip::CONTENT_TYPE;
+    if !zipped && ctype != "application/x-dvzip" && ctype != "application/x-cpio" {
         let _ = reject(conn, "/Upload", 415, &format!("unsupported Content-Type {ctype:?}")).await;
         return false;
     }
@@ -868,7 +870,11 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         return false;
     }
 
-    let mut extractor = Extractor::new(&dest, budget.byte_limit, preserve_ts);
+    let mut extractor = if zipped {
+        Extractor::new_zip(&dest, budget.byte_limit, preserve_ts)
+    } else {
+        Extractor::new(&dest, budget.byte_limit, preserve_ts)
+    };
     let stream_res = stream_upload(conn, framing, budget.byte_limit, &tid, &acc, incoming, &mut extractor, stop_rx).await;
 
     let ended = match stream_res {

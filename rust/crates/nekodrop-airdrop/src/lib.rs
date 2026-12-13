@@ -14,3 +14,4 @@ pub mod mdns;
 pub mod netif;
 pub mod receiver;
 pub mod sender;
+pub mod zip;
