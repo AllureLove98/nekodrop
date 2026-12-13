@@ -384,6 +384,11 @@ pub fn ax211_sc_profile() -> AdapterProfile {
     )
 }
 
+/// Whether `profile` is the BE211 (WH radio), not the AX211 that shares `8086:E440`.
+pub fn is_be211(profile: &AdapterProfile) -> bool {
+    profile.vendor_id == "8086" && profile.device_id == "E440" && *profile != ax211_sc_profile()
+}
+
 /// Whether `profile` is one of the AX201 SoF/HR2 variants (`7AF0` or `7A70` `SUBSYS_00748086`).
 pub fn is_ax201_sof_hr(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_profile() || *profile == ax201_sof_hr_7a70_profile()

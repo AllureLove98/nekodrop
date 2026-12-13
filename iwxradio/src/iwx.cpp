@@ -194,7 +194,19 @@ bool IwxDevice::nic_lock() {
     return true;
   }
   if (bz()) {
-    /* Ask, poll, drop the request and ask again. A radio that exits for a fresh
+    /* The usual case: the card answers the first request at once. */
+    setb(IWX_CSR_GP_CNTRL, IWX_CSR_GP_CNTRL_REG_FLAG_BZ_MAC_ACCESS_REQ);
+    delay_us(2);
+    if (poll_bit(IWX_CSR_GP_CNTRL, IWX_CSR_GP_CNTRL_REG_FLAG_MAC_STATUS,
+                 IWX_CSR_GP_CNTRL_REG_FLAG_MAC_STATUS, 150000)) {
+      _nic_locks++;
+      return true;
+    }
+    if (!_card.wh) {
+      _log("acquiring the device (Bz MAC access) failed");
+      return false;
+    }
+    /* BE211: drop the request and ask again. A radio that exits for a fresh
      * firmware boot (the late listener after the station associates) leaves the
      * request bit latched for a moment, and one poll then fails even though the
      * firmware would answer a fresh request. Three failures in a row make the
@@ -211,13 +223,12 @@ bool IwxDevice::nic_lock() {
       if (poll_bit(IWX_CSR_GP_CNTRL, IWX_CSR_GP_CNTRL_REG_FLAG_MAC_STATUS,
                    IWX_CSR_GP_CNTRL_REG_FLAG_MAC_STATUS, 800000)) {
         _nic_locks++;
-        if (attempt)
-          _log("Bz MAC access acquired after " + std::to_string(attempt + 1) + " attempts");
+        _log("Bz MAC access acquired after " + std::to_string(attempt + 2) + " attempts");
         return true;
       }
       clrb(IWX_CSR_GP_CNTRL, IWX_CSR_GP_CNTRL_REG_FLAG_BZ_MAC_ACCESS_REQ);
     }
-    _log("acquiring the device (Bz MAC access) failed after " + std::to_string(attempts) + " attempts");
+    _log("acquiring the device (Bz MAC access) failed after " + std::to_string(attempts + 1) + " attempts");
     return false;
   }
   setb(IWX_CSR_GP_CNTRL, IWX_CSR_GP_CNTRL_REG_FLAG_MAC_ACCESS_REQ);
@@ -1387,6 +1398,7 @@ bool IwxDevice::stop() {
   _same_chan_probe = false;
   _use_mld = false;
   _ba_station = _agg_queue_enabled = _agg_active = false;
+  _agg_slot = -1;
   _ba_tids = 0;
   _sta_ba_tids = 0;
   std::memset(_ba_baid, 0xff, sizeof(_ba_baid));
@@ -1702,11 +1714,24 @@ unsigned IwxDevice::bz_peer_sta_id(unsigned slot) const {
   return (_card.ma ? 4u : IWX_BZ_PEER_STA_ID) + slot;
 }
 
+bool IwxDevice::bz_agg_queue_drop() {
+  if (!_agg_queue_enabled || _agg_slot < 0) return true;
+  const unsigned sta = bz_peer_sta_id(static_cast<unsigned>(_agg_slot));
+  const int err = disable_queue(static_cast<uint8_t>(sta), 0);
+  _agg_queue_enabled = _agg_active = false;
+  _aggq.queued = 0;
+  _agg_slot = -1;
+  _ba_epoch++; /* radio_main stops the session that was using it */
+  if (err) _log("aggregate: queue of peer station " + std::to_string(sta) + " not removed (" + std::to_string(err) + ")");
+  return err == 0;
+}
+
 /* Takes one peer's station down: its sessions, then the entry (Linux removes
  * the queues before the station). */
 bool IwxDevice::bz_peer_drop(unsigned slot) {
   BzPeer &p = _bz_peers[slot];
   if (!p.used) return true;
+  if (_agg_slot == static_cast<int>(slot) && !bz_agg_queue_drop()) return false;
   const unsigned sta = bz_peer_sta_id(static_cast<unsigned>(slot));
   for (unsigned t = 0; t < 8; t++)
     if ((p.valid >> t) & 1) {
@@ -1733,8 +1758,6 @@ bool IwxDevice::bz_peer_drop(unsigned slot) {
   return !late_listener() || listener_step_ok("peer STA_REMOVE", err);
 }
 
-/* Slot of `peer` in _bz_peers, adding its station (evicting the least
- * recently used peer if all are taken); -1 on failure. nic_lock() held. */
 /* STA_CONFIG_CMD for one peer of the listener's link 0. It sets absolute
  * values (there is no modify mask in this version), so re-sending it is how a
  * station created by the receive path gains the transmit A-MPDU parameters:
@@ -1758,6 +1781,8 @@ int IwxDevice::bz_peer_sta_cfg(unsigned sta, const uint8_t peer[6], bool tx_agg)
   return send_cmd(IWX_WIDE_ID(IWX_MAC_CONF_GROUP, IWX_STA_CONFIG_CMD), &cmd, sz, false, nullptr);
 }
 
+/* Slot of `peer` in _bz_peers, adding its station (evicting the least
+ * recently used peer if all are taken); -1 on failure. nic_lock() held. */
 int IwxDevice::bz_peer_station(const uint8_t peer[6], bool tx_agg) {
   int slot = -1, free_slot = -1, oldest = 0;
   for (unsigned i = 0; i < kBzPeers; i++) {
@@ -2213,6 +2238,7 @@ bool IwxDevice::ensure_ba_station(const uint8_t peer[6]) {
 }
 
 bool IwxDevice::agg_setup(const uint8_t peer[6], bool vht80, bool mimo) {
+  if (use_mld() && !_card.wh) return false; /* measured on the BE211 only */
   if (!_aggq.count || !_mac_added) return false;
   if (!nic_lock()) return false;
   if (use_mld()) {
@@ -2239,7 +2265,12 @@ bool IwxDevice::agg_setup(const uint8_t peer[6], bool vht80, bool mimo) {
      * it does without a rate table, and agg_enable(true) installs it right
      * before the first A-MPDU goes out. Since the whole link runs 1 SS (the
      * fixed data rate is VHT80 MCS8) the table stays 1 SS as well. */
-    _agg_tlc_slot = slot;
+    /* The queue belongs to one station: sending to another peer moves it. */
+    if (_agg_queue_enabled && _agg_slot != slot && !bz_agg_queue_drop()) {
+      nic_unlock();
+      return false;
+    }
+    _agg_slot = slot;
     _agg_tlc_vht = vht80 && _channel > 14;
     _agg_tlc_two = false;
     if (!_agg_queue_enabled) {
@@ -2336,8 +2367,8 @@ bool IwxDevice::agg_enable(bool on) {
      * exchange was not disturbed by it -- and every A-MPDU after this one has
      * a rate the firmware picked. */
     if (!_agg_queue_enabled) return false;
-    if (on && _agg_tlc_slot >= 0) {
-      const unsigned slot = static_cast<unsigned>(_agg_tlc_slot);
+    if (on && _agg_slot >= 0) {
+      const unsigned slot = static_cast<unsigned>(_agg_slot);
       const unsigned sta = bz_peer_sta_id(slot);
       /* The slot may have been reused by another peer since agg_setup: only a
        * station built for sending carries the A-MPDU limits. */
@@ -2384,7 +2415,7 @@ bool IwxDevice::agg_enable(bool on) {
 bool IwxDevice::agg_pause(bool on) {
   /* radio_main's own pause state already gates the queue in software; the MLD
    * listener has no station flag to clear. */
-  if (use_mld()) return true;
+  if (use_mld()) return _agg_queue_enabled;
   if (!_ba_station) return false;
   iwx_add_sta_cmd cmd{};
   cmd.sta_id = 3;
@@ -2401,6 +2432,7 @@ bool IwxDevice::agg_pause(bool on) {
 
 bool IwxDevice::agg_flush() {
   if (use_mld()) {
+    if (!_agg_queue_enabled) return false;
     /* TXPATH_FLUSH is addressed to the legacy station, so it cannot be used
      * here. Restarting the bookkeeping is what the caller needs: the sequence
      * numbers follow the ring, and the firmware drops what was queued for the
@@ -3453,7 +3485,7 @@ int IwxDevice::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
     return -1;
   }
   TxRate sent = rate;
-  /* MLD: a data frame to the associated station goes out with no driver rate.
+  /* BE211: a data frame to the associated station goes out with no driver rate.
    * Measured on the BE211's Sc/WH firmware (TX_CMD v11) on 2026-12-05: forcing
    * a rate with IWL_TX_FLAGS_CMD_RATE on a protected data frame killed the LMAC
    * (ADVANCED_SYSASSERT blink2 0x002c8ed6 after 8 frames, with or without the
@@ -3463,7 +3495,7 @@ int IwxDevice::sta_transmit(const uint8_t *frame, size_t len, const TxRate &rate
    * no station and leaves rate_n_flags at 0 for data to an associated station.
    * Management frames keep their fixed rate: those are proven on this hardware
    * across families. */
-  if (mld_path() && (frame[0] & 0x0cu) == 0x08u) sent.kind = TxRate::Auto;
+  if (_card.wh && (frame[0] & 0x0cu) == 0x08u) sent.kind = TxRate::Auto;
   return transmit_on(_staq, frame, len, sent, encrypt, kick);
 }
 

@@ -33,6 +33,10 @@ struct CardInfo {
    * frame's rate, 0x0011d317), so the AWDL rate ladder stays at 1SS there.
    * The FM radio (BE200/BE201) takes two streams and keeps them. */
   bool vht_1ss = false;
+  /* The Sc/WH radio (BE211). Gates what was measured on that firmware only:
+   * A-MPDU sending on the MLD listener, station data at the firmware's own
+   * rate, and the regulatory width cap. Every other card keeps its behaviour. */
+  bool wh = false;
 };
 
 namespace cards {
@@ -195,6 +199,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
         c.name = "Intel(R) Wi-Fi 7 BE211 320MHz";
         c.late_listener = true;
         c.vht_1ss = true;
+        c.wh = true;
         c.known = true;
         return c;
       }

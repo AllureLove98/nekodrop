@@ -29,7 +29,7 @@ public sealed class IntelBackend : IVendorBackend
          * The BE211 runs the same Bz/MLD listener on the WH radio, so it takes the
          * same help: without it every peer's request is declined (status 37) and
          * uploads run one MPDU at a time (2026-12-12). */
-        if (s.Profile.DeviceId is "272B" or "E440") args.Add("--bz-block-ack");
+        if (s.Profile.DeviceId == "272B" || CardCatalog.IsBe211(s.Profile)) args.Add("--bz-block-ack");
         args.AddRange(chip.ChipArgs(s));
         return args;
     }
@@ -58,7 +58,7 @@ public sealed class IwxChip : IChipModule
          * the VHT80 path is the one measured at 23.8 MB/s receiving and 24.6 MB/s
          * peak sending (18+ MB/s sustained), so it stays there. Every other card
          * keeps the options it shipped with. */
-        if (caps.SupportsAggregate && profile.DeviceId is not "E440")
+        if (caps.SupportsAggregate && !CardCatalog.IsBe211(profile))
             options |= RadioOptions.HighThroughput;
         return options;
     }

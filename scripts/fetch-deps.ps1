@@ -86,12 +86,17 @@ Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwl
 Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-ma-b0-hr-b0-89.ucode" `
          "$fwDir\iwlwifi-ma-b0-hr-b0-89.ucode" '50E64CC84D5E993745E12014B8842AED2D7DD22F5B01631E3672169FC81A1090'
 'iwlwifi-ma-b0-hr-b0-89.ucode (Ma-hr, AX201 on Meteor Lake)'
-# Sc-gf: the AX211/BE211 on Panther Lake (8086:E440, GF radio 0x10d). Core 100
+# Sc-gf: the AX211 on Panther Lake (8086:E440, GF radio 0x10d). Core 100
 # (iwlmvm) -- the firmware that reaches ALIVE on this hardware. Verified both ways
-# on an ASUS Zenbook 14 UX3480AA; the WH variant is not ported yet.
+# on an ASUS Zenbook 14 UX3480AA.
 Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-sc-a0-gf-a0-100.ucode" `
          "$fwDir\iwlwifi-sc-a0-gf-a0-100.ucode" '9E660E664024CA4A32D4E3D17C11B764C976C4C722B0F49D2DF2833985830D77'
-'iwlwifi-sc-a0-gf-a0-100.ucode (Sc-gf, AX211/BE211 on Panther Lake)'
+'iwlwifi-sc-a0-gf-a0-100.ucode (Sc-gf, AX211 on Panther Lake)'
+# Sc-wh: the BE211 on Panther Lake (8086:E440, WH radio 0x113). Core 102, the
+# image the port was measured with (#477); it embeds its PNVM.
+Get-File "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$lfw/intel/iwlwifi/iwlwifi-sc-a0-wh-b0-c102.ucode" `
+         "$fwDir\iwlwifi-sc-a0-wh-b0-c102.ucode" 'B39CD6EB37CD299AD4122ADB534717E8FD16EB32195BACBD4143EB1FFD0A0C20'
+'iwlwifi-sc-a0-wh-b0-c102.ucode (Sc-wh, BE211 on Panther Lake)'
 
 # MT7902 firmware: three files, not a clone of all of linux-firmware. From its
 # GitLab copy: git.kernel.org answers scripts with a bot check page.

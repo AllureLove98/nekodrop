@@ -26,6 +26,7 @@
 - [@dddd-zdf](https://github.com/dddd-zdf)：Realtek RTL8922AE（`10EC:8922`，Wi-Fi 7）用户态无线电驱动（`rtw89radio`，[#233](../../../pull/233)）与 Block Ack 双向提速至 22–33 MB/s（[#256](../../../pull/256)），以及托盘退出时自动归还 Windows Wi-Fi（[#237](../../../pull/237)）。
 - [@xiaoyueRX](https://github.com/xiaoyueRX)：Realtek RTL8852BE（`10EC:B852` / `B85B`）实验性按需支持与真机固件/DMA 验证（[#242](../../../pull/242)）。
 - [@mitang-tal](https://github.com/mitang-tal)：Realtek RTL8822CE（`10EC:C822`）实验性按需支持与真机测试日志（[#462](../../../pull/462)）。
+- [@Kaleidoscope-C](https://github.com/Kaleidoscope-C)：Intel Wi-Fi 7 BE211（`8086:E440`，Panther Lake）支持，并在 MLD 路径上实现 A-MPDU 发送，与 iPhone 16 Pro 实测持续 18 MB/s 以上（[#477](../../../pull/477)）。
 - [@GUOLTAI](https://github.com/GUOLTAI)：Apple ID 登录 -22410 的完整排查，找出旧版 iTunes 残留的陈旧 ADI 才是根因（[#244](../../../issues/244)），并第一时间提醒大家不要执行恶意评论里的命令。
 - [@leod86](https://github.com/leod86)：Meteor Lake 平台 Intel AX211（`8086:7E40`，Ma + GF）实验性支持与真机双向验证（[#246](../../../pull/246)）。
 - [@jebhi](https://github.com/jebhi)：收到的 AirDrop 纯文本与 Apple 备忘录自动写入剪贴板（[#248](../../../pull/248)）。

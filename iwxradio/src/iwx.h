@@ -130,9 +130,6 @@ public:
   uint16_t agg_seq() const { return _agg_seq; }
   /* Goes up whenever the peer station is replaced: everything set up for the old one is gone. */
   uint32_t ba_epoch() const { return _ba_epoch; }
-  /* The MLD/Bz listener has no legacy station 3: the peer station and the queue
-   * are the whole setup, and TLC v6 is missing, so the caller passes the rate. */
-  bool agg_own_rate() const { return use_mld(); }
   const uint8_t *ba_peer() const { return _ba_station ? _ba_peer : nullptr; }
   using AggStats = RadioAggStats;
   const AggStats &agg_stats() const { return _agg_stats; }
@@ -196,7 +193,7 @@ public:
      * says what it could do, not what the firmware will accept: widening the
      * station's PHY context past the MCC table asserts the LMAC. */
     unsigned width = p.width;
-    const unsigned cap = reg_max_width(p.channel);
+    const unsigned cap = _card.wh ? reg_max_width(p.channel) : 0;
     if (cap && width > cap) {
       _log("station: this country allows " + std::to_string(cap) + " MHz on channel " +
            std::to_string(p.channel) + "; joining at " + std::to_string(cap) +
@@ -388,6 +385,8 @@ private:
   int bz_peer_sta_cfg(unsigned sta, const uint8_t peer[6], bool tx_agg);
   int bz_peer_tlc(unsigned sta, bool vht, bool two);
   bool bz_peer_drop(unsigned slot);
+  /* Takes the A-MPDU queue off the peer station it is bound to (MLD listener). */
+  bool bz_agg_queue_drop();
   void bz_recount_ba_tids();
   int bz_baid_add(unsigned sta_id, unsigned tid, uint16_t ssn, uint16_t window, uint32_t &baid);
   int bz_baid_remove(uint32_t baid, unsigned tid, unsigned sta_id);
@@ -489,7 +488,7 @@ private:
   bool _agg_active = false;
   /* MLD listener: where the peer station is, and how its rate table (TLC) is
    * asked for once the peer has agreed to a Block Ack session. */
-  int _agg_tlc_slot = -1;
+  int _agg_slot = -1;
   bool _agg_tlc_vht = false;
   bool _agg_tlc_two = false;
   bool _agg_he80_active = false;

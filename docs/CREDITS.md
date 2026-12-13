@@ -26,6 +26,7 @@ Thanks to everyone who contributed code, documentation, and detailed hardware te
 - [@dddd-zdf](https://github.com/dddd-zdf): Realtek RTL8922AE (`10EC:8922`, Wi-Fi 7) user-mode radio (`rtw89radio`, [#233](../../../pull/233)), Block Ack throughput improvements reaching 22–33 MB/s ([#256](../../../pull/256)), and returning Wi-Fi to Windows when quitting from the tray ([#237](../../../pull/237)).
 - [@xiaoyueRX](https://github.com/xiaoyueRX): Realtek RTL8852BE (`10EC:B852` / `B85B`) experimental on-demand support and hardware firmware/DMA verification ([#242](../../../pull/242)).
 - [@mitang-tal](https://github.com/mitang-tal): Realtek RTL8822CE (`10EC:C822`) experimental on-demand support with hardware test logs ([#462](../../../pull/462)).
+- [@Kaleidoscope-C](https://github.com/Kaleidoscope-C): Intel Wi-Fi 7 BE211 (`8086:E440`, Panther Lake) support with A-MPDU sending on the MLD path, 18+ MB/s measured with an iPhone 16 Pro ([#477](../../../pull/477)).
 - [@GUOLTAI](https://github.com/GUOLTAI): a thorough investigation of Apple ID -22410 that found a stale ADI left by an old iTunes as the cause ([#244](../../../issues/244)), and a quick warning to everyone not to run the commands in a malicious comment.
 - [@leod86](https://github.com/leod86): experimental Intel AX211 on Meteor Lake (`8086:7E40`, Ma + GF) support and real-hardware two-way verification ([#246](../../../pull/246)).
 - [@jebhi](https://github.com/jebhi): automatically copying received AirDrop plain text and Apple Notes to the clipboard ([#248](../../../pull/248)).

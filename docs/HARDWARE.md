@@ -30,7 +30,8 @@ a card or administrator rights.
 |---|---|---|---|
 | Intel QnJ, SnJ, Ma `2729` | `8086:2720` `2726` `2729` | depends on upstream | `iwxradio/src/cards.h` knows them, but ForbiddenItlwm ships no firmware for them (QuQnj API 48, SoSnj and Ma API 63). `8086:7E40` (Ma + GF, "AX211") runs experimentally on linux-firmware `ma-b0-gf-a0-89`: AX210 transport with the MLD command set. |
 | Intel Wi-Fi 7: BE200 (discrete), BE201 (CNVi) | `8086:272B` `A840` | **built-in, experimental** | The Bz/MLD radio path shared with the AX203; firmware from linux-firmware (fetch-deps). BE201 runs Concurrent as an experiment (docs/BE200.md lists what is open) and the BE200 stays on demand; AirDrop is verified both ways on one PC (Lunar Lake laptop). |
-| Intel Wi-Fi 7: BE211, Panther Lake CNVi | `8086:A840` (WH radio) `E440` … | not supported | BE211 shares `A840` with the BE201 but needs other firmware; ForbiddenItlwm has no Wi-Fi 7 driver. |
+| Intel on Panther Lake CNVi: BE211 (Wi-Fi 7), AX211 (subsystem `0094`) | `8086:E440` | **built-in, experimental** | WH or GF radio on the Bz/MLD path; firmware from linux-firmware (fetch-deps). |
+| Intel Wi-Fi 7: BE211 on Lunar Lake | `8086:A840` (WH radio) | not supported | Shares `A840` with the BE201 but needs other firmware. |
 | **Intel Wi-Fi 6 AX203 on Arrow Lake** (Bz/MLD) | `8086:7740` | **built-in, tested** | Its Bz-hr firmware comes from linux-firmware (fetch-deps); the MLD radio path is shared with the BE200. |
 | Another Intel device ID | `8086:*` | maybe easy | If upstream has firmware for it, adding the ID to `cards.h`, `CardCatalog.cs`, the register proxy's INF and `install.ps1` may be all. The report says *an Intel device ID nekodrop does not know*: please post it. |
 | **Realtek RTL8852CE** | `10EC:C852` | **built-in (on-demand)** | Native dual-binary backend (`nekodrop-radio-rtl.exe`, from winawdl/devourer) is built and offline-tested in CI; awaiting real-hardware confirmation inside nekodrop. See below. |

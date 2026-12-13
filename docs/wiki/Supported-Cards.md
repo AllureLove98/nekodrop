@@ -33,6 +33,8 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | BE200（Wi-Fi 7，`8086:272B`） | **只有按需** | — | 🧪 实验性。同时模式会让固件崩溃，修好之前选“同时”也按需工作（[#153](https://github.com/zheznanohana/nekodrop/issues/153)） |
 | AX211（Lunar Lake，`8086:A840`，子系统 `009x`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.8.7 起支持（[#383](https://github.com/zheznanohana/nekodrop/issues/383)） |
 | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性，速度较慢：发送约 2–4 MB/s，接收最高约 8 MB/s。同时模式下 iPhone 发来的大文件可能停住，收大文件请用按需；重新连接 Wi-Fi 会重启固件，约 13–25 秒。同一 ID 的 BE211 不支持 |
+| BE211（Wi-Fi 7，Panther Lake，`8086:E440`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性：发送峰值 24.6 MB/s，接收 23.8 MB/s |
+| AX211（Panther Lake，`8086:E440` 子系统 `0094`） | 同时 / 按需 | ✅ 能 | 🧪 实验性 |
 
 ### MediaTek / AMD
 
@@ -69,7 +71,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 
 - **高通 Qualcomm**（如 WCN6855 / QCNFA765 / WCN7850）：用户态驱动目前做不到。
 - **博通 Broadcom**（包括苹果电脑里的博通卡）：AWDL 在闭源固件里，没有开源实现。
-- **部分 Intel**：BE211、Panther Lake 平台（`8086:E440`，Windows 里可能显示成“AX211”）、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
+- **部分 Intel**：Lunar Lake 平台上的 BE211（`8086:A840`）、老款 Intel 9260 和 8–9 代平台上的 9560（`9DF0` / `A370`）。
 - **其他 Realtek**（如 RTL8851BE、RTL8852AE 等）和**其他 MediaTek**（如 MT7663）。
 - **USB 无线网卡、有线网卡**：nekodrop 用的是电脑内置的 PCIe / CNVi 无线网卡，有线网卡跑不了 AirDrop（[#144](https://github.com/zheznanohana/nekodrop/issues/144)）。
 

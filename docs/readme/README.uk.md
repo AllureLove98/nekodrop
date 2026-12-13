@@ -108,7 +108,8 @@ Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейст�
 | **Intel** | `iwxradio` | AX211 (Meteor Lake CNVi, `8086:7E40`, Ma) | Одночасний Wi-Fi / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Тест 1 карти, повільно поза ch 149</sub> |
 | **Intel** | `iwxradio` | BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Одночасний (експ.) / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Зависання RX у concurrent, перезапуск FW</sub> |
 | **Intel** | `iwxradio` | BE200 (Wi-Fi 7, MLD, `8086:272B`) | Одночасний (експериментально) / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Одночасне приймання між каналами до 25,8 МБ/с без розриву Wi-Fi; надсилання ~2,5 МБ/с</sub> |
-| **Intel** | `iwxradio` | AX211 / BE211 (Panther Lake, Sc CNVi, `8086:E440`, радіо GF) | Одночасний / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Обидва напрямки на одній машині; замірів швидкості ще немає</sub> |
+| **Intel** | `iwxradio` | AX211 (Panther Lake, Sc CNVi, `8086:E440`, підсистема `0094`, радіо GF) | Одночасний / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Обидва напрямки на одній машині; замірів швидкості ще немає</sub> |
+| **Intel** | `iwxradio` | BE211 (Wi-Fi 7, Panther Lake, Sc CNVi, `8086:E440`, радіо WH) | Одночасний (експериментально) / За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Надсилання до 24,6 МБ/с, стабільно 18+ МБ/с; приймання 23,8 МБ/с</sub> |
 | **MediaTek / AMD** | `mtradio` | MT7925 / AMD RZ717 | 5 ГГц одночасний Wi-Fi / За запитом | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtradio` | MT7902 | 5 ГГц одночасний Wi-Fi / За запитом | <img src="../badges/tier-platinum.png" alt="Platinum" height="24"> |
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738 (`14C3:7927` / `6639` / `0738`, Wi-Fi 7) | За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Експериментально, перевірено на одній карті</sub> |
@@ -118,7 +119,7 @@ Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейст�
 | **Realtek** | `rtw89radio` | [RTL8922AE (`10EC:8922`, Wi-Fi 7)](../RTL8922AE.md) | Лише за запитом | <img src="../badges/tier-gold.png" alt="Gold" height="24"><br><sub>Виміряно 22–33 МБ/с</sub> |
 | **Realtek** | `devourer` | RTL8852BE (`10EC:B852` / `B85B`) | За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Перевірено на одному ПК, 32–40 МБ/с в обидва боки</sub> |
 | **Realtek** | `devourer` | RTL8822CE (`10EC:C822`) | За запитом | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>Перевірено на одному ПК в обидва боки; агрегації кадрів поки немає</sub> |
-| Інші | — | Qualcomm, Broadcom, Intel BE211 (радіо WH), старі Intel 9260 / 9560 (8–9 пок.), USB-адаптери | — | <img src="../badges/tier-unsupported.png" alt="Unsupported" height="24"> |
+| Інші | — | Qualcomm, Broadcom, Intel BE211 на Lunar Lake (`8086:A840`), старі Intel 9260 / 9560 (8–9 пок.), USB-адаптери | — | <img src="../badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 
 > **Підвищення та пониження:** Карта підвищується у рівні (Bronze → Silver → Gold → Platinum → Diamond) після підтвердження діагностичним звітом та вимірами швидкості; у разі серйозних невиправлених регресій рівень може бути знижено.
 > Невказані карти не підтримують AWDL. Повний список PCI ID, прошивок і посібник із портування: **[Сумісність карт](../COMPATIBILITY.md)** · **[Статус і портування](../CARDS.md)**.
