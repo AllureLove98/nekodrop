@@ -1009,3 +1009,65 @@ async fn dav(method: &str, url: &str, auth: &str, depth: &str, body: &str) -> Re
     text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: mainland iCloud contacts partitions fall back to icloud.com.cn')
+
+# gsa.rs: the text-message code (#421). Apple answers PUT /auth/verify/phone/
+# with 405; the address without the trailing slash is the one in use. The old
+# address stays as the second try. When neither sends a message, ask the
+# account's devices for a code instead of ending the sign-in.
+SMS_MARK = 'nekodrop: text code address (#421)'
+path = pathlib.Path(sys.argv[1]) / 'crates' / 'appleid' / 'src' / 'gsa.rs'
+text = path.read_text(encoding='utf-8')
+if SMS_MARK not in text:
+    old = '''    let res = request(reqwest::Method::PUT, &format!("{AUTH}/verify/phone/"), &headers)
+        .json(&serde_json::json!({ "phoneNumber": { "id": phone }, "mode": "sms" }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("Apple didn't text a verification code (HTTP {})", res.status()));
+    }
+'''
+    new = '''    // nekodrop: text code address (#421)
+    let mut refused = String::new();
+    let mut texted = false;
+    for url in [format!("{AUTH}/verify/phone"), format!("{AUTH}/verify/phone/")] {
+        let status = request(reqwest::Method::PUT, &url, &headers)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "phoneNumber": { "id": phone }, "mode": "sms" }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .status();
+        if status.is_success() {
+            texted = true;
+            break;
+        }
+        refused = format!("Apple didn't text a verification code (HTTP {status})");
+        if !matches!(status.as_u16(), 404 | 405) {
+            break;
+        }
+    }
+    if !texted {
+        return Err(refused);
+    }
+'''
+    if text.count(old) != 1:
+        sys.exit('gsa.rs: the text code request moved; update patch-appleid.py')
+    text = text.replace(old, new, 1)
+    old = '''            let phone = text_code(&session, anisette).await?;
+            verify_text_code(&session, anisette, phone, &code(true)).await?;
+'''
+    new = '''            match text_code(&session, anisette).await {
+                Ok(phone) => verify_text_code(&session, anisette, phone, &code(true)).await?,
+                Err(e) => {
+                    say!("{e}; asking the account's devices for a code instead");
+                    let sent = push_code(&session, anisette).await;
+                    validate_code(&session, anisette, &code(sent)).await?;
+                }
+            }
+'''
+    if text.count(old) != 1:
+        sys.exit('gsa.rs: the text code step moved; update patch-appleid.py')
+    text = text.replace(old, new, 1)
+    path.write_text(text, encoding='utf-8')
+    print('appleid: text message codes use /verify/phone, else a device code')
