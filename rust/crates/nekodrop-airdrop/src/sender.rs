@@ -280,6 +280,21 @@ fn is_cert_refusal(err: &io::Error) -> bool {
     false
 }
 
+/// Starts the detail of a probe the receiver hung up on.
+pub(crate) const DROPPED: &str = "remote disconnected";
+
+/// A hang-up reads differently every time: a clean end, an end without TLS
+/// close_notify, or a reset in the language of Windows. Go by the kind.
+fn probe_detail(e: &io::Error) -> String {
+    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    let text = e.to_string();
+    if matches!(e.kind(), UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe) && !text.starts_with(DROPPED) {
+        format!("{DROPPED}: {text}")
+    } else {
+        text
+    }
+}
+
 fn format_host(address: Ipv6Addr, scope: u32) -> String {
     if scope != 0 {
         format!("[{address}%{scope}]")
@@ -325,7 +340,7 @@ async fn connect_tls(
             Err(ProbeError::Unreachable {
                 phase: "tls",
                 port,
-                detail: e.to_string(),
+                detail: probe_detail(&e),
             })
         }
         Err(_) => Err(ProbeError::Unreachable {
@@ -361,7 +376,7 @@ async fn post_plist<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let resp_head = conn
         .read_head(timeout)
         .await?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "remote disconnected"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, DROPPED))?;
     let status = resp_head.status();
     let resp_body = match http::framing(&resp_head, MAX_RESPONSE_BYTES) {
         Ok(Framing::Length(0)) => Vec::new(),
@@ -395,7 +410,7 @@ pub async fn receiver_identity(
         .map_err(|e| ProbeError::Unreachable {
             phase: "http",
             port,
-            detail: e.to_string(),
+            detail: probe_detail(&e),
         })?;
     if status != 200 {
         return Ok(None);
@@ -839,6 +854,17 @@ pub async fn deliver_urls(
 mod tests {
     use super::*;
     use base64::Engine;
+
+    #[test]
+    fn a_hang_up_is_recognised_in_every_wording() {
+        use io::ErrorKind::*;
+        let detail = |kind, text: &str| probe_detail(&io::Error::new(kind, text));
+        assert_eq!(detail(UnexpectedEof, DROPPED), DROPPED);
+        assert!(detail(UnexpectedEof, "peer closed connection without sending TLS close_notify").starts_with(DROPPED));
+        assert!(probe_detail(&io::Error::from_raw_os_error(if cfg!(windows) { 10054 } else { libc::ECONNRESET })).starts_with(DROPPED));
+        assert!(!detail(TimedOut, "write timed out").starts_with(DROPPED));
+        assert!(!detail(InvalidData, "received fatal alert").starts_with(DROPPED));
+    }
 
     #[test]
     fn file_icon_limits() {

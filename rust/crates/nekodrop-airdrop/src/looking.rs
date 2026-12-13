@@ -673,7 +673,7 @@ async fn probe_peer(
     let mut addr_gen = gen_of(&inner);
     let mut res = sender::receiver_identity(address, port, scope, tls.clone()).await;
     if let Err(ProbeError::Unreachable { phase, detail, .. }) = &res {
-        let warmup = *phase == "http" && detail.contains("remote disconnected");
+        let warmup = matches!(*phase, "tls" | "http") && detail.starts_with(sender::DROPPED);
         // The local address rotated under the probe (#440): try once more on the new one.
         let rotated = gen_of(&inner) != addr_gen || (*phase == "tcp" && is_rotation_error(detail));
         if !*stop_rx.borrow() && (warmup || rotated) {

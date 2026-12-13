@@ -234,8 +234,23 @@ mod win {
     }
 }
 
+/// Keeps COM up for the life of the process. Each search has its own beacon
+/// thread; once the last one ended, Windows unloaded the Bluetooth components
+/// while the `windows` crate still held pointers into them, and the next search
+/// crashed the engine.
+#[cfg(windows)]
+fn keep_com() {
+    static KEEP: std::sync::Once = std::sync::Once::new();
+    KEEP.call_once(|| {
+        if let Err(e) = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() } {
+            log::warn!("COM could not be kept running: {e}");
+        }
+    });
+}
+
 #[cfg(windows)]
 fn start(hashes: &Option<String>) -> Result<Box<dyn Publisher>, String> {
+    keep_com();
     let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     win::start(hashes).map(|w| Box::new(w) as Box<dyn Publisher>)
 }
@@ -311,5 +326,24 @@ fn run(rx: Receiver<Cmd>, ready: Sender<String>, looking: bool, standby_s: u64, 
     }
     if let Some(p) = publisher {
         p.stop();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// Needs a Bluetooth adapter: `cargo test -p nekodrop-airdrop -- --ignored beacon`.
+    /// Windows unloads the Bluetooth components a while after the last COM thread
+    /// ends; the second search then crashed the whole engine.
+    #[test]
+    #[ignore]
+    fn the_beacon_starts_again_after_a_search_ended() {
+        for _ in 0..2 {
+            let b = Beacon::acquire(true);
+            assert!(b.on, "{}", b.said);
+            drop(b);
+            std::thread::sleep(Duration::from_secs(5));
+        }
     }
 }

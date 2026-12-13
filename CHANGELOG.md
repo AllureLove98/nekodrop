@@ -6,8 +6,10 @@
 
 ---
 
-## Unreleased
+## v3.1.0 (Preview / 预览版)
 
+- **修好再次打开窗口时 AirDrop 引擎崩溃的问题，找设备更快**：换成新引擎后，搜索停止一段时间再打开窗口，引擎会崩溃并自动重启，每次要多等 3～4 秒，那几秒也收不到文件。现在不再崩溃，打开窗口马上开始搜索。 / **Fixed an AirDrop engine crash when the window is opened again; devices are found sooner.** With the new engine, opening the window some time after a search had ended crashed it. It restarted by itself, but that added 3–4 seconds each time, and nothing could be received meanwhile. It no longer crashes, and the search starts at once.
+- **刚唤醒的 iPhone 出现得更快**：iPhone 被唤醒后常会断开第一次连接。现在会在 0.15 秒后重试，以前大多要等 2.5 秒以上。 / **An iPhone that was just woken shows up sooner.** It often drops the first connection. nekodrop now retries after 0.15 s; before, it usually waited 2.5 s or more.
 - **AX201（SoF/HR2，`8086:7AF0` / `8086:7A70`，子系统 `00748086`）固定到 44 信道时不再卡住发送**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @5k7p6zh9sc-commits）：这款网卡在 5 GHz 用 80 MHz 会停止发送，之前只在 149 信道自动改用 20 MHz，现在 44 信道也一样。 / **AX201 (SoF/HR2, `8086:7AF0` / `8086:7A70`, subsystem `00748086`) no longer stops sending when pinned to channel 44** (#478, thanks @5k7p6zh9sc-commits). This card stalls at 80 MHz on 5 GHz. It already switched to 20 MHz on channel 149, and now does so on 44 too.
 
 ## v3.0.9 (Preview / 预览版)
