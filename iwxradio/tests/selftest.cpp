@@ -534,6 +534,13 @@ int main(int argc, char **argv) {
       CHECK(!awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 3400000), "BA session kept 2.4 s after the last A-MPDU");
       CHECK(awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 3600000), "BA session ended 2.6 s after the last A-MPDU");
       CHECK(awdl::ba_tx_session_idle(false, 0, 0, 0, 500000, 3100000), "BA session with no A-MPDU ends 2.6 s after agreeing");
+      /* BE211 keeps the session through a back-to-back send; other cards do not. */
+      CHECK(!awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 4900000, awdl::kBzBaTxIdleEndUS),
+            "BE211 keeps BA through a 3.9 s gap between sends");
+      CHECK(!awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 7000000, awdl::kBzBaTxIdleEndUS),
+            "BE211 keeps BA 6 s after the last A-MPDU");
+      CHECK(awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 9200000, awdl::kBzBaTxIdleEndUS),
+            "BE211 ends BA 8.2 s after the last A-MPDU");
     }
     {
       /* --coex-plan (ForbiddenItlwm PR #30). */
