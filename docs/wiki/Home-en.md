@@ -4,7 +4,7 @@
 
 nekodrop is an open-source Windows app that lets **the Wi-Fi card already built into your laptop (or desktop) send and receive AirDrop with iPhones, iPads and Macs**. The Apple device needs no app, and the PC needs no USB dongle, no Secure Boot changes and no virtual machine.
 
-It can also share with Android phones (Android Share / Mutual Transmission Alliance, Xiaomi Share, Google Quick Share and Huawei Share, all experimental) and with devices running LocalSend.
+It can also share with Android phones (OPPO Share, Xiaomi Share, Google Quick Share and Huawei Share, all experimental) and with devices running LocalSend.
 
 This wiki explains, in plain language, what nekodrop does, how to install it, why things like "my Windows Wi-Fi icon disappeared" happen, and what to do when something goes wrong.
 

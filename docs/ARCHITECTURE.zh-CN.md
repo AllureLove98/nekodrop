@@ -9,7 +9,7 @@ flowchart TB
     subgraph Peers["周边设备 · 六种互传协议"]
         direction LR
         Apple["Apple 设备<br/>iPhone · iPad · Mac<br/>原生 AirDrop（AWDL + BLE）"]
-        Android["安卓互传联盟机型<br/>OPPO · 一加 · 真我等<br/>MTA v2（BLE + 局域网）"]
+        Android["OPPO 互传机型<br/>OPPO · 一加 · 真我<br/>MTA v2（BLE + 局域网）"]
         Xiaomi["小米 / 澎湃 OS 设备（实验性）<br/>小米互传（局域网）"]
         QsPeer["Quick Share 设备（实验性）<br/>Pixel · 三星等"]
         HwPeer["华为 / 鸿蒙设备（实验性）<br/>华为分享（局域网）"]
@@ -32,7 +32,7 @@ flowchart TB
             AirDropEng["AirDrop（Rust）<br/>mDNS · HTTPS 8771 · BLE 唤醒"]
             subgraph Host["局域网协议 · 打开才加载，关掉即释放"]
                 direction LR
-                MtaEng["互传联盟（Rust）<br/>BLE + 局域网"]
+                MtaEng["OPPO 互传（Rust）<br/>BLE + 局域网"]
                 LsEng["LocalSend（Rust）<br/>mTLS · 53317"]
                 QsEng["Quick Share（Rust）<br/>mDNS · UKEY2"]
                 HwEng["华为分享（Rust）<br/>CoAP · DFile"]
@@ -98,7 +98,7 @@ flowchart TB
 
 1. **选择设备。** 在 `nekodrop.exe` 的雷达、托盘或资源管理器右键菜单中选择接收方。客户端把请求交给对应的协议引擎，显示确认、进度和结果。跨生态中继按设备规则把收到的文件交给另一个引擎。
 2. **匹配协议。** Rust 核心按需加载引擎。各引擎处理自己的发现、握手和收发流程；[`nekodrop-transfer`](../rust/crates/nekodrop-transfer) 统一处理文件名、磁盘空间、传输进度和原子写入。
-3. **选择网络。** AirDrop 经 `awdld` 和 Wintun 提供的 IPv6 接口 `awdl0` 收发。LocalSend、Quick Share、华为分享、互传联盟和小米互传可走局域网。使用 Windows 原生 Wi-Fi 或有线网络时，文件不经过下方的无线电程序；并发模式下，TAP 虚拟网卡负责桥接。
+3. **选择网络。** AirDrop 经 `awdld` 和 Wintun 提供的 IPv6 接口 `awdl0` 收发。LocalSend、Quick Share、华为分享、OPPO 互传和小米互传可走局域网。使用 Windows 原生 Wi-Fi 或有线网络时，文件不经过下方的无线电程序；并发模式下，TAP 虚拟网卡负责桥接。
 
 ## 谁在管理网卡？
 

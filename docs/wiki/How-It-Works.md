@@ -25,7 +25,7 @@
  nekodrop.exe（托盘程序，在你的用户会话里运行）
    │  · 界面、通知、右键「用 nekodrop 发送」
    │  · AirDrop 引擎（Python）、蓝牙信标
-   │  · 可选模块：安卓互传 / 小米互传 / LocalSend / Quick Share / 华为分享（实验性）
+   │  · 可选模块：OPPO 互传 / 小米互传 / LocalSend / Quick Share / 华为分享（实验性）
    │  · 第三方模块：各自在 Windows 沙盒（AppContainer）里运行
    │
    │  JSON 管道
@@ -108,7 +108,7 @@ AirDrop 在 Wi-Fi 传输之前先用**低功耗蓝牙（BLE）**：
 
 ## 可选模块和沙盒
 
-安卓互传、主题、悬浮窗等功能都做成了可以加装、卸掉的模块。nekodrop 自带的模块随安装包一起提供；别人写的第三方模块运行在 Windows 沙盒里，只能使用安装时列出的权限。详见 [插件、商店与主题](Plugins-Store-and-Themes)。
+OPPO 互传、主题、悬浮窗等功能都做成了可以加装、卸掉的模块。nekodrop 自带的模块随安装包一起提供；别人写的第三方模块运行在 Windows 沙盒里，只能使用安装时列出的权限。详见 [插件、商店与主题](Plugins-Store-and-Themes)。
 
 ## 归还网卡
 

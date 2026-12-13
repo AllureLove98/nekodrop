@@ -50,7 +50,7 @@ It also works without nekodrop installed, to see your card model and whether it'
 | Situation | How to get it |
 |---|---|
 | Apple ID sign-in fails | Settings → Accounts → **Export sign-in log…** (redacted) |
-| An Android phone isn't found (Android Share) | Settings → Sharing & relay → **Scan & export BLE diagnostics…** (redacted) |
+| An OPPO / OnePlus / realme phone isn't found (OPPO Share) | Settings → Sharing & relay → **Scan & export BLE diagnostics…** (redacted) |
 | One-click restore failed | `C:\ProgramData\nekodrop\restore.log` |
 | Installation failed | `C:\ProgramData\nekodrop\install.log` |
 

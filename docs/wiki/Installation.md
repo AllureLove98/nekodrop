@@ -25,7 +25,7 @@
 - 把程序复制到 `C:\Program Files\nekodrop`。
 - **在你这台电脑上**生成一个代码签名证书，用它签名并信任那个很小的“寄存器代理”驱动，然后**立刻删除私钥**。这个证书以后再也签不了任何别的东西。这样做不需要关安全启动，也不需要开 Windows 测试模式。
 - 创建一块名叫 **nekodrop** 的虚拟网卡（TAP-Windows，OpenVPN 签名）。同时模式下 Windows 就是通过它上网的，Windows 会把它当成一块“有线网卡”。
-- 添加入站防火墙规则：AirDrop 用的规则只允许本地链路地址（TCP 8771-8779、18771-18779、28771-28779 和 mDNS 的 UDP 5353）；安卓互传、小米互传、LocalSend、Quick Share、华为分享用的规则只允许本地子网。安装程序还会删除拦截 nekodrop 的旧“阻止”规则（[#277](https://github.com/zheznanohana/nekodrop/issues/277)）。
+- 添加入站防火墙规则：AirDrop 用的规则只允许本地链路地址（TCP 8771-8779、18771-18779、28771-28779 和 mDNS 的 UDP 5353）；OPPO 互传、小米互传、LocalSend、Quick Share、华为分享用的规则只允许本地子网。安装程序还会删除拦截 nekodrop 的旧“阻止”规则（[#277](https://github.com/zheznanohana/nekodrop/issues/277)）。
 - 安装并启动后台服务 **NekoDropService**，开机自动运行。
 - 在开始菜单添加三个快捷方式（v2.7.8 起收在同一个 **nekodrop** 文件夹里）：**nekodrop**、**nekodrop - restore Windows Wi-Fi**（一键还原 Windows Wi-Fi）、**nekodrop - diagnostic report**（生成诊断报告）。
 
@@ -43,7 +43,7 @@
 
 ## 为什么有些功能没看到
 
-从 v2.7.4 起，**新安装只打开 AirDrop 和雷达视图**，其他功能都是可选模块：安卓互传、LocalSend、Quick Share、中继、主题、拖拽悬浮窗、列表和网格视图等。到 **设置 → 插件** 点「安装」，再点「应用更改」即可，不用另外下载。从旧版升级的话，原来打开的功能会保留。详见 [插件、商店与主题](Plugins-Store-and-Themes)。
+从 v2.7.4 起，**新安装只打开 AirDrop 和雷达视图**，其他功能都是可选模块：OPPO 互传、LocalSend、Quick Share、中继、主题、拖拽悬浮窗、列表和网格视图等。到 **设置 → 插件** 点「安装」，再点「应用更改」即可，不用另外下载。从旧版升级的话，原来打开的功能会保留。详见 [插件、商店与主题](Plugins-Store-and-Themes)。
 
 ## 界面语言
 

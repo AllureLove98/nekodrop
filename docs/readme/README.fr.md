@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>AirDrop natif sur Windows via la carte Wi-Fi intégrée de votre PC portable tout en restant connecté —<br>plus Android Mutual Transmission Alliance, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend et relais inter-écosystèmes par règles.</b><br>
+  <b>AirDrop natif sur Windows via la carte Wi-Fi intégrée de votre PC portable tout en restant connecté —<br>plus OPPO Share, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend et relais inter-écosystèmes par règles.</b><br>
   Sans clé USB, sans désactiver Secure Boot, sans VM Linux et sans Mac.
 </p>
 
@@ -50,12 +50,12 @@
 | Écosystème / Protocole | Appareils pairs | Sans app sur le pair ? | Notes |
 |---|---|---|---|
 | **Apple AirDrop** (AWDL natif) | iPhone · iPad · Mac | ✅ Natif | Apparaît directement dans la feuille AirDrop d'Apple ; jusqu'à **74,6 Mo/s** ; prend en charge **Contacts uniquement** (connexion Apple ID ou import de certificat Mac) et iOS / iPadOS 26.x |
-| **Android Mutual Transmission Alliance** (MTA v2, expérimental) | Testé : OPPO · OnePlus · realme ; vivo · Honor non testés | ✅ Natif | Découverte radar BLE et transferts LAN rapides bidirectionnels sur le même Wi-Fi, plus scanner BLE de diagnostic anonymisé (opt-in) |
+| **OPPO Share** (expérimental) | OPPO · OnePlus · realme | ✅ Natif | Découverte radar BLE et transferts LAN rapides bidirectionnels sur le même Wi-Fi, plus scanner BLE de diagnostic anonymisé (opt-in) |
 | **Xiaomi Share** (HyperOS / MIUI, expérimental) | Xiaomi, Redmi, HyperOS / MIUI | ✅ Intégré | Connectez-vous une seule fois par QR à un compte Xiaomi dans NekoDrop. Lyra / mDNS natif permet ensuite l’envoi et la réception entre PC et téléphone sur le même LAN, sans QR par transfert, ADB ni Xiaomi PC Manager. Testé sur matériel : PC → téléphone avec Xiaomi 12S Ultra et 17 Pro Max ; téléphone → PC avec Xiaomi 12S Ultra et 17 Pro Max. La réception par QR reste disponible pour les appareils anciens |
 | **Google Quick Share** (expérimental) | Pixel · Samsung · autres Android avec Quick Share intégré | ✅ Natif | Bidirectionnel sur le même LAN ; vérifiez le code sur les deux appareils avant d'accepter. Réglez la visibilité sur Tout le monde ; pas de Wi-Fi Direct ni mode contacts pour l'instant (opt-in ; signalez votre modèle dans [#128](../../../../issues/128)) |
 | **Huawei Share** (expérimental) | Téléphones et tablettes Huawei · HarmonyOS | ✅ Natif | Bidirectionnel sur le même LAN ; réglez le téléphone sur Tout le monde pour le premier transfert. Basé sur l'implémentation Huawei Share d'[anDrop](https://github.com/TakeruF/androp) (GPL-3.0) ; non encore testé sur Windows avec un appareil Huawei (opt-in) |
 | **LocalSend** (v2, expérimental) | Android · iOS · macOS · Windows · Linux | App LocalSend requise | Solution de secours LAN universelle avec certificats TLS mutuels, partageant le même radar et la même interface qu'AirDrop (opt-in) |
-| **Relais inter-écosystèmes par règles** (avec diagramme) | Toute paire AirDrop ⇄ Android MTA ⇄ LocalSend | — | Transforme votre PC Windows en passerelle locale sans configuration : règles unidirectionnelles ou bidirectionnelles par appareil ; seules les sources correspondantes sont acceptées et relayées automatiquement (Quick Share et Huawei Share pas encore inclus) |
+| **Relais inter-écosystèmes par règles** (avec diagramme) | Toute paire AirDrop ⇄ OPPO Share ⇄ LocalSend | — | Transforme votre PC Windows en passerelle locale sans configuration : règles unidirectionnelles ou bidirectionnelles par appareil ; seules les sources correspondantes sont acceptées et relayées automatiquement (Quick Share et Huawei Share pas encore inclus) |
 
 ## Points forts
 
@@ -154,7 +154,7 @@ La prise en charge dépend des tests réels sur Windows. Si vous envisagez d'ach
 1. Prérequis : **Windows 10 2004+ / Windows 11 x64**, une carte Wi-Fi prise en charge, Bluetooth activé.
 2. Téléchargez `nekodrop-<version>-setup.exe` depuis **[Releases](../../../../releases/latest)** ou le site officiel **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** et lancez-le. *(Les installateurs ne sont pas encore signés numériquement ; si Windows SmartScreen s'affiche, cliquez sur **Informations complémentaires → Exécuter quand même**. Voir la [politique de confidentialité](../PRIVACY.md).)*
 3. Cliquez sur le chat violet dans la zone de notification et activez **Autoriser la réception**. Sur votre iPhone, réglez AirDrop sur **Tout le monde pendant 10 minutes** (ou connectez votre Apple ID pour **Contacts uniquement**).
-4. Pour activer **Android Share (MTA)**, **Xiaomi Share**, **Quick Share**, **Huawei Share**, **LocalSend** ou les **règles de relais**, ouvrez **Paramètres → Partage et relais**. (À partir de la preview 2.7.4, une nouvelle installation n'inclut qu'AirDrop : activez d'abord le module dans **Paramètres → Plugins** ; les mises à jour conservent vos modules.)
+4. Pour activer **OPPO Share**, **Xiaomi Share**, **Quick Share**, **Huawei Share**, **LocalSend** ou les **règles de relais**, ouvrez **Paramètres → Partage et relais**. (À partir de la preview 2.7.4, une nouvelle installation n'inclut qu'AirDrop : activez d'abord le module dans **Paramètres → Plugins** ; les mises à jour conservent vos modules.)
 
 **Un problème ?** Menu Démarrer → **nekodrop - restore Windows Wi-Fi** rend immédiatement votre carte Wi-Fi à Windows. Plus d'infos : [Dépannage](../SUPPORT.md).
 

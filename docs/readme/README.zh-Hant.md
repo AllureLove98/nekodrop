@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>用筆電內建無線網卡在 Windows 上原生收發 AirDrop，Wi-Fi 照常上網；<br>同時打通安卓互傳聯盟、小米互傳、Google Quick Share、華為分享、LocalSend 與跨生態規則中繼。</b><br>
+  <b>用筆電內建無線網卡在 Windows 上原生收發 AirDrop，Wi-Fi 照常上網；<br>同時打通OPPO 互傳、小米互傳、Google Quick Share、華為分享、LocalSend 與跨生態規則中繼。</b><br>
   不需要 USB 網卡，不需要關閉安全啟動，不需要 Linux 虛擬機，也不需要 Mac。
 </p>
 
@@ -50,12 +50,12 @@
 | 生態 / 協定 | 對端裝置 | 是否免裝 App | 說明 |
 |---|---|---|---|
 | **Apple AirDrop**（原生 AWDL） | iPhone · iPad · Mac | ✅ 原生免裝 | 直接出現在蘋果 AirDrop 清單，實測最高 **74.6 MB/s**；支援「只限聯絡人」（Apple ID / 匯入 Mac 憑證）與 iOS / iPadOS 26.x |
-| **安卓互傳聯盟**（MTA v2，實驗性） | 已實測：OPPO · OnePlus · realme；vivo · 榮耀待實測 | ✅ 原生免裝 | 同區域網路 Wi-Fi 下 BLE 雷達自動探索、雙向高速收發，內建隱私去識別化 BLE 診斷掃描器（預設關閉，可在設定開啟） |
+| **OPPO 互傳**（實驗性） | OPPO · OnePlus · realme | ✅ 原生免裝 | 同區域網路 Wi-Fi 下 BLE 雷達自動探索、雙向高速收發，內建隱私去識別化 BLE 診斷掃描器（預設關閉，可在設定開啟） |
 | **小米互傳**（澎湃 OS / MIUI，實驗性） | 小米、Redmi、澎湃 OS / MIUI | ✅ 手機內建，免裝 App | 首次在 NekoDrop 掃碼登入小米帳號一次；之後同一區域網路內透過原生 Lyra / mDNS 雙向傳送電腦 ↔ 手機，無需每次掃碼、ADB 或小米電腦管家。實機驗證：電腦 → 手機為 Xiaomi 12S Ultra、17 Pro Max；手機 → 電腦為 Xiaomi 12S Ultra、17 Pro Max。舊裝置仍可使用掃碼接收作為備用方式 |
 | **Google Quick Share**（實驗性） | Pixel · 三星 · 其他內建快速分享的 Android | ✅ 原生免裝 | 同區域網路雙向收發，接收前核對兩端驗證碼；手機端接收範圍需設為「所有人」，暫不支援 Wi-Fi Direct 與聯絡人模式（預設關閉，歡迎在 [#128](../../../../issues/128) 回報機型） |
 | **華為分享 Huawei Share**（實驗性） | 華為 · 鴻蒙手機和平板 | ✅ 原生免裝 | 同區域網路雙向收發，首次傳輸需手機選「所有人可見」；基於 [anDrop](https://github.com/TakeruF/androp) 的華為分享實作（GPL-3.0），尚未在 Windows 上用華為裝置實機驗證（預設關閉） |
 | **LocalSend**（v2，實驗性） | Android · iOS · macOS · Windows · Linux | 需對端安裝 LocalSend | 同區域網路全平台備援，支援雙向 TLS 用戶端憑證，與 AirDrop 共用同一套雷達與傳送介面（預設關閉） |
-| **跨生態規則中繼**（視覺化流向圖） | AirDrop ⇄ 安卓互傳 ⇄ LocalSend 任意組合 | — | 將 Windows 電腦作為本機零設定橋接中繼站：依裝置設定單向/雙向轉發規則，僅規則內來源自動接收並無縫轉發（Quick Share 與華為分享暫不參與中繼） |
+| **跨生態規則中繼**（視覺化流向圖） | AirDrop ⇄ OPPO 互傳 ⇄ LocalSend 任意組合 | — | 將 Windows 電腦作為本機零設定橋接中繼站：依裝置設定單向/雙向轉發規則，僅規則內來源自動接收並無縫轉發（Quick Share 與華為分享暫不參與中繼） |
 
 ## 核心亮點
 
@@ -154,7 +154,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修復後）電腦 → iPhon
 1. 確認環境：**Windows 10 2004+ / Windows 11 x64**、受支援的無線網卡、開啟藍牙。
 2. 從 **[Releases](../../../../releases/latest)** 或官方主頁 **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** 下載 `nekodrop-<版本>-setup.exe` 並執行（安裝程式目前未購置商業程式碼簽章，若 Windows SmartScreen 跳出提示，點選「其他資訊 → 仍要執行」即可；所有執行檔均由本開源倉庫建置，詳見[隱私說明](../PRIVACY.md)）。
 3. 點選系統匣裡的紫色小貓，開啟 **允許接收**；iPhone AirDrop 設為 **所有人（10 分鐘）**（或登入 Apple ID 開啟「只限聯絡人」）。
-4. 如需使用 **安卓互傳聯盟**、**小米互傳**、**Quick Share**、**華為分享**、**LocalSend** 或 **跨生態中繼**，在 **設定 → 互傳與中繼** 中按需開啟即可。（預覽版 2.7.4 起全新安裝只帶 AirDrop，需先在 **設定 → 外掛** 開啟對應模組；升級使用者會保留原有功能。）
+4. 如需使用 **OPPO 互傳**、**小米互傳**、**Quick Share**、**華為分享**、**LocalSend** 或 **跨生態中繼**，在 **設定 → 互傳與中繼** 中按需開啟即可。（預覽版 2.7.4 起全新安裝只帶 AirDrop，需先在 **設定 → 外掛** 開啟對應模組；升級使用者會保留原有功能。）
 
 **出問題了一鍵恢復**：開始功能表 → **nekodrop - restore Windows Wi-Fi**，網卡立即交還 Windows 原廠驅動。更多排解見 [常見問題](../SUPPORT.zh-CN.md)。
 

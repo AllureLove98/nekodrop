@@ -1101,7 +1101,7 @@ Step "nekodrop's own TAP adapter (DHCP) for Wi-Fi beside AirDrop" {
   try { & "$Source\setup-tap.ps1" -TapSetup "$Source\tap-windows.exe" | Out-Host }
   catch { "    TAP adapter not ready ($($_.Exception.Message)); concurrent mode will fall back to on-demand" }
 }
-Step 'firewall: AirDrop (link-local), Android Share, LocalSend, Quick Share, Huawei and Xiaomi Share (local subnet)' {
+Step 'firewall: AirDrop (link-local), OPPO Share, LocalSend, Quick Share, Huawei and Xiaomi Share (local subnet)' {
   Get-NetFirewallRule -Group $FirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   # Remove explicit Block rules for nekodrop's executables (commonly left behind
   # when a user clicks Cancel on a Windows Firewall prompt for python.exe; Block

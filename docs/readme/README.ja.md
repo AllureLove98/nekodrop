@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>ノートPCの内蔵 Wi-Fi カードを使って Windows でネイティブ AirDrop を送受信（Wi-Fi 接続も維持）—<br>さらに Android 相互転送アライアンス、Xiaomi Share、Google Quick Share、Huawei Share、LocalSend、ルールベースのクロスエコシステム中継にも対応。</b><br>
+  <b>ノートPCの内蔵 Wi-Fi カードを使って Windows でネイティブ AirDrop を送受信（Wi-Fi 接続も維持）—<br>さらに OPPO Share、Xiaomi Share、Google Quick Share、Huawei Share、LocalSend、ルールベースのクロスエコシステム中継にも対応。</b><br>
   外付け USB アダプタ不要、セキュアブート無効化不要、Linux VM 不要、Mac 不要。
 </p>
 
@@ -50,12 +50,12 @@
 | エコシステム / プロトコル | 相手デバイス | 相手アプリ不要？ | 説明 |
 |---|---|---|---|
 | **Apple AirDrop**（ネイティブ AWDL） | iPhone · iPad · Mac | ✅ ネイティブ不要 | Apple の AirDrop シートに直接表示。最大 **74.6 MB/s** 実測；**「連絡先のみ」**（Apple ID サインインまたは Mac 証明書インポート）および iOS / iPadOS 26.x に対応 |
-| **Android 相互転送アライアンス**（MTA v2、実験的） | 実機確認済み：OPPO · OnePlus · realme；vivo · Honor 未検証 | ✅ ネイティブ不要 | 同一 Wi-Fi LAN 内で BLE レーダー自動検出・高速双方向転送。プライバシー保護付き BLE 診断スキャナ内蔵（オプトイン） |
+| **OPPO Share**（実験的） | OPPO · OnePlus · realme | ✅ ネイティブ不要 | 同一 Wi-Fi LAN 内で BLE レーダー自動検出・高速双方向転送。プライバシー保護付き BLE 診断スキャナ内蔵（オプトイン） |
 | **Xiaomi Share**（HyperOS / MIUI、実験的） | Xiaomi、Redmi、HyperOS / MIUI | ✅ 標準機能 | 初回のみ NekoDrop で QR コードから Xiaomi アカウントにログイン。以降は同一 LAN 内のネイティブ Lyra / mDNS で PC ↔ スマホの送受信ができ、都度の QR・ADB・Xiaomi PC Manager は不要です。実機検証：PC → スマホは Xiaomi 12S Ultra と 17 Pro Max、スマホ → PC は Xiaomi 12S Ultra と 17 Pro Max。旧端末向けの QR 受信も引き続き利用できます |
 | **Google Quick Share**（実験的） | Pixel · Samsung · その他 Quick Share 内蔵 Android | ✅ ネイティブ不要 | 同一 LAN 内で双方向送受信（受信前に両端末の認証コードを確認）。スマホ側の公開範囲は「すべてのユーザー」に設定が必要。Wi-Fi Direct と連絡先モードは未対応（オプトイン；[#128](../../../../issues/128) で機種報告歓迎） |
 | **Huawei Share**（実験的） | Huawei · HarmonyOS スマホ / タブレット | ✅ ネイティブ不要 | 同一 LAN 内で双方向送受信（初回は「すべての人に公開」設定が必要）。[anDrop](https://github.com/TakeruF/androp) の Huawei Share 実装（GPL-3.0）をベースにしており、Windows 実機での Huawei 端末検証は未実施（オプトイン） |
 | **LocalSend**（v2、実験的） | Android · iOS · macOS · Windows · Linux | 相手に LocalSend が必要 | 相互 TLS クライアント証明書対応の汎用 LAN フォールバック。AirDrop と同じレーダー・送信 UI を共有（オプトイン） |
-| **ルールベース・クロスエコシステム中継**（フロー図付き） | AirDrop ⇄ Android MTA ⇄ LocalSend の任意組み合わせ | — | Windows PC をローカルのゼロ設定ブリッジに：デバイスごとに片方向/双方向ルールを設定し、一致する送信元のみ自動受信してシームレス中継（Quick Share と Huawei Share は現時点で中継対象外） |
+| **ルールベース・クロスエコシステム中継**（フロー図付き） | AirDrop ⇄ OPPO Share ⇄ LocalSend の任意組み合わせ | — | Windows PC をローカルのゼロ設定ブリッジに：デバイスごとに片方向/双方向ルールを設定し、一致する送信元のみ自動受信してシームレス中継（Quick Share と Huawei Share は現時点で中継対象外） |
 
 ## 主な特徴
 
@@ -154,7 +154,7 @@ Intel AX211（`v2.4.1+`、AX210 ファミリ A-MPDU 修正後）：PC → iPhone
 1. 動作要件：**Windows 10 2004+ / Windows 11 x64**、対応 Wi-Fi カード、Bluetooth 有効化。
 2. **[Releases](../../../../releases/latest)** または公式サイト **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** から `nekodrop-<version>-setup.exe` をダウンロードして実行します。（インストーラは現在コード署名なしのため、Windows SmartScreen が表示されたら **「詳細情報」→「実行」** をクリックしてください。詳細は[プライバシー説明](../PRIVACY.md)を参照）
 3. タスクトレイの紫の猫アイコンをクリックして **受信を許可** をオンにし、iPhone の AirDrop を **すべての人（10分間）** に設定します（または Apple ID サインインで **連絡先のみ** を利用）。
-4. **Android Share (MTA)**、**Xiaomi Share**、**Quick Share**、**Huawei Share**、**LocalSend**、**中継ルール** を使うには **設定 → 共有と中継** から有効にします。（プレビュー版 2.7.4 以降の新規インストールでは AirDrop のみ有効なため、先に **設定 → プラグイン** で対象モジュールを有効化してください。アップデート時は既存設定を維持します）
+4. **OPPO Share**、**Xiaomi Share**、**Quick Share**、**Huawei Share**、**LocalSend**、**中継ルール** を使うには **設定 → 共有と中継** から有効にします。（プレビュー版 2.7.4 以降の新規インストールでは AirDrop のみ有効なため、先に **設定 → プラグイン** で対象モジュールを有効化してください。アップデート時は既存設定を維持します）
 
 **問題が起きたらワンクリック復旧：** スタートメニュー → **nekodrop - restore Windows Wi-Fi** で即座に Windows 標準ドライバへ戻せます。詳細は [トラブルシューティング](../SUPPORT.md)。
 

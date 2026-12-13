@@ -25,7 +25,7 @@ That directly explains the things users run into most:
  nekodrop.exe (tray app, runs in your user session)
    │  · UI, notifications, "Send with nekodrop" in Explorer
    │  · AirDrop engine (Python), Bluetooth beacon
-   │  · optional modules: Android Share / Xiaomi Share / LocalSend / Quick Share / Huawei Share (experimental)
+   │  · optional modules: OPPO Share / Xiaomi Share / LocalSend / Quick Share / Huawei Share (experimental)
    │  · third-party modules: each in its own Windows sandbox (AppContainer)
    │
    │  JSON pipe

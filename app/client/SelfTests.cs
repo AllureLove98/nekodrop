@@ -32,6 +32,7 @@ static class SelfTests
         new("--mta-receive-selftest", _ => MtaReceiveSelfTest.RunAsync().GetAwaiter().GetResult()),
         new("--localsend-cancel-selftest", _ => LocalSendCancelSelfTest.RunAsync().GetAwaiter().GetResult()),
         new("--relay-selftest", _ => RelaySelfTest.Run()),
+        new("--oppo-share-selftest", _ => OppoShareSelfTest.Run()),
         new("--lan-address-selftest", _ => LanAddressSelfTest.Run()),
         new("--quickshare-selftest", _ => QuickShareSelfTest.Run()),
         new("--protocol-host-selftest", _ => ProtocolHostSelfTest.Run()),

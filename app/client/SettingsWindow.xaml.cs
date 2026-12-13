@@ -828,13 +828,12 @@ public partial class SettingsWindow : Window
         IdentityChanged();
     }
 
-    // ---------------------------------------- Android Share (MTA) & Relay
+    // ---------------------------------------- OPPO Share (MTA v2) & Relay
 
     void MtaOn_Changed(object sender, RoutedEventArgs e)
     {
         if (MtaBody is null) return;
-        MtaBody.IsEnabled = MtaOnBox.IsChecked == true;
-        MtaBody.Opacity = MtaBody.IsEnabled ? 1 : 0.5;
+        MtaBody.Visibility = MtaOnBox.IsChecked == true && Modules.Has(Modules.Mta) ? Visibility.Visible : Visibility.Collapsed;
         MtaRelay_Changed(MtaRelayBox, e);
     }
 

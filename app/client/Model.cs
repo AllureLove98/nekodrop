@@ -32,7 +32,7 @@ public sealed class Device : Observable
     public string Name { get => _name; set { Set(ref _name, value); Raise(nameof(Glyph)); Raise(nameof(DeviceKind)); Raise(nameof(ArtIcon)); Raise(nameof(HasArtIcon)); } }
     public string Model { get => _model; set { Set(ref _model, value); Raise(nameof(Glyph)); Raise(nameof(DeviceKind)); Raise(nameof(ArtIcon)); Raise(nameof(HasArtIcon)); } }
     public string Protocol { get => _protocol; set { Set(ref _protocol, value); Raise(nameof(IsMta)); Raise(nameof(Unsupported)); } }
-    /* Android Share (MTA) only: relay pairs AirDrop with MTA, never with LocalSend. */
+    /* OPPO Share (MTA v2) only: relay pairs AirDrop with MTA, never with LocalSend. */
     public bool IsMta => Protocol == "mta2";
     /// <summary>An MTA v1 phone: recognised, but files go neither way yet (#362, #394).</summary>
     public bool Unsupported => Protocol == "mta1";
@@ -202,7 +202,7 @@ public sealed class AppModel : Observable
     /// <summary>Receiving allowed (visible to others).</summary>
     public bool Allow { get => _allow; set => Set(ref _allow, value); }
     bool _mtaOn, _mtaRelay;
-    /// <summary>Experimental Android Mutual Transmission Alliance (v2 LAN) enabled.</summary>
+    /// <summary>Experimental OPPO Share (MTA v2 over LAN) enabled.</summary>
     public bool MtaOn { get => _mtaOn; set => Set(ref _mtaOn, value); }
     bool _localSendOn;
     public bool LocalSendOn { get => _localSendOn; set => Set(ref _localSendOn, value); }

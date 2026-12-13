@@ -64,7 +64,7 @@
   <circle cx="324" cy="359" r="4" fill="#70ebd5"/><text x="343" y="367" class="name" text-anchor="start">LocalSend</text><text x="800" y="367" class="mono" text-anchor="end">mTLS  ·  53317</text>
   <path stroke="#374763" d="M318 383L802 383"/><circle cx="324" cy="407" r="4" fill="#70ebd5"/><text x="343" y="415" class="name" text-anchor="start">Quick Share</text><text x="800" y="415" class="mono" text-anchor="end">mDNS  ·  UKEY2</text>
   <path stroke="#374763" d="M318 431L802 431"/><circle cx="324" cy="455" r="4" fill="#70ebd5"/><text x="343" y="463" class="name" text-anchor="start">Huawei Share</text><text x="800" y="463" class="mono" text-anchor="end">CoAP  ·  DFile</text>
-  <path stroke="#374763" d="M318 479L802 479"/><circle cx="324" cy="503" r="4" fill="#70ebd5"/><text x="343" y="511" class="name" text-anchor="start">MTA v2</text><text x="800" y="511" class="mono" text-anchor="end">BLE  ·  LAN</text>
+  <path stroke="#374763" d="M318 479L802 479"/><circle cx="324" cy="503" r="4" fill="#70ebd5"/><text x="343" y="511" class="name" text-anchor="start">OPPO Share</text><text x="800" y="511" class="mono" text-anchor="end">BLE  ·  LAN</text>
   <path stroke="#374763" d="M318 527L802 527"/><circle cx="324" cy="551" r="4" fill="#70ebd5"/><text x="343" y="559" class="name" text-anchor="start">Xiaomi Share</text><text x="800" y="559" class="mono" text-anchor="end">Lyra  ·  LAN</text>
   <path class="flow" d="M168 581V637"/><path class="flow" d="M560 581V637"/>
   <rect x="36" y="642" width="240" height="100" rx="16" fill="#122c34" stroke="#33746f"/>

@@ -170,9 +170,9 @@ v2.7.11 修复了这个问题（[#334](https://github.com/zheznanohana/nekodrop/
 
 需要 Windows 10 2004（19041）或更高（[#154](https://github.com/zheznanohana/nekodrop/issues/154)）。
 
-### 装好后找不到安卓互传、主题、悬浮窗或列表视图
+### 装好后找不到 OPPO 互传、主题、悬浮窗或列表视图
 
-新安装默认只打开 AirDrop 和雷达视图，其他功能在 **设置 → 插件** 里加装。安卓互传、LocalSend 等协议加装后，还要到 **设置 → 互传与中继** 打开开关。见 [插件、商店与主题](Plugins-Store-and-Themes)。
+新安装默认只打开 AirDrop 和雷达视图，其他功能在 **设置 → 插件** 里加装。OPPO 互传、LocalSend 等协议加装后，还要到 **设置 → 互传与中继** 打开开关。见 [插件、商店与主题](Plugins-Store-and-Themes)。
 
 ### 更新下载很慢
 

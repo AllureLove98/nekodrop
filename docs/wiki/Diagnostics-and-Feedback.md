@@ -50,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File report.ps1
 | 场景 | 怎么拿 |
 |---|---|
 | Apple ID 登录失败 | 设置 → 账号 → **导出登录日志…**（已脱敏） |
-| 安卓手机找不到（互传联盟） | 设置 → 互传与中继 → **扫描并导出互传诊断…**（已脱敏） |
+| OPPO / 一加 / 真我手机找不到（OPPO 互传） | 设置 → 互传与中继 → **扫描并导出互传诊断…**（已脱敏） |
 | 一键还原失败 | `C:\ProgramData\nekodrop\restore.log` |
 | 安装失败 | `C:\ProgramData\nekodrop\install.log` |
 

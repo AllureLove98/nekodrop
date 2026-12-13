@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>用笔记本自带无线网卡在 Windows 上原生收发 AirDrop，Wi-Fi 照常上网；<br>同时打通安卓互传联盟、小米互传、Google Quick Share、华为分享、LocalSend 与跨生态规则中继。</b><br>
+  <b>用笔记本自带无线网卡在 Windows 上原生收发 AirDrop，Wi-Fi 照常上网；<br>同时打通OPPO 互传、小米互传、Google Quick Share、华为分享、LocalSend 与跨生态规则中继。</b><br>
   不需要 USB 网卡，不需要关闭安全启动，不需要 Linux 虚拟机，也不需要 Mac。
 </p>
 
@@ -50,12 +50,12 @@
 | 生态 / 协议 | 对端设备 | 是否免装 App | 说明 |
 |---|---|---|---|
 | **Apple AirDrop**（原生 AWDL） | iPhone · iPad · Mac | ✅ 原生免装 | 直接出现在苹果隔空投送列表，实测最高 **74.6 MB/s**；支持「仅限联系人」（Apple ID / 导入 Mac 证书）与 iOS / iPadOS 26.x |
-| **安卓互传联盟**（MTA v2，实验性） | 已实测：OPPO · 一加 · 真我；vivo · 荣耀待实测 | ✅ 原生免装 | 同局域网 Wi-Fi 下 BLE 雷达自动发现、双向高速收发，内置隐私脱敏 BLE 诊断扫描器（默认关闭，可在设置开启） |
+| **OPPO 互传**（实验性） | OPPO · 一加 · 真我 | ✅ 原生免装 | 同局域网 Wi-Fi 下 BLE 雷达自动发现、双向高速收发，内置隐私脱敏 BLE 诊断扫描器（默认关闭，可在设置开启） |
 | **小米互传**（澎湃 OS / MIUI，实验性） | 小米、Redmi、澎湃 OS / MIUI | ✅ 手机自带，免装 App | 首次在 NekoDrop 扫码登录小米账号一次；之后同一局域网内通过原生 Lyra / mDNS 双向收发电脑 ↔ 手机，无需逐次二维码、ADB 或小米电脑管家。真机验证：电脑 → 手机为 Xiaomi 12S Ultra、17 Pro Max；手机 → 电脑为 Xiaomi 12S Ultra、17 Pro Max。旧设备仍可使用扫码接收作为兼容回退 |
 | **Google Quick Share**（实验性） | Pixel · 三星 · 其他内置快速分享的 Android | ✅ 原生免装 | 同局域网双向收发，接收前核对两端验证码；手机端接收范围需设为「所有人」，暂不支持 Wi-Fi Direct 与联系人模式（默认关闭，欢迎在 [#128](../../issues/128) 反馈机型） |
 | **华为分享 Huawei Share**（实验性） | 华为 · 鸿蒙手机和平板 | ✅ 原生免装 | 同局域网双向收发，首次传输需手机选「所有人可见」；基于 [anDrop](https://github.com/TakeruF/androp) 的华为分享实现（GPL-3.0），尚未在 Windows 上用华为设备实机验证（默认关闭） |
 | **LocalSend**（v2，实验性） | Android · iOS · macOS · Windows · Linux | 需对端安装 LocalSend | 同局域网全平台兜底，支持双向 TLS 客户端证书，与 AirDrop 共用同一套雷达与发送界面（默认关闭） |
-| **跨生态规则中继**（可视化流向图） | AirDrop ⇄ 安卓互传 ⇄ LocalSend 任意组合 | — | 将 Windows 电脑作为本地零配置桥接中转站：按设备配置单向/双向转发规则，仅规则内来源自动接收并无缝转发（Quick Share 与华为分享暂不参与中继） |
+| **跨生态规则中继**（可视化流向图） | AirDrop ⇄ OPPO 互传 ⇄ LocalSend 任意组合 | — | 将 Windows 电脑作为本地零配置桥接中转站：按设备配置单向/双向转发规则，仅规则内来源自动接收并无缝转发（Quick Share 与华为分享暂不参与中继） |
 
 ## 核心亮点
 
@@ -157,7 +157,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 1. 确认环境：**Windows 10 2004+ / Windows 11 x64**、受支持的无线网卡、打开蓝牙。
 2. 从 **[Releases](../../releases/latest)** 或官方主页 **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** 下载 `nekodrop-<版本>-setup.exe` 并运行（安装包由 SignPath 签名，目前用的还是测试证书，见[代码签名政策](docs/CODE-SIGNING.md)；若 Windows SmartScreen 弹出提示，点击「更多信息 → 仍要运行」即可；所有二进制均由本开源仓库构建，详见[隐私说明](docs/PRIVACY.md)）。
 3. 点击系统托盘里的紫色小猫，打开 **允许接收**；iPhone 隔空投送设为 **所有人（10 分钟）**（或登录 Apple ID 开启「仅限联系人」）。
-4. 如需使用 **安卓互传联盟**、**小米互传**、**Quick Share**、**华为分享**、**LocalSend** 或 **跨生态中继**，在 **设置 → 互传与中继** 中按需开启即可。（预览版 2.7.4 起全新安装只带 AirDrop，先在 **设置 → 插件** 里打开对应模块；升级的用户原有功能都保留。）
+4. 如需使用 **OPPO 互传**、**小米互传**、**Quick Share**、**华为分享**、**LocalSend** 或 **跨生态中继**，在 **设置 → 互传与中继** 中按需开启即可。（预览版 2.7.4 起全新安装只带 AirDrop，先在 **设置 → 插件** 里打开对应模块；升级的用户原有功能都保留。）
 
 **出问题了一键恢复**：开始菜单 → **nekodrop - restore Windows Wi-Fi**，网卡立即交还 Windows 原厂驱动。更多排查见 [常见问题](docs/SUPPORT.zh-CN.md)。
 
@@ -177,7 +177,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 
 | 文档 | 内容 |
 |---|---|
-| [使用指南](docs/USAGE.zh-CN.md) | 全部功能、安装细节、联网方式、Wi-Fi 加密、仅限联系人、安卓互传 / LocalSend / 中继、更新与卸载 |
+| [使用指南](docs/USAGE.zh-CN.md) | 全部功能、安装细节、联网方式、Wi-Fi 加密、仅限联系人、OPPO 互传 / LocalSend / 中继、更新与卸载 |
 | [常见问题](docs/SUPPORT.zh-CN.md) | 常见故障排查、一键回退、生成脱敏诊断报告 |
 | [网卡兼容性](docs/COMPATIBILITY.zh-CN.md) · [网卡状态](docs/CARDS.zh-CN.md) | 全部 PCI ID、固件、单卡说明与适配新网卡指南 |
 | [可发送文件类型](docs/FILE-TYPES.zh-CN.md) | 文件/文件夹发送规则与限制说明 |

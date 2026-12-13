@@ -24,6 +24,21 @@ fn length(files: &[WireFileInfo]) -> Result<u64> {
         .try_fold(0u64, |n, f| n.checked_add(f.size()))
         .ok_or("size overflow")?)
 }
+/// The length a phone gives when it opens a stream is signed, and negative when
+/// it does not know it; the offer's size then stands.
+fn check_length(stream: u64, offered: u64) -> Result<()> {
+    let stream = stream as i64;
+    if stream >= 0 && stream as u64 != offered {
+        return Err(format!("file size changed: offered {offered}, now {stream}").into());
+    }
+    Ok(())
+}
+/// Only a SHA-256 in hex can be compared; phones may leave the hash out or send another kind.
+fn hash_matches(offered: &str, got: Option<&str>) -> bool {
+    offered.len() != 64
+        || !offered.bytes().all(|b| b.is_ascii_hexdigit())
+        || got.is_some_and(|h| h.eq_ignore_ascii_case(offered))
+}
 fn envelope(tag: i32, msg: impl Message) -> FileSendEnvelope {
     msg!(FileSendEnvelope,tag:tag,version:1,body:msg.encode_to_vec())
 }
@@ -228,7 +243,7 @@ impl Job {
             let file = files
                 .remove(std::str::from_utf8(f.get(5)?)?)
                 .ok_or("unoffered stream")?;
-            ensure(f.size(2)? == file.size(), "file size changed")?;
+            check_length(f.size(2)?, file.size())?;
             m.send(4, &[int(1, stream), int(2, 2)]).await?;
             let mut last = Instant::now();
             let temp = stage(&self.folder, &mut rx, stream, file, |n| {
@@ -284,7 +299,7 @@ async fn stage(
             "invalid stream range",
         )?;
         if c.data.is_empty() {
-            ensure(!eof && offset == size, "premature EOF")?;
+            ensure(offset == size, "premature EOF")?;
             eof = true;
             continue;
         }
@@ -309,13 +324,29 @@ async fn stage(
     }
     let temp = tmp.finish().await?;
     ensure(
-        f.hash().is_empty()
-            || temp
-                .sha256()
-                .is_some_and(|h| h.eq_ignore_ascii_case(f.hash())),
+        hash_matches(f.hash(), temp.sha256().as_deref()),
         "Xiaomi hash mismatch",
     )?;
     Ok(temp)
+}
+
+#[test]
+fn a_phone_may_not_know_the_length() {
+    for unknown in [-1i64, i64::MIN] {
+        assert!(check_length(unknown as u64, 933_377).is_ok());
+    }
+    assert!(check_length(933_377, 933_377).is_ok());
+    assert!(check_length(0, 0).is_ok());
+    let e = check_length(933_376, 933_377).unwrap_err().to_string();
+    assert!(e.contains("933377") && e.contains("933376"), "{e}");
+}
+#[test]
+fn only_a_sha256_is_compared() {
+    let hash = "ab".repeat(32);
+    assert!(hash_matches(&hash.to_uppercase(), Some(&hash)));
+    assert!(!hash_matches(&hash, Some(&"cd".repeat(32))));
+    assert!(!hash_matches(&hash, None));
+    assert!(hash_matches("", None) && hash_matches("d41d8cd98f00b204e9800998ecf8427e", Some(&hash)));
 }
 
 #[tokio::test]

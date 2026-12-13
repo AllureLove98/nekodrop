@@ -4,7 +4,7 @@ namespace NekoDrop;
 /// <summary>
 /// A user-pinned default send target across any of nekodrop's protocols.
 /// LocalSend matches by stable certificate fingerprint (Device.Id); AirDrop,
-/// Android Share (MTA), Quick Share, Huawei Share and Xiaomi Share match by protocol + display name.
+/// OPPO Share (MTA v2), Quick Share, Huawei Share and Xiaomi Share match by protocol + display name.
 /// </summary>
 public sealed record DefaultTarget(string Protocol, string Key, string Name)
 {

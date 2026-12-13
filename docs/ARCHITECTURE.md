@@ -9,7 +9,7 @@ flowchart TB
     subgraph Peers["Nearby Devices · Six Sharing Protocols"]
         direction LR
         Apple["Apple Devices<br/>iPhone · iPad · Mac<br/>Native AirDrop (AWDL + BLE)"]
-        Android["Android MTA Phones<br/>OPPO · OnePlus · realme and more<br/>MTA v2 (BLE + LAN)"]
+        Android["OPPO Share phones<br/>OPPO · OnePlus · realme<br/>MTA v2 (BLE + LAN)"]
         Xiaomi["Xiaomi / HyperOS (Experimental)<br/>Xiaomi Share (LAN)"]
         QsPeer["Quick Share Devices (Experimental)<br/>Pixel · Samsung · others"]
         HwPeer["Huawei / HarmonyOS (Experimental)<br/>Huawei Share (LAN)"]
@@ -32,7 +32,7 @@ flowchart TB
             AirDropEng["AirDrop (Rust)<br/>mDNS · HTTPS 8771 · BLE Wake"]
             subgraph Host["LAN Protocols · Loaded when on, released when off"]
                 direction LR
-                MtaEng["MTA (Rust)<br/>BLE + LAN"]
+                MtaEng["OPPO Share (Rust)<br/>BLE + LAN"]
                 LsEng["LocalSend (Rust)<br/>mTLS · 53317"]
                 QsEng["Quick Share (Rust)<br/>mDNS · UKEY2"]
                 HwEng["Huawei Share (Rust)<br/>CoAP · DFile"]
@@ -98,7 +98,7 @@ The system service manages the adapter without handling file contents.
 
 1. **Choose a device.** Start from the radar in `nekodrop.exe`, the tray, or the Explorer context menu. The client routes the request to the appropriate engine and displays approvals, progress, and results. A relay rule can forward a received file to another engine based on the devices involved.
 2. **Select the protocol.** The Rust core loads engines on demand. Each engine handles its own discovery, handshake, and transfer. [`nekodrop-transfer`](../rust/crates/nekodrop-transfer) provides shared file naming, disk space checks, progress tracking, and atomic writes.
-3. **Use the appropriate network.** AirDrop uses `awdl0`, the IPv6 interface provided by `awdld` and Wintun. LocalSend, Quick Share, Huawei Share, MTA, and Xiaomi Share can use the LAN. Native Windows Wi-Fi and Ethernet bypass the radio programs shown below the LAN. In concurrent mode, a TAP adapter bridges LAN traffic to the radio.
+3. **Use the appropriate network.** AirDrop uses `awdl0`, the IPv6 interface provided by `awdld` and Wintun. LocalSend, Quick Share, Huawei Share, OPPO Share, and Xiaomi Share can use the LAN. Native Windows Wi-Fi and Ethernet bypass the radio programs shown below the LAN. In concurrent mode, a TAP adapter bridges LAN traffic to the radio.
 
 ## What manages the adapter?
 

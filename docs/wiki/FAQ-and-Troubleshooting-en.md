@@ -172,7 +172,7 @@ You need Windows 10 2004 (build 19041) or later ([#154](https://github.com/zhezn
 
 ### I can't find Android sharing, themes, the floating window or the list view
 
-A new install turns on only AirDrop and the radar view; add the rest in **Settings → Plugins**. For Android Share, LocalSend and other protocols, also turn on the switch in **Settings → Sharing & relay**. See [Plugins, store and themes](Plugins-Store-and-Themes-en).
+A new install turns on only AirDrop and the radar view; add the rest in **Settings → Plugins**. For OPPO Share, LocalSend and other protocols, also turn on the switch in **Settings → Sharing & relay**. See [Plugins, store and themes](Plugins-Store-and-Themes-en).
 
 ### Updates download slowly
 

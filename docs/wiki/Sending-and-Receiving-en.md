@@ -44,7 +44,7 @@ The receiver should have its screen on and unlocked, AirDrop on, and be near the
 
 ### Web links, text and web images
 
-- **Links**: AirDrop, LocalSend and Quick Share devices get a real link; Android Share (MTA) and Huawei devices get a `.txt` file. A link sent together with files also becomes a `.txt`.
+- **Links**: AirDrop, LocalSend and Quick Share devices get a real link; OPPO Share and Huawei devices get a `.txt` file. A link sent together with files also becomes a `.txt`.
 - **Text**: pasted text is sent as a `.txt` file.
 - **Web images**: an image dragged out of a browser is sent as the image, not as a link.
 

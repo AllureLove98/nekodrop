@@ -6,6 +6,11 @@
 
 ---
 
+## v3.1.8 (Preview / 预览版)
+
+- **「互传联盟」改为独立的「OPPO 互传」模块**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的建议）：这个模块用的其实是 OPPO 互传的协议，支持 OPPO / 一加 / 真我手机，以前的名字容易让人以为所有安卓品牌都能用。现在它和小米互传一样单独列出，使用说明和蓝牙诊断也移到了它自己的开关下面。更新后，原来的开关、默认设备、中继规则和已安装的模块都会保留。其他品牌使用的互传联盟（v1）目前仍不支持。 / **"Android Share / Mutual Transmission Alliance" is now its own OPPO Share module** (#481, thanks @loikuan for the suggestion). It speaks OPPO Share's protocol and works with OPPO / OnePlus / realme phones; the old name suggested that every Android brand would work. It is now listed on its own, like Xiaomi Share, with its instructions and Bluetooth diagnostics under its own switch. Your switch, default devices, relay rules and installed module are kept. The Mutual Transmission Alliance (v1) that other brands use is still not supported.
+- **小米互传：接收时不再报「file size changed」**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的日志）：有些手机开始传文件时不会写明长度，换成 Rust 引擎后，nekodrop 把这当成文件大小变了，刚接受就中断。现在和以前一样，以手机最初报的大小为准。 / **Xiaomi Share no longer stops with "file size changed" when receiving** (#487, thanks @YJMAII for the logs). Some phones do not state a length when they start sending a file, and since the move to the Rust engine nekodrop took that for a changed size and stopped right after you accepted. It goes by the size the phone first announced again, as before.
+
 ## v3.1.7 (Preview / 预览版)
 
 - **小米互传：手机发到电脑时不再「连接失败」**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 的日志）：手机发文件时要连进电脑的一个临时端口，v3.0.5 换了接收程序后，安装器没有给它放行 Windows 防火墙。现在安装时会放行（仅限本地网络）；一次接收结束或失败后，也会马上准备好接收下一次，不用再等 15 秒。 / **Xiaomi Share: sending from the phone to the PC no longer ends in "connection failed"** (#487, thanks @YJMAII for the logs). The phone connects to a temporary port on the PC. v3.0.5 moved receiving to a new program, and the installer did not allow it through Windows Firewall. It does now (local network only). nekodrop is also ready for the next transfer right after one ends or fails, instead of 15 seconds later.

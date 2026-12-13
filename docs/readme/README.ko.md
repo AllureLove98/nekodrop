@@ -5,7 +5,7 @@
 <h1 align="center">nekodrop</h1>
 
 <p align="center">
-  <b>노트북 내장 Wi-Fi 카드로 Windows에서 Wi-Fi 인터넷 연결을 유지한 채 네이티브 AirDrop 송수신 —<br>여기에 Android 상호 전송 연합, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend 및 규칙 기반 크로스 생태계 중계까지 지원합니다.</b><br>
+  <b>노트북 내장 Wi-Fi 카드로 Windows에서 Wi-Fi 인터넷 연결을 유지한 채 네이티브 AirDrop 송수신 —<br>여기에 OPPO Share, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend 및 규칙 기반 크로스 생태계 중계까지 지원합니다.</b><br>
   USB 동글 불필요, Secure Boot 해제 불필요, Linux 가상머신 불필요, Mac 불필요.
 </p>
 
@@ -50,12 +50,12 @@
 | 생태계 / 프로토콜 | 상대 기기 | 상대 앱 불필요? | 설명 |
 |---|---|---|---|
 | **Apple AirDrop** (네이티브 AWDL) | iPhone · iPad · Mac | ✅ 네이티브 | Apple AirDrop 목록에 바로 표시, 실측 최대 **74.6 MB/s**; **연락처만** 모드(Apple ID 로그인 또는 Mac 인증서 가져오기) 및 iOS / iPadOS 26.x 지원 |
-| **Android 상호 전송 연합** (MTA v2, 실험적) | 검증 완료: OPPO · OnePlus · realme; vivo · Honor 미검증 | ✅ 네이티브 | 동일 Wi-Fi LAN에서 BLE 레이더 자동 탐색 및 고속 양방향 전송, 개인정보 마스킹 BLE 진단 스캐너 내장(기본 꺼짐) |
+| **OPPO Share** (실험적) | OPPO · OnePlus · realme | ✅ 네이티브 | 동일 Wi-Fi LAN에서 BLE 레이더 자동 탐색 및 고속 양방향 전송, 개인정보 마스킹 BLE 진단 스캐너 내장(기본 꺼짐) |
 | **Xiaomi Share** (HyperOS / MIUI, 실험적) | Xiaomi, Redmi, HyperOS / MIUI | ✅ 기본 내장 | NekoDrop에서 QR로 Xiaomi 계정에 최초 1회 로그인하면, 이후 동일 LAN의 네이티브 Lyra / mDNS로 PC ↔ 스마트폰 양방향 전송이 가능합니다(매번 QR, ADB, Xiaomi PC Manager 불필요). 실기기 검증: PC → 스마트폰은 Xiaomi 12S Ultra 및 17 Pro Max, 스마트폰 → PC는 Xiaomi 12S Ultra 및 17 Pro Max. 구형 기기용 QR 수신도 계속 지원합니다 |
 | **Google Quick Share** (실험적) | Pixel · Samsung · 기타 Quick Share 내장 Android | ✅ 네이티브 | 동일 LAN 양방향 전송(수신 전 양쪽 인증 코드 확인). 스마트폰 공개 범위를 '모든 사용자'로 설정 필요. Wi-Fi Direct 및 연락처 모드는 미지원(기본 꺼짐, [#128](../../../../issues/128)에서 기기 제보 환영) |
 | **Huawei Share** (실험적) | Huawei · HarmonyOS 스마트폰/태블릿 | ✅ 네이티브 | 동일 LAN 양방향 전송(첫 전송 시 '모두에게 공개' 필요). [anDrop](https://github.com/TakeruF/androp)의 Huawei Share 구현(GPL-3.0) 기반이며 Windows 실기기 검증 미완료(기본 꺼짐) |
 | **LocalSend** (v2, 실험적) | Android · iOS · macOS · Windows · Linux | 상대에 LocalSend 필요 | 상호 TLS 클라이언트 인증서를 지원하는 범용 LAN 폴백, AirDrop과 동일한 레이더 및 전송 UI 공유(기본 꺼짐) |
-| **규칙 기반 크로스 생태계 중계** (흐름도 지원) | AirDrop ⇄ Android MTA ⇄ LocalSend 모든 조합 | — | Windows PC를 설정 없는 로컬 브리지로 활용: 기기별 단방향/양방향 전달 규칙을 설정하면 일치하는 출처만 자동 수신 및 중계(Quick Share와 Huawei Share는 현재 미지원) |
+| **규칙 기반 크로스 생태계 중계** (흐름도 지원) | AirDrop ⇄ OPPO Share ⇄ LocalSend 모든 조합 | — | Windows PC를 설정 없는 로컬 브리지로 활용: 기기별 단방향/양방향 전달 규칙을 설정하면 일치하는 출처만 자동 수신 및 중계(Quick Share와 Huawei Share는 현재 미지원) |
 
 ## 주요 특징
 
@@ -154,7 +154,7 @@ Intel AX211(`v2.4.1+`, AX210 계열 A-MPDU 수정 이후): PC → iPhone 커뮤�
 1. 요구 사항: **Windows 10 2004+ / Windows 11 x64**, 지원 Wi-Fi 카드, Bluetooth 활성화.
 2. **[Releases](../../../../releases/latest)** 또는 공식 웹사이트 **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)**에서 `nekodrop-<version>-setup.exe`를 다운로드해 실행합니다. *(현재 코드 서명이 없으므로 Windows SmartScreen이 표시되면 **추가 정보 → 실행**을 클릭하세요. 자세한 내용은 [개인정보 안내](../PRIVACY.md) 참고)*
 3. 시스템 트레이의 보라색 고양이 아이콘을 클릭해 **수신 허용**을 켜고, iPhone AirDrop을 **모든 사람(10분 동안)**으로 설정합니다(또는 Apple ID 로그인으로 **연락처만** 사용).
-4. **Android Share (MTA)**, **Xiaomi Share**, **Quick Share**, **Huawei Share**, **LocalSend**, **중계 규칙**을 쓰려면 **설정 → 공유 및 중계**에서 켜세요. (프리뷰 2.7.4부터 신규 설치는 AirDrop만 포함되므로 먼저 **설정 → 플러그인**에서 해당 모듈을 켜야 합니다. 업데이트 사용자는 기존 설정 유지)
+4. **OPPO Share**, **Xiaomi Share**, **Quick Share**, **Huawei Share**, **LocalSend**, **중계 규칙**을 쓰려면 **설정 → 공유 및 중계**에서 켜세요. (프리뷰 2.7.4부터 신규 설치는 AirDrop만 포함되므로 먼저 **설정 → 플러그인**에서 해당 모듈을 켜야 합니다. 업데이트 사용자는 기존 설정 유지)
 
 **문제가 생겼을 때 원클릭 복구:** 시작 메뉴 → **nekodrop - restore Windows Wi-Fi**를 실행하면 즉시 기본 Windows 드라이버로 복구됩니다. 자세한 내용은 [문제 해결](../SUPPORT.md).
 

@@ -127,7 +127,7 @@ public sealed class Settings
     /// "colourful", Windows' accent with each state in its own colour.
     /// </summary>
     public string Accent { get; set; } = "";
-    /// <summary>Experimental: enable Mutual Transmission Alliance (Android Share v2 LAN).</summary>
+    /// <summary>Experimental: enable OPPO Share (MTA v2 over LAN). The name predates the module's.</summary>
     public bool MtaOn { get; set; }
     /// <summary>Experimental LocalSend (protocol v2) on the local network; off by default.</summary>
     public bool LocalSendOn { get; set; }
