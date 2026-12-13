@@ -246,6 +246,18 @@ impl HardwareBackend for WindowsHardwareBackend {
         }
         self.bind(c, &p, false)
     }
+    fn vendor_running(&self, c: &CardInfo) -> bool {
+        for _ in 0..50 {
+            if self
+                .find(Some(&c.instance_id))
+                .is_some_and(|o| o.started && !card::bound_to_proxy(&o))
+            {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100))
+        }
+        false
+    }
     fn restart(&self, c: &CardInfo) -> bool {
         card::pending_bind(&c.hardware_id).is_none()
             && card::restart(&c.instance_id).unwrap_or(false)

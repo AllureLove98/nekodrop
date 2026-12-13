@@ -9,6 +9,10 @@ struct Sim {
     radio: bool,
     awdl: bool,
     proxy: bool,
+    /// The next radio stop is unclean.
+    dirty: bool,
+    /// Device restarts until the Windows driver starts.
+    code10: u32,
     busy: bool,
     current: Option<WlanNetwork>,
     silent: bool,
@@ -149,11 +153,19 @@ impl HardwareBackend for MockHardwareBackend {
             return Err("driver bind pending".into());
         }
         m.proxy = false;
+        if m.code10 > 0 {
+            return Err("driver did not start".into());
+        }
         Ok(())
     }
     fn restart(&self, _: &CardInfo) -> bool {
         self.record("restart");
+        let mut m = self.state();
+        m.code10 = m.code10.saturating_sub(1);
         true
+    }
+    fn vendor_running(&self, _: &CardInfo) -> bool {
+        self.state().code10 == 0
     }
     fn restore(
         &self,
@@ -226,14 +238,16 @@ impl HardwareBackend for MockHardwareBackend {
     }
     fn stop(&self, _: ChipTraits, only: bool) -> bool {
         let mut m = self.state();
+        let mut clean = true;
         if only {
             m.ops.push("stop-awdl".into())
         } else if m.radio || m.awdl {
             m.ops.push("kill".into());
+            clean = !(m.radio && std::mem::take(&mut m.dirty));
             m.radio = false
         }
         m.awdl = false;
-        true
+        clean
     }
     fn command(&self, line: &str) {
         self.record(line)
@@ -760,8 +774,37 @@ fn sleep_and_wake() {
     s.tick(t + sec(1));
     assert!(!h.state().ops[quiet..].iter().any(|o| o == "kill"));
 }
+/// Sleep wiped the MT7922: the radio cannot reset it and the Windows driver fails
+/// with Code 10 until the device is restarted (#474).
+fn sleep_wipes_the_card() {
+    for (code10, works) in [(0, true), (1, true), (2, true), (3, false)] {
+        let (s, h, t) = setup(
+            ServiceConfig {
+                mode: NetMode::Concurrent,
+                ..Default::default()
+            },
+            ChipKind::Mt792x,
+        );
+        boot(&s, &h, t);
+        {
+            let mut m = h.state();
+            m.dirty = true;
+            m.code10 = code10;
+            m.ops.clear();
+        }
+        s.woke(t + sec(10));
+        s.tick(t + sec(11));
+        s.tick(t + sec(12));
+        s.tick(t + sec(13));
+        h.ordered(&["kill", "vendor", "restart"]);
+        let restored = h.state().ops.iter().any(|o| o == "restore-wlan");
+        assert_eq!(restored, works, "code10={code10}");
+        assert_eq!(s.lock().rt.unclean, !works, "code10={code10}");
+    }
+}
 pub fn selftest() {
     sleep_and_wake();
+    sleep_wipes_the_card();
     concurrent();
     demand();
     modes();

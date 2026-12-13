@@ -52,7 +52,10 @@ impl Supervisor {
         };
         self.publish();
         if !self.hw.stop(traits, false) && traits.finish_scan_before_stop {
-            self.lock().rt.hold = true;
+            // hand_back stops again, finds no radio left, and must still know (#474).
+            let mut s = self.lock();
+            s.rt.unclean = true;
+            s.rt.hold = true;
             return Err("unclean station radio shutdown".into());
         }
         let fresh = old.is_none();

@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 impl Supervisor {
+    /// Restarts the device after an unclean radio stop; true when the Windows
+    /// driver runs afterwards. `failed`: it did not start, so try a second time.
+    fn reset_card(&self, c: &CardInfo, failed: bool) -> bool {
+        for _ in 0..if failed { 2 } else { 1 } {
+            self.log("restarting the Wi-Fi device after an unclean radio shutdown");
+            if self.hw.restart(c) && self.hw.vendor_running(c) {
+                return true;
+            }
+        }
+        false
+    }
     pub(super) fn hand_back(&self, epoch: u64, now: Instant) -> Result<()> {
         self.wait_restore();
         let (card, traits, cfg, before, preferred, reconnect, taken) = {
@@ -32,10 +43,15 @@ impl Supervisor {
                 s.rt.card.is_some(),
             )
         };
-        let clean = self.hw.stop(traits, false);
-        if self.lock().rt.epoch != epoch {
-            return Ok(());
-        }
+        let stopped = self.hw.stop(traits, false);
+        let reset = {
+            let mut s = self.lock();
+            s.rt.unclean |= !stopped && traits.finish_scan_before_stop;
+            if s.rt.epoch != epoch {
+                return Ok(());
+            }
+            s.rt.unclean
+        };
         if let Some(id) = cfg.station_tap_id {
             match self.hw.release(id) {
                 Ok(()) => {
@@ -76,21 +92,29 @@ impl Supervisor {
                     self.log("returning Wi-Fi card to Windows");
                     if let Err(e) = self.hw.bind_vendor(&c, &cfg.vendor_inf) {
                         if !self.hw.bind_pending(&c) && e != "driver bind pending" {
-                            return Err(e);
+                            // A card that lost its state in sleep fails the vendor driver's
+                            // first start with Code 10; a device restart resets it (#474).
+                            if !reset || !self.reset_card(&c, true) {
+                                return Err(e);
+                            }
+                            self.log("the Windows driver started after a device restart");
+                        } else {
+                            let mut s = self.lock();
+                            if s.rt.epoch == epoch {
+                                s.rt.retry_at = Some(now + Duration::from_secs(2));
+                                s.rt.stopping = true;
+                                s.detail = e;
+                                s.state = RadioState::Error;
+                            }
+                            return Ok(());
                         }
-                        let mut s = self.lock();
-                        if s.rt.epoch == epoch {
-                            s.rt.retry_at = Some(now + Duration::from_secs(2));
-                            s.rt.stopping = true;
-                            s.detail = e;
-                            s.state = RadioState::Error;
-                        }
-                        return Ok(());
+                    } else if reset {
+                        self.reset_card(&c, false);
                     }
+                } else if reset {
+                    self.reset_card(&c, false);
                 }
-                if !clean && traits.finish_scan_before_stop {
-                    self.hw.restart(&c);
-                }
+                self.lock().rt.unclean = false;
             }
             let hw = self.hw.clone();
             let inner = self.inner.clone();

@@ -99,6 +99,8 @@ pub trait HardwareBackend: Send + Sync {
     fn backup(&self, c: &CardInfo) -> Result<()>;
     fn bind_proxy(&self, c: &CardInfo) -> Result<()>;
     fn bind_vendor(&self, c: &CardInfo, inf: &str) -> Result<()>;
+    /// True once the Windows driver runs on the card, waiting a few seconds for it.
+    fn vendor_running(&self, c: &CardInfo) -> bool;
     fn restart(&self, c: &CardInfo) -> bool;
     fn restore(
         &self,
@@ -170,6 +172,8 @@ struct SupervisorRuntime {
     dma_until: Option<Instant>,
     /// When Windows woke from sleep, until the radio has been looked after.
     woke: Option<Instant>,
+    /// The radio stopped without resetting the card, until Windows has reset it.
+    unclean: bool,
     quick: Option<Instant>,
     stall: Option<Instant>,
     passive: Option<Instant>,
@@ -230,6 +234,7 @@ impl SupervisorRuntime {
             retry_at: None,
             dma_until: None,
             woke: None,
+            unclean: false,
             quick: None,
             stall: None,
             passive: None,
