@@ -6,6 +6,13 @@
 
 ---
 
+## v3.1.1 (Preview / 预览版)
+
+- **MT7921 / MT7922：电脑睡眠唤醒后，无线网卡不再停在 Code 10**（[#474](https://github.com/zheznanohana/nekodrop/issues/474)，感谢 @99BA339）：睡眠时网卡断过电，nekodrop 唤醒后没法正常关闭它，就直接还给了 Windows，于是设备管理器报 Code 10，Wi-Fi 和蓝牙都不能用。现在会先重启一次网卡设备，再交还给 Windows。 / **MT7921 / MT7922: the Wi-Fi card no longer ends up with Code 10 after the PC wakes from sleep** (#474, thanks @99BA339). The card lost power during sleep, nekodrop could not shut it down properly on wake, and Windows got it back in that state: Code 10 in Device Manager, no Wi-Fi or Bluetooth. nekodrop now restarts the device when it hands the card back.
+- **向 iPhone 发送时更少中途断开**（[#478](https://github.com/zheznanohana/nekodrop/issues/478)，感谢 @yamabuki-saaya）：iPhone 传输途中会离开几秒再回来，nekodrop 等 6 秒没有回应就更换自己的无线地址，正在传的文件也就断了。现在会等 15 秒；如果换了地址对方仍不回应，之后更换的间隔会越来越长，不再反复打断连接。 / **Sending to an iPhone is interrupted less often** (#478, thanks @yamabuki-saaya). An iPhone can leave for a few seconds during a transfer. After 6 seconds without an answer, nekodrop changed its own wireless address, which ended the transfer. It now waits 15 seconds, and when a new address brings no answer either, it changes it less and less often instead of breaking connection attempts again and again.
+- **登录 Apple ID 时能收到短信验证码**（[#421](https://github.com/zheznanohana/nekodrop/issues/421)，感谢 @PotatoesCandy）：用短信验证的账号会提示「HTTP 405」，收不到短信。现在改用 Apple 当前的地址请求短信；还是发不出来时，可以改用苹果设备上显示的验证码继续登录。 / **Apple ID sign-in can get its code by text message again** (#421, thanks @PotatoesCandy). Accounts that verify by text message failed with "HTTP 405". nekodrop now asks at the address Apple uses today, and if no message can be sent, sign-in continues with a code from one of your Apple devices.
+- **电脑改名后，其他设备看到的名称会跟着变**（[#479](https://github.com/zheznanohana/nekodrop/issues/479)，感谢 @shaliuxin）：以前「本机显示名称」在第一次运行时就固定了，之后给电脑改名，或者把设置复制到另一台电脑，显示的还是旧名称。现在没有手动改过的名称会跟随 Windows；清空名称框再保存，也会恢复成电脑名。 / **The name other devices see follows the PC name** (#479, thanks @shaliuxin). "Device name" was fixed at the first run, so renaming the PC or copying the settings to another PC kept the old name. A name you have not typed yourself now follows Windows, and saving an empty name box goes back to the PC name.
+
 ## v3.1.0 (Preview / 预览版)
 
 - **修好再次打开窗口时 AirDrop 引擎崩溃的问题，找设备更快**：换成新引擎后，搜索停止一段时间再打开窗口，引擎会崩溃并自动重启，每次要多等 3～4 秒，那几秒也收不到文件。现在不再崩溃，打开窗口马上开始搜索。 / **Fixed an AirDrop engine crash when the window is opened again; devices are found sooner.** With the new engine, opening the window some time after a search had ended crashed it. It restarted by itself, but that added 3–4 seconds each time, and nothing could be received meanwhile. It no longer crashes, and the search starts at once.
