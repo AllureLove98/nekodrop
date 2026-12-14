@@ -199,11 +199,8 @@ public sealed partial class App : Application
         foreach (var module in Plugins.Engines) Protocols.Add(DesktopSpec(module.Spec(), module));
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnQuickShareNetworkChanged;
         Model.LocalSendOn = Settings.LocalSendOn;
-        Model.QuickShareOn = Settings.QuickShareOn;
-        Model.HuaweiShareOn = Settings.HuaweiShareOn;
         EngineLog(Protocols.DescribeReadiness());
         Protocols.Apply(Settings);
-        UpdateOtherProtocolOn();
         if (Settings.Discoverable) StartEngine();
         _wake.AirDropNearby += () => Dispatcher.BeginInvoke(() =>
         {
@@ -320,15 +317,6 @@ public sealed partial class App : Application
         else { _airDropActive.Clear(); SyncMtaRadioYield(); _ = UpdateEngine(); }
     }
 
-    internal static bool ComputeOtherProtocolOn(IEnumerable<string> liveNames, IReadOnlyCollection<string> pluginsOff) =>
-        liveNames.Any(name =>
-            name is not (RelayEnd.Mta or LocalSendEngine.ProtocolName or QuickShareEngine.Protocol
-                or HuaweiShareEngine.Protocol or XiaomiShareEngine.Protocol or XiaomiLyraShareEngine.ProtocolName) &&
-            (!PluginHost.IsPluginProtocol(name) || !pluginsOff.Contains(name[PluginBridgeEngine.PeerPrefix.Length..])));
-
-    internal void UpdateOtherProtocolOn() =>
-        Model.OtherProtocolOn = ComputeOtherProtocolOn(Protocols.LiveNames, Settings.PluginsOff);
-
     public void ApplyMta()
     {
         Model.MtaOn = Settings.MtaOn;
@@ -340,7 +328,9 @@ public sealed partial class App : Application
         // Loads what was switched on, unloads what was switched off; a new engine
         // starts looking if a panel is open.
         Protocols.Apply(Settings);
-        UpdateOtherProtocolOn();
+        Model.OtherProtocolOn = Protocols.LiveNames.Any(name =>
+            name is not (RelayEnd.Mta or LocalSendEngine.ProtocolName or QuickShareEngine.Protocol
+                or HuaweiShareEngine.Protocol or XiaomiShareEngine.Protocol or XiaomiLyraShareEngine.ProtocolName));
         if (HasLookingPanel) Protocols.Look(true);
     }
 

@@ -128,10 +128,7 @@ public sealed partial class App
     string RequestProtocolName(string id) =>
         Plugins.ForRequest(id) is { } plugin ? plugin.Manifest.DisplayName : ProtocolDisplayName(Protocols.SpecForRequest(id)?.Name);
 
-    internal static string ProtocolDisplayName(string? protocol) =>
-        ProtocolDisplayName(protocol, (Current as App)?.Plugins);
-
-    internal static string ProtocolDisplayName(string? protocol, PluginHost? plugins) => protocol switch
+    internal static string ProtocolDisplayName(string? protocol) => protocol switch
     {
         null => "AirDrop",
         RelayEnd.Mta => L.T("mta.tag"),
@@ -139,8 +136,6 @@ public sealed partial class App
         QuickShareEngine.Protocol => "Quick Share",
         HuaweiShareEngine.Protocol => L.T("drag.proto.huawei"),
         XiaomiShareEngine.Protocol or XiaomiLyraShareEngine.ProtocolName => L.T("mx.tag"),
-        _ when PluginHost.IsPluginProtocol(protocol) =>
-            plugins?.ForProtocol(protocol)?.Manifest.DisplayName ?? protocol[PluginBridgeEngine.PeerPrefix.Length..],
         _ => protocol,
     };
 

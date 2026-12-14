@@ -38,16 +38,6 @@ public sealed class Device : Observable
     public bool Unsupported => Protocol == "mta1";
     /// <summary>What to show while nothing is being sent.</summary>
     public string IdleStatus => L.T(Stale ? "dev.staleWaiting" : Unsupported ? "dev.mtaV1" : "dev.ready");
-    static bool ContainsAny(string value, params string[] terms)
-    {
-        foreach (var term in terms)
-            if (value.Contains(term, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
-
-    bool IsServerModel => ContainsAny(Model, "NAS", "WebDAV", "SFTP", "Synology", "QNAP", "Nextcloud", "fnOS", "OpenList");
-    bool IsServiceModel => ContainsAny(Model, "Push", "Telegram", "Bark", "ntfy", "Feishu", "Lark", "Discord", "Slack", "DingTalk", "Webhook");
-
     /// <summary>A PC seen through LocalSend ("LocalSend · Windows"), which used to get the phone icon (#365).</summary>
     bool IsPcModel => Model.Contains("Windows", StringComparison.OrdinalIgnoreCase) ||
                       Model.Contains("Linux", StringComparison.OrdinalIgnoreCase) ||
@@ -56,15 +46,12 @@ public sealed class Device : Observable
     {
         get
         {
-            if (IsServerModel) return "server";
-            if (IsServiceModel) return "service";
             if (Model.StartsWith("iMac", StringComparison.OrdinalIgnoreCase) ||
                 Model.StartsWith("MacPro", StringComparison.OrdinalIgnoreCase) ||
                 Model.StartsWith("Macmini", StringComparison.OrdinalIgnoreCase) ||
                 Model.StartsWith("MacStudio", StringComparison.OrdinalIgnoreCase) ||
                 Model.Contains("Desktop", StringComparison.OrdinalIgnoreCase) || IsPcModel) return "desktop";
             if (Model.StartsWith("Mac", StringComparison.OrdinalIgnoreCase) ||
-                Model.Contains("macOS", StringComparison.OrdinalIgnoreCase) ||
                 Name.Contains("MacBook", StringComparison.OrdinalIgnoreCase) ||
                 Name.Contains("Laptop", StringComparison.OrdinalIgnoreCase)) return "laptop";
             if (Model.StartsWith("iPad", StringComparison.OrdinalIgnoreCase) ||
@@ -83,10 +70,7 @@ public sealed class Device : Observable
     {
         get
         {
-            if (IsServerModel) return "\uE753";
-            if (IsServiceModel) return "\uE8BD";
-            if (Model.StartsWith("Mac", StringComparison.OrdinalIgnoreCase) ||
-                Model.Contains("macOS", StringComparison.OrdinalIgnoreCase) || IsPcModel) return "\uE7F8";
+            if (Model.StartsWith("Mac", StringComparison.OrdinalIgnoreCase) || IsPcModel) return "\uE7F8";
             if (Model.StartsWith("iPad", StringComparison.OrdinalIgnoreCase) ||
                 Model.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
                 Model.Contains("Pad", StringComparison.OrdinalIgnoreCase)) return "\uE70A";

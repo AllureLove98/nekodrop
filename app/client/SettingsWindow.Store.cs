@@ -58,22 +58,12 @@ public partial class SettingsWindow
 
     // ---------------------------------------------------------------- Plugins page
 
-    readonly List<Action> _storePluginCommits = [];
-    readonly List<Action> _protocolPluginCommits = [];
-
-    void CommitPluginSettings()
-    {
-        foreach (var commit in _storePluginCommits) commit();
-        foreach (var commit in _protocolPluginCommits) commit();
-    }
-
     void BuildStore()
     {
         _storeWant ??= InstalledModules();
         FillCategories(StoreCategories, "storecat", () => _storeCategory, c => { _storeCategory = c; BuildStore(); });
 
         StoreList.Children.Clear();
-        _storePluginCommits.Clear();
         _updateSlots.Clear();
         bool Shown(string category) => _storeCategory == "all" || _storeCategory == category;
 
@@ -87,7 +77,7 @@ public partial class SettingsWindow
                 StoreList.Children.Add(PluginPermissionsCard(plugin.Manifest));
             // Protocol modules keep their settings with the other protocols (Share page).
             if (plugin.Manifest.Category != "protocol" && plugin.Manifest.Settings.Count > 0)
-                StoreList.Children.Add(PluginSettingsCard(plugin.Manifest, withSwitch: false, _storePluginCommits));
+                StoreList.Children.Add(PluginSettingsCard(plugin.Manifest, withSwitch: false));
         }
         foreach (var (folder, error) in A.Plugins.Broken.Where(_ => _storeCategory is "all" or "protocol"))
             StoreList.Children.Add(BrokenCard(folder, error));
@@ -339,8 +329,6 @@ public partial class SettingsWindow
         if (!on) A.Settings.PluginsOff.Add(m.Id);
         A.Settings.Save();
         A.Protocols.Apply(A.Settings);
-        A.UpdateOtherProtocolOn();
-        ShowDefaultDevices();
     }
 
     static string PermissionText(PluginManifest m) =>
@@ -391,7 +379,7 @@ public partial class SettingsWindow
     /// The settings a module declares (plugin.json "settings"), drawn like nekodrop's
     /// own cards. A change is saved at once and restarts the module.
     /// </summary>
-    Border PluginSettingsCard(PluginManifest m, bool withSwitch, List<Action>? commits = null)
+    Border PluginSettingsCard(PluginManifest m, bool withSwitch)
     {
         var card = new Border { Style = (Style)FindResource("CardPad") };
         var stack = new StackPanel();
@@ -404,27 +392,6 @@ public partial class SettingsWindow
             DockPanel.SetDock(enable, Dock.Right);
             head.Children.Add(enable);
         }
-        var savedLabel = new TextBlock
-        {
-            FontSize = 12,
-            FontWeight = FontWeights.Medium,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 0, 0),
-            Visibility = Visibility.Collapsed,
-        };
-        savedLabel.SetResourceReference(TextBlock.ForegroundProperty, "Success");
-        DockPanel.SetDock(savedLabel, Dock.Right);
-        head.Children.Add(savedLabel);
-
-        var savedTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        savedTimer.Tick += (_, _) =>
-        {
-            savedTimer.Stop();
-            savedLabel.Visibility = Visibility.Collapsed;
-            savedLabel.Text = "";
-        };
-        card.Unloaded += (_, _) => savedTimer.Stop();
-
         var titles = new StackPanel();
         titles.Children.Add(new TextBlock { Text = withSwitch ? m.DisplayName : L.F("store.settingsOf", m.DisplayName), Style = (Style)FindResource("T13S") });
         if (withSwitch && m.DisplayDescription.Length > 0)
@@ -439,10 +406,6 @@ public partial class SettingsWindow
             try { ModuleSettings.Save(m.Id, setting.Key, value, secret: setting.Type == "secret"); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { App.EngineLog($"plugin {m.Id}: could not save {setting.Key}: {e.Message}"); return; }
             A.Protocols.Apply(A.Settings); // a change restarts the module with the new values
-            savedLabel.Text = "✓ " + L.T("set.saved");
-            savedLabel.Visibility = Visibility.Visible;
-            savedTimer.Stop();
-            savedTimer.Start();
         }
 
         foreach (var s in m.Settings)
@@ -477,22 +440,16 @@ public partial class SettingsWindow
                 }
                 case "folder":
                 {
-                    var lastValue = current?.GetValue<string>() ?? "";
                     var panel = new StackPanel { Orientation = Orientation.Horizontal };
-                    var path = new TextBox { Text = lastValue, IsReadOnly = true, MinWidth = 180, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center };
+                    var path = new TextBox { Text = current?.GetValue<string>() ?? "", IsReadOnly = true, MinWidth = 180, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center };
                     path.SetResourceReference(StyleProperty, "WinTextBox");
                     var pick = new Button { Content = L.T("store.pickFolder"), Margin = new Thickness(8, 0, 0, 0) };
                     pick.SetResourceReference(StyleProperty, "WinButton");
                     pick.Click += (_, _) =>
                     {
                         var dialog = new Microsoft.Win32.OpenFolderDialog();
-                        if (dialog.ShowDialog(this) == true && dialog.FolderName.Length <= s.MaxLength &&
-                            !string.Equals(dialog.FolderName, lastValue, StringComparison.Ordinal))
-                        {
-                            lastValue = dialog.FolderName;
-                            path.Text = dialog.FolderName;
-                            Save(s, dialog.FolderName);
-                        }
+                        if (dialog.ShowDialog(this) == true && dialog.FolderName.Length <= s.MaxLength)
+                        { path.Text = dialog.FolderName; Save(s, dialog.FolderName); }
                     };
                     panel.Children.Add(path);
                     panel.Children.Add(pick);
@@ -501,62 +458,34 @@ public partial class SettingsWindow
                 }
                 case "secret":
                 {
-                    var lastValue = current?.GetValue<string>() ?? "";
-                    var box = new PasswordBox { Password = lastValue, MinWidth = 180, MaxWidth = 260, MaxLength = s.MaxLength, VerticalAlignment = VerticalAlignment.Center };
+                    var box = new PasswordBox { Password = current?.GetValue<string>() ?? "", MinWidth = 180, MaxWidth = 260, MaxLength = s.MaxLength, VerticalAlignment = VerticalAlignment.Center };
                     box.SetResourceReference(StyleProperty, "WinPasswordBox");
-                    void Commit()
-                    {
-                        var value = box.Password;
-                        if (string.Equals(value, lastValue, StringComparison.Ordinal)) return;
-                        lastValue = value;
-                        Save(s, value);
-                    }
-                    box.LostFocus += (_, _) => Commit();
-                    box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Commit(); };
-                    commits?.Add(Commit);
+                    box.LostFocus += (_, _) => Save(s, box.Password);
                     control = box;
                     break;
                 }
                 default: // text, number
                 {
-                    var initial = s.Type == "number" ? PluginSetting.Store(current) : current?.GetValue<string>() ?? "";
-                    var lastValue = initial;
                     var box = new TextBox
                     {
-                        Text = initial,
+                        Text = s.Type == "number" ? PluginSetting.Store(current) : current?.GetValue<string>() ?? "",
                         MinWidth = s.Type == "number" ? 90 : 180, MaxWidth = 260, MaxLength = s.MaxLength, VerticalAlignment = VerticalAlignment.Center,
                     };
                     box.SetResourceReference(StyleProperty, "WinTextBox");
-                    void Commit()
+                    box.LostFocus += (_, _) =>
                     {
                         var text = box.Text.Trim();
-                        if (s.Type != "number")
-                        {
-                            if (string.Equals(text, lastValue, StringComparison.Ordinal)) return;
-                            lastValue = text;
-                            Save(s, text);
-                            return;
-                        }
+                        if (s.Type != "number") { Save(s, text); return; }
                         if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) &&
                             (s.Min is null || d >= s.Min) && (s.Max is null || d <= s.Max))
-                        {
-                            var storedValue = PluginSetting.Store(System.Text.Json.Nodes.JsonValue.Create(d));
-                            if (string.Equals(storedValue, lastValue, StringComparison.Ordinal)) return;
-                            lastValue = storedValue;
-                            box.Text = storedValue;
-                            Save(s, storedValue);
-                        }
+                            Save(s, PluginSetting.Store(System.Text.Json.Nodes.JsonValue.Create(d)));
                         else
                         {
                             // Not a number in range: show the value in force again.
                             var now = ModuleSettings.Load(m.Id);
-                            lastValue = PluginSetting.Store(s.Value(now.TryGetValue(s.Key, out var old) ? old : null));
-                            box.Text = lastValue;
+                            box.Text = PluginSetting.Store(s.Value(now.TryGetValue(s.Key, out var old) ? old : null));
                         }
-                    }
-                    box.LostFocus += (_, _) => Commit();
-                    box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Commit(); };
-                    commits?.Add(Commit);
+                    };
                     control = box;
                     break;
                 }
@@ -579,9 +508,8 @@ public partial class SettingsWindow
     void BuildPluginProtocolCards()
     {
         PluginProtocolCards.Children.Clear();
-        _protocolPluginCommits.Clear();
         foreach (var plugin in A.Plugins.Engines.Where(e => e.Manifest.Category == "protocol"))
-            PluginProtocolCards.Children.Add(PluginSettingsCard(plugin.Manifest, withSwitch: true, _protocolPluginCommits));
+            PluginProtocolCards.Children.Add(PluginSettingsCard(plugin.Manifest, withSwitch: true));
     }
 
     // ---------------------------------------------------------------- applying module changes

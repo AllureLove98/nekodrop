@@ -37,8 +37,7 @@ public partial class SettingsWindow : Window
         if (!Modules.Has(Modules.Xiaomi)) { HideCard(XiaomiShareOnBox); HideCard(XiaomiAccountButton); }
         if (!Modules.Has(Modules.Relay)) HideCard(MtaRelayBox);
         // The page of other share protocols goes when none of them is installed.
-        if (!new[] { Modules.Mta, Modules.LocalSend, Modules.QuickShare, Modules.Huawei, Modules.Xiaomi, Modules.Relay }.Any(Modules.Has) &&
-            !A.Plugins.Engines.Any(e => e.Manifest.Category == "protocol"))
+        if (!new[] { Modules.Mta, Modules.LocalSend, Modules.QuickShare, Modules.Huawei, Modules.Xiaomi, Modules.Relay }.Any(Modules.Has))
             TabMta.Visibility = Visibility.Collapsed;
     }
 
@@ -588,7 +587,6 @@ public partial class SettingsWindow : Window
 
     async void Save_Click(object sender, RoutedEventArgs e)
     {
-        CommitPluginSettings();
         var s = A.Settings;
         var name = NameBox.Text.Trim();
         s.SetDeviceName(name, Environment.MachineName);
@@ -981,7 +979,6 @@ public partial class SettingsWindow : Window
         QuickShareOn = QuickShareOnBox.IsChecked == true,
         HuaweiShareOn = HuaweiShareOnBox.IsChecked == true,
         XiaomiShareOn = XiaomiShareOnBox.IsChecked == true,
-        PluginsOff = [.. A.Settings.PluginsOff],
         Discoverable = A.Settings.Discoverable,
     };
 

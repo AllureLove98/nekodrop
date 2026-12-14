@@ -20,7 +20,6 @@ internal static class DeviceRosterSelfTest
             CheckPeerIdForOtherProtocols();
             CheckXiaomiProtocol();
             CheckAddressSpelling();
-            CheckPluginDeviceKindsAndRoster();
             Console.WriteLine("device roster self-test: ok");
             return 0;
         }
@@ -172,57 +171,5 @@ internal static class DeviceRosterSelfTest
             Check(pc.DeviceKind == "desktop" && pc.Glyph == mac.Glyph, "a LocalSend PC does not have a computer icon");
         }
         Check(phone.DeviceKind == "phone" && phone.Glyph != mac.Glyph, "a LocalSend phone lost its phone icon");
-    }
-
-    static void CheckPluginDeviceKindsAndRoster()
-    {
-        foreach (var model in new[]
-        {
-            "NAS · Linux", "NAS · Windows", "WebDAV · OpenList", "SFTP · fnOS",
-            "Synology DSM", "QNAP QTS", "Nextcloud Files",
-        })
-        {
-            var nas = new Device { Id = "nas:1", Name = "Target", Model = model };
-            Check(nas.DeviceKind == "server" && nas.Glyph == "\uE753",
-                  $"NAS/server model '{model}' expected server/E753, got {nas.DeviceKind}/{nas.Glyph}");
-        }
-
-        foreach (var model in new[]
-        {
-            "Push · Windows", "Push · Linux", "Push · Broadcast", "Push · Telegram",
-            "Push · Bark", "Push · ntfy", "Feishu Bot", "Lark Webhook",
-            "Discord", "Slack", "DingTalk", "Custom Webhook",
-        })
-        {
-            var push = new Device { Id = "push:1", Name = "Channel", Model = model };
-            Check(push.DeviceKind == "service" && push.Glyph == "\uE8BD",
-                  $"Push/service model '{model}' expected service/E8BD, got {push.DeviceKind}/{push.Glyph}");
-        }
-
-        var tdMac = new Device { Id = "td:mac", Name = "studio", Model = "Taildrop · macOS" };
-        Check(tdMac.DeviceKind == "laptop" && tdMac.Glyph == "\uE7F8", "Taildrop · macOS gets laptop glyph");
-
-        var tdWin = new Device { Id = "td:win", Name = "workstation", Model = "Taildrop · Windows" };
-        var tdLinux = new Device { Id = "td:lin", Name = "serverbox", Model = "Taildrop · Linux" };
-        Check(tdWin.DeviceKind == "desktop" && tdWin.Glyph == "\uE7F8", "Taildrop · Windows gets desktop glyph");
-        Check(tdLinux.DeviceKind == "desktop" && tdLinux.Glyph == "\uE7F8", "Taildrop · Linux gets desktop glyph");
-
-        var tdIos = new Device { Id = "td:ios", Name = "iPhone", Model = "Taildrop · iOS" };
-        Check(tdIos.DeviceKind == "phone" && tdIos.Glyph == "\uE8EA", "Taildrop · iOS gets phone glyph");
-
-        // Incoming Taildrop ask with empty peer id uses placeholder cleanly, while matching PeerId adopts.
-        var devices = new List<Device>();
-        var anonAsk = Ask("pluginreq:io.github.zheznanohana.taildrop:r1", "Taildrop", peerId: null);
-        DeviceRoster.Attach(devices, anonAsk);
-        Check(devices.Count == 1 && devices[0].ForAsk && devices[0].Protocol == "plugin:io.github.zheznanohana.taildrop",
-              "plugin ask without peer id creates placeholder under plugin protocol");
-
-        devices.Clear();
-        var peer = Peer("plugin:io.github.zheznanohana.taildrop:n1", "MacBook", "plugin:io.github.zheznanohana.taildrop", address: "");
-        devices.Add(peer);
-        var matchedAsk = Ask("pluginreq:io.github.zheznanohana.taildrop:r2", "MacBook", peerId: "plugin:io.github.zheznanohana.taildrop:n1");
-        DeviceRoster.Attach(devices, matchedAsk);
-        Check(devices.Count == 1 && ReferenceEquals(peer.Ask, matchedAsk),
-              "plugin ask with matching peer id attaches to discovered peer");
     }
 }
