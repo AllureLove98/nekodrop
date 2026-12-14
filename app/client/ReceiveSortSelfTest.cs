@@ -86,6 +86,21 @@ static class ReceiveSortSelfTest
                 && Path.GetFileNameWithoutExtension(p) == "live (1)" && File.Exists(p)), "Live Photo + converted JPG");
             Check(File.ReadAllText(existing) == Path.Combine("Pictures", "live.mov"), "no overwrite");
 
+            var old = Put(Path.Combine("Pictures", "race.jpg"));
+            var race = new[] { new List<string> { Put("race.jpg") }, new List<string> { Put("race (1).jpg") } };
+            Parallel.ForEach(race, paths => ReceiveFileClassifier.Organize(root, paths[0], paths, false, reserved));
+            Check(race.All(paths => Path.GetDirectoryName(paths[0]) == Path.Combine(root, "Pictures"))
+                && File.ReadAllText(race[0][0]) == "race.jpg" && File.ReadAllText(race[1][0]) == "race (1).jpg"
+                && File.ReadAllText(old) == Path.Combine("Pictures", "race.jpg"), "parallel numbering");
+
+            var longName = new string('x', 246) + "📷abc.jpg";
+            var original = Put(Path.Combine("Pictures", longName));
+            var large = new List<string> { Put(longName) };
+            ReceiveFileClassifier.Organize(root, large[0], large, false, reserved);
+            Check(large[0] == Path.Combine(root, "Pictures", new string('x', 246) + " (1).jpg")
+                && File.ReadAllText(large[0]) == longName && File.ReadAllText(original) == Path.Combine("Pictures", longName),
+                "long filename collision preserves surrogate pair boundary");
+
             var locked = new List<string> { Put("busy.heic"), Put("busy.mov") };
             using (File.OpenRead(locked[1]))
                 ReceiveFileClassifier.Organize(root, locked[0], locked, true);

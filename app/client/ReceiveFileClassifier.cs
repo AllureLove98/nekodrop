@@ -84,10 +84,33 @@ static class ReceiveFileClassifier
         throw new IOException("No available category directory.");
     }
 
+    static readonly object MoveGate = new();
+
+    static string NumberedName(string path, string suffix)
+    {
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path);
+        int limit = 255 - suffix.Length - ext.Length;
+        if (stem.Length > limit)
+        {
+            if (limit <= 0) throw new IOException("No room for a numbered filename.");
+            if (char.IsHighSurrogate(stem[limit - 1])) limit--;
+            stem = stem[..limit];
+        }
+        return stem + suffix + ext;
+    }
+
     // One history item may include a converted JPG, the original HEIC and a Live Photo movie.
     // Keep the paths accurate even if another process prevents a rollback.
     public static void Organize(string folder, string original, List<string> paths, bool live,
         IReadOnlySet<string>? reserved = null, string language = "en")
+    {
+        // Concurrent stored events can choose the same numbered destination.
+        lock (MoveGate) MoveGroup(folder, original, paths, live, reserved, language);
+    }
+
+    static void MoveGroup(string folder, string original, List<string> paths, bool live,
+        IReadOnlySet<string>? reserved, string language)
     {
         var before = paths.ToArray();
         int moved = 0;
@@ -103,8 +126,7 @@ static class ReceiveFileClassifier
             for (int n = 0; n < 10000; n++)
             {
                 var suffix = n == 0 ? "" : $" ({n})";
-                var destinations = before.Select(p => Path.Combine(target,
-                    Path.GetFileNameWithoutExtension(p) + suffix + Path.GetExtension(p))).ToArray();
+                var destinations = before.Select(p => Path.Combine(target, NumberedName(p, suffix))).ToArray();
                 if (destinations.Any(p => File.Exists(p) || Directory.Exists(p))) continue;
                 for (; moved < before.Length; moved++)
                 {
