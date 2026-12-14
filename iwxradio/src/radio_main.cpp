@@ -2244,7 +2244,7 @@ int main(int argc, char **argv) {
                    " packets in, " + std::to_string(sta->tx_packets()) + " out; frames to the AP " +
                    std::to_string(sta_submitted) + " submitted, " +
                    std::to_string(sta_acked) + " acknowledged, " + std::to_string(sta_failed) +
-                   " not (txBA " + (sta->tx_ba_active() ? "on" : "off") + ", BAs " + std::to_string(sta_tx_ba) +
+                   " not (txBA " + (sta->tx_ba_firmware() ? "firmware" : sta->tx_ba_active() ? "on" : "off") + ", BAs " + std::to_string(sta_tx_ba) +
                    ", txRate " + txr + "); from the AP " + std::to_string(r.data) + " data frames (" + std::to_string(r.unicast) + " unicast), " + std::to_string(r.amsdu) +
                    " A-MSDU, dropped " + std::to_string(r.undecrypted) + " undecrypted, " +
                    std::to_string(r.not_llc) + " not LLC, " + std::to_string(r.tap_failed) + " TAP; TAP writes " +

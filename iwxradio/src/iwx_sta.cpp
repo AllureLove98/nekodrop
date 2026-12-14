@@ -1280,6 +1280,14 @@ void IwxDevice::sta_leave() {
   _sta_aggq.queued = 0;
 }
 
+bool IwxDevice::sta_fw_ba() const {
+  // Discrete AX210 (Ty): TLC owns ADDBA. The 128-entry DMA fallback
+  // accepted the exchange on air but never produced a TX BA notification.
+  return _sta_tlc && gen3() && !use_mld() &&
+         cards::ty_tx_ba_offload(_hw_rev, _sta_aggq.count, _fw.has_capa(IWX_UCODE_TLV_CAPA_TLC_OFFLOAD),
+                                 cmd_version(IWX_DATA_PATH_GROUP, IWX_TLC_MNG_CONFIG_CMD));
+}
+
 bool IwxDevice::sta_tx_agg_setup() {
   if (!_sta_sta_added || !_sta_assoc || !_sta_aggq.count || _fw_error) return false;
   if (_sta_agg_queue_enabled) return true;
@@ -1339,7 +1347,7 @@ bool IwxDevice::sta_tx_agg_flush() {
 }
 
 int IwxDevice::sta_transmit_agg(const uint8_t *frame, size_t len, bool encrypt, bool kick) {
-  if (!_sta_agg_queue_enabled || !_sta_agg_active || _fw_error) return -1;
+  if (!sta_tx_agg_ready() || _fw_error) return -1;
   TxRate rate;
   if (_sta_tlc) {
     rate.kind = TxRate::Auto;
@@ -1356,7 +1364,7 @@ int IwxDevice::sta_transmit_agg(const uint8_t *frame, size_t len, bool encrypt, 
 }
 
 void IwxDevice::sta_kick_tx_agg() {
-  if (!_sta_agg_queue_enabled || !_sta_agg_active || _fw_error) return;
+  if (!sta_tx_agg_ready() || _fw_error) return;
   plat_fence();
   wr(IWX_HBUS_TARG_WRPTR, (_sta_aggq.qid << 16) | _sta_aggq.cur);
 }
