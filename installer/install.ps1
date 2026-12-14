@@ -922,6 +922,7 @@ if ("$Modules".Trim() -eq 'auto') {
   $Modules = $auto.Spec
   "  modules: $($auto.Why)"
 }
+if ($lanShareOnly) { $Modules = (Get-LanShareModules $Modules) -join ',' }
 $moduleSet = Resolve-NekoModules $Modules
 "  modules: $(if ($moduleSet.Chosen) { $moduleSet.Chosen -join ', ' } else { '(none)' })"
 Step "copy to $Target" {
@@ -962,6 +963,11 @@ Step "copy to $Target" {
   # Record which modules are on for the client (Modules.cs) and the plugin store.
   $modulesJson = [ordered]@{ modules = @($moduleSet.Chosen) } | ConvertTo-Json -Compress
   [IO.File]::WriteAllText((Join-Path $Target 'modules.json'), $modulesJson, (New-Object Text.UTF8Encoding $false))
+  if ($lanShareOnly) {
+    [IO.File]::WriteAllText((Join-Path $Target 'lan-share-only'), 'Intel AC 3165: Windows native Wi-Fi; LAN share protocols only; AirDrop radio disabled.' + [Environment]::NewLine, (New-Object Text.UTF8Encoding $false))
+  } else {
+    Remove-Item -LiteralPath (Join-Path $Target 'lan-share-only') -Force -ErrorAction SilentlyContinue
+  }
   # shell\ in the stage holds signtool.exe and its side-by-side SDK DLLs (~5.6 MB)
   # used only while installing below; the client only needs nekodrop-shell.msix.
   $srcMsix = Join-Path $Source 'shell\nekodrop-shell.msix'
@@ -1008,6 +1014,10 @@ Step "copy to $Target" {
   }
 }
 
+if ($lanShareOnly) {
+  'Driver'
+  '  skipped: Intel AC 3165 remains bound to the Windows vendor driver; no AWDL/register-proxy driver, WinUSB driver, or signing certificate is installed.'
+} else {
 'Driver'
 $driver = Join-Path $Target 'driver'
 # The WinUSB package for the USB adapters. Optional in the stage: a PCI-only
@@ -1127,10 +1137,15 @@ Step 'add the driver packages to the store (binds nothing)' {
   }
 }
 
+}
 'Network'
-Step "nekodrop's own TAP adapter (DHCP) for Wi-Fi beside AirDrop" {
-  try { & "$Source\setup-tap.ps1" -TapSetup "$Source\tap-windows.exe" | Out-Host }
-  catch { "    TAP adapter not ready ($($_.Exception.Message)); concurrent mode will fall back to on-demand" }
+if ($lanShareOnly) {
+  '  TAP adapter skipped: LAN share protocols use the existing Windows network interface.'
+} else {
+  Step "nekodrop's own TAP adapter (DHCP) for Wi-Fi beside AirDrop" {
+    try { & "$Source\setup-tap.ps1" -TapSetup "$Source\tap-windows.exe" | Out-Host }
+    catch { "    TAP adapter not ready ($($_.Exception.Message)); concurrent mode will fall back to on-demand" }
+  }
 }
 Step 'firewall: AirDrop (link-local), OPPO Share, LocalSend, Quick Share, Huawei and Xiaomi Share (local subnet)' {
   Get-NetFirewallRule -Group $FirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -1170,10 +1185,53 @@ Step 'firewall: AirDrop (link-local), OPPO Share, LocalSend, Quick Share, Huawei
   New-NetFirewallRule @lan -DisplayName 'nekodrop Huawei Share discovery' -Protocol UDP -LocalPort 5684 | Out-Null
   # Xiaomi Share / ShareMe (experimental, opt-in): QR-paired TCP control and file host.
   New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi Share' -Protocol TCP -LocalPort '38181-38200' | Out-Null
+  New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi Share discovery' -Protocol UDP -LocalPort 5353 | Out-Null
   # HyperOS phones connect back to a UDP and a TCP port that the worker picks for each transfer (#487).
   $xiaomiExe = Join-Path $Target 'nekodrop-xiaomi.exe'
   if (Test-Path -LiteralPath $xiaomiExe) {
     New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi HyperOS receiver' -Program $xiaomiExe | Out-Null
+  }
+}
+
+
+if ($lanShareOnly) {
+  Step 'keep AirDrop off and preserve its previous mode for a later supported-card install' {
+    $configPath = Join-Path $LogDir 'service.json'
+    $backupPath = Join-Path $LogDir 'lan-share-only.previous-mode'
+    if (Test-Path -LiteralPath $configPath) {
+      $serviceConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+      if ($null -eq $serviceConfig) { $serviceConfig = [pscustomobject]@{} }
+      $previousMode = [string]$serviceConfig.Mode
+    } else {
+      $serviceConfig = [pscustomobject]@{}
+      $previousMode = 'Concurrent'
+    }
+    if ($previousMode -notin @('Concurrent', 'OnDemand', 'Off')) { $previousMode = 'Concurrent' }
+    if (-not (Test-Path -LiteralPath $backupPath)) {
+      [IO.File]::WriteAllText($backupPath, $previousMode, (New-Object Text.UTF8Encoding $false))
+    }
+    $serviceConfig | Add-Member -MemberType NoteProperty -Name Mode -Value 'Off' -Force
+    $tmp = $configPath + '.tmp'
+    [IO.File]::WriteAllText($tmp, ($serviceConfig | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding $false))
+    Move-Item -LiteralPath $tmp -Destination $configPath -Force
+  }
+} elseif ($wasLanShareOnly) {
+  Step 'restore the AirDrop mode saved before LAN-share-only installation' {
+    $configPath = Join-Path $LogDir 'service.json'
+    $backupPath = Join-Path $LogDir 'lan-share-only.previous-mode'
+    if (Test-Path -LiteralPath $backupPath) {
+      $previousMode = (Get-Content -LiteralPath $backupPath -Raw).Trim()
+      if ($previousMode -notin @('Concurrent', 'OnDemand', 'Off')) { throw "invalid saved AirDrop mode: $previousMode" }
+      $serviceConfig = if (Test-Path -LiteralPath $configPath) {
+        Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+      } else { [pscustomobject]@{} }
+      if ($null -eq $serviceConfig) { $serviceConfig = [pscustomobject]@{} }
+      $serviceConfig | Add-Member -MemberType NoteProperty -Name Mode -Value $previousMode -Force
+      $tmp = $configPath + '.tmp'
+      [IO.File]::WriteAllText($tmp, ($serviceConfig | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding $false))
+      Move-Item -LiteralPath $tmp -Destination $configPath -Force
+      Remove-Item -LiteralPath $backupPath -Force
+    }
   }
 }
 
