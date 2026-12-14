@@ -88,6 +88,58 @@ function Get-WinUsbCardHardwareId {
   return $null
 }
 
+# Realtek USB Wi-Fi adapters power on in "driver CD" mode (USB\VID_0BDA&PID_1A2B)
+# and must be switched to the Wi-Fi function before any driver binds them. The
+# vendor driver does this when it loads; while the card is taken by WinUSB there
+# is no vendor driver to do it, so a power cycle leaves only the virtual CD.
+# Ejecting the CD is the mode switch (usb_modeswitch's StandardEject for
+# 0bda:1a2b): lock the volume, dismount it, then IOCTL_STORAGE_EJECT_MEDIA. A bare
+# eject without dismount stalls. Returns $true once the Wi-Fi function appears.
+function Switch-RealtekCdMode {
+  $cd = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+        Where-Object { $_.InstanceId -match '^USB\\VID_0BDA&PID_1A2B(?=&|\\|$)' }
+  if (-not $cd) { return $false }
+  $drive = (Get-CimInstance Win32_CDROMDrive -ErrorAction SilentlyContinue |
+            Where-Object { $_.PNPDeviceID -like 'USBSTOR\CDROM&VEN_RTK&PROD_DRIVER_STORAGE*' } |
+            Select-Object -First 1).Drive
+  if (-not $drive) {
+    $letter = (Get-Volume -ErrorAction SilentlyContinue |
+               Where-Object { $_.DriveType -eq 'CD-ROM' -and $_.DriveLetter } |
+               Select-Object -First 1).DriveLetter
+    if ($letter) { $drive = "${letter}:" }
+  }
+  if (-not $drive) {
+    Write-Warning 'Realtek driver CD is present but has no drive letter; cannot switch it to Wi-Fi mode.'
+    return $false
+  }
+  if (-not ('NekoDrop.UsbCdMode' -as [type])) {
+    Add-Type -Namespace NekoDrop -Name UsbCdMode -MemberDefinition '
+[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inb, uint insz, IntPtr outb, uint outsz, out uint ret, IntPtr ov);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool CloseHandle(IntPtr h);
+'
+  }
+  $h = [NekoDrop.UsbCdMode]::CreateFileW("\\.\$drive", 3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+  if ($h -eq [IntPtr]::Zero -or $h -eq [IntPtr](-1)) {
+    Write-Warning "Cannot open the Realtek driver CD ($drive) to switch it to Wi-Fi mode."
+    return $false
+  }
+  $ret = 0
+  [NekoDrop.UsbCdMode]::DeviceIoControl($h, 0x90018, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$ret, [IntPtr]::Zero) | Out-Null
+  [NekoDrop.UsbCdMode]::DeviceIoControl($h, 0x90020, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$ret, [IntPtr]::Zero) | Out-Null
+  [NekoDrop.UsbCdMode]::DeviceIoControl($h, 0x2D4808, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, [ref]$ret, [IntPtr]::Zero) | Out-Null
+  [NekoDrop.UsbCdMode]::CloseHandle($h) | Out-Null
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline) {
+    if (Get-WinUsbCard) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  return [bool](Get-WinUsbCard)
+}
+
 function Show-WifiCardDriver {
   $card = Get-WifiCard
   if (-not $card) { 'No supported Intel Wi-Fi card found.'; return }
