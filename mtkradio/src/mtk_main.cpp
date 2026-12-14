@@ -1095,7 +1095,8 @@ int main(int argc, char **argv) {
                 const uint16_t ssn = peers.peek_next_qos_seq(frame + 4);
                 const size_t rlen = awdl::build_addba_request(
                     req.data(), frame + 4, own_mac.data(), kAwdlBssid, ++tx_addba_token, 0, 64,
-                    ssn, static_cast<uint16_t>((++mgmt_seq) & 0x0fffu), dev.is_mt7922());
+                    ssn, static_cast<uint16_t>((++mgmt_seq) & 0x0fffu),
+                    dev.is_mt7922() || dev.chip_id() == 0x7920);
                 const bool to_sched_addba = peers.has_known_schedule(frame + 4, now);
                 bool queued_addba = false;
                 if (to_sched_addba && unicast_q.size() < kUnicastQueueMax) {
@@ -1115,7 +1116,7 @@ int main(int argc, char **argv) {
                * QoS A-MSDU (<= 3839 B) when HW TX BA is active. Zero added latency: only
                * combines frames already queued in awdl_tx_q. */
               bool coalesced_amsdu = false;
-              if (dev.is_mt7922() && peer_ba_now && awdl_tx_q.size() >= 2) {
+              if ((dev.is_mt7922() || dev.chip_id() == 0x7920) && peer_ba_now && awdl_tx_q.size() >= 2) {
                 const uint8_t *f2 = nullptr;
                 size_t l2 = 0;
                 mtk::TxParams p2{};
