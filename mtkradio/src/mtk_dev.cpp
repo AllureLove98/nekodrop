@@ -3001,7 +3001,7 @@ bool MtkDevice::transmit(const uint8_t *frame, size_t len, const TxParams &param
 
   /* Pace TX BA frames to kTxBaTokenSlots in-flight tokens with dedicated DMA payload pages
    * so high-rate SHM bursts never overwrite in-flight A-MPDU payloads. */
-  const bool paced = use_tx_ba && (is_mt7922() || _chip_id == 0x7920);
+  const bool paced = use_tx_ba && is_mt7922();
   size_t ba_slot = 0;
   uint16_t token = 0;
   if (paced) {
