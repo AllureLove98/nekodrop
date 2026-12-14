@@ -41,6 +41,23 @@ $WifiChips = @{
   '8086:2720' = @('intel-fw', 'Intel QnJ')
   '8086:2726' = @('intel-fw', 'Intel SnJ')
   '8086:2729' = @('intel-fw', 'Intel Ma (Meteor Lake CNVi)')
+  # Intel cards before the AX200 generation (Linux iwlwifi's 7000/8000/9000 device
+  # IDs): upstream has firmware, but loading it and the queues work differently.
+  '8086:08B1' = @('intel-old', 'Intel Wireless-AC 7260')
+  '8086:08B2' = @('intel-old', 'Intel Wireless-AC 7260')
+  '8086:08B3' = @('intel-old', 'Intel Wireless-AC 3160')
+  '8086:08B4' = @('intel-old', 'Intel Wireless-AC 3160')
+  '8086:095A' = @('intel-old', 'Intel Wireless-AC 7265')
+  '8086:095B' = @('intel-old', 'Intel Wireless-AC 7265')
+  '8086:3165' = @('intel-old', 'Intel Wireless-AC 3165')
+  '8086:3166' = @('intel-old', 'Intel Wireless-AC 3165')
+  '8086:24FB' = @('intel-old', 'Intel Wireless-AC 3168')
+  '8086:24F3' = @('intel-old', 'Intel Wireless-AC 8260')
+  '8086:24F4' = @('intel-old', 'Intel Wireless-AC 8260')
+  '8086:24FD' = @('intel-old', 'Intel Wireless-AC 8265')
+  '8086:2526' = @('intel-old', 'Intel Wireless-AC 9260')
+  '8086:9DF0' = @('intel-old', 'Intel Wireless-AC 9560 (8th/9th gen Core)')
+  '8086:A370' = @('intel-old', 'Intel Wireless-AC 9560 (8th/9th gen Core)')
   # Intel Wi-Fi 7 (Linux iwlwifi's Bz/Gl/Sc device IDs): BE200 and the
   # BE201-class FM radio are experimental (Concurrent and on-demand).
   '8086:272B' = @('intel-be-exp', 'Intel BE200 (Wi-Fi 7)')
@@ -109,6 +126,7 @@ $WifiKinds = @{
   'supported-rtw89' = @('supported by nekodrop (on-demand AirDrop, built-in RTL8922AE backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers.')
   'supported-rtl-usb' = @('supported by nekodrop (on-demand AirDrop, USB WinUSB backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the adapter only during AirDrop transfers.')
   'intel-fw'      = @('not supported: its firmware is not shipped upstream', 'nekodrop runs the Intel cards whose firmware ForbiddenItlwm ships (API 68); this one has none there.')
+  'intel-old'     = @('not supported: an older Intel generation that needs a separate radio driver', 'Adding its ID is not enough, so nekodrop has no plan for it. An Intel AX200 or AX210 works if the laptop accepts another card.')
   'intel-be-exp'  = @('supported by nekodrop (experimental, Concurrent Wi-Fi beside AirDrop or on-demand)', 'Joins Wi-Fi beside AirDrop or runs on demand while Windows keeps Wi-Fi. Please post a diagnostic report in an issue whether it works or not.')
   'intel-be211'   = @('not supported: Intel BE211 uses an unported WH radio', 'The BE211 needs different firmware from the BE201 despite sharing PCI ID 8086:A840.')
   'intel-be'      = @('not supported: this Intel Wi-Fi 7 card is not ported yet', 'Among Intel Wi-Fi 7 cards nekodrop runs only the BE200, the BE201 and the Panther Lake BE211, all experimental; others need a port (docs/BE200.md).')
@@ -451,6 +469,7 @@ if ($SelfTest) {
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1', 'intel-be-exp', 'Intel BE201 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE201 320MHz'),
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00948086&REV_10\3&1', 'supported', 'Intel AX211 (Wi-Fi 6E, CNVi)', 'Intel(R) Wi-Fi 6E AX211 160MHz'),
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1', 'intel-be211', 'Intel BE211 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE211 320MHz'),
+    @('PCI\VEN_8086&DEV_24FD&SUBSYS_10108086&REV_78\4&1', 'intel-old', 'Intel Wireless-AC 8265'),
     @('PCI\VEN_8086&DEV_1234&SUBSYS_00008086\4&1', 'intel-other', 'Intel 1234 (not in nekodrop''s table)'),
     @('PCI\VEN_10EC&DEV_C852&SUBSYS_C85210EC&REV_00\4&1&0&00E8', 'supported-rtl', 'Realtek RTL8852CE'),
     @('pci\ven_10ec&dev_c852&subsys_c85210ec', 'supported-rtl', 'Realtek RTL8852CE'),

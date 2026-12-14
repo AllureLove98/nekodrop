@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased
+
+- **安装程序认得老款 Intel 网卡了**（[#495](https://github.com/zheznanohana/nekodrop/issues/495)，感谢 @dcc2026）：7260 / 3160 / 7265 / 3165 / 3168 / 8260 / 8265 / 9260 和 8–9 代平台的 9560，以前只显示一串编号，还说「有固件就能加上」。现在会写出型号，并说明这几代需要另写驱动，目前没有适配计划。 / **Setup now recognizes older Intel cards** (#495, thanks @dcc2026). The 7260, 3160, 7265, 3165, 3168, 8260, 8265, 9260 and the 9560 in 8th/9th gen PCs were shown only as a device number, with a note that they could be added if firmware exists. Setup now names the card and says that these generations need a separate driver, which is not planned.
+
 ## v3.2.0 (Stable / 稳定版)
 
 > 新的稳定版，替代 `v3.1.11`。直接覆盖安装即可升级，原来的设置和模块都会保留。 / New **Stable**, superseding `v3.1.11`. Install over your current version; your settings and modules are kept.
