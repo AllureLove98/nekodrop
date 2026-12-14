@@ -521,6 +521,35 @@ public static partial class MediaHelper
         catch (Exception) { return null; }
     }
 
+    internal const int MaxPreviewBytes = 2 * 1024 * 1024;
+
+    static async Task<byte[]?> FetchPreviewBytesAsync(HttpRequestMessage request)
+    {
+        // ResponseHeadersRead leaves body reads outside HttpClient.Timeout.
+        using var timeout = new CancellationTokenSource(ThumbHttp.Timeout);
+        using var response = await ThumbHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (!response.IsSuccessStatusCode) return null;
+        return await ReadPreviewBytesAsync(response.Content, timeout.Token);
+    }
+
+    internal static async Task<byte[]?> ReadPreviewBytesAsync(HttpContent content, CancellationToken token)
+    {
+        if (content.Headers.ContentLength > MaxPreviewBytes) return null;
+        // The caller disposes the content and its stream together.
+        var stream = await content.ReadAsStreamAsync(token);
+        using var data = new MemoryStream();
+        var buffer = new byte[16384];
+        while (true)
+        {
+            // Probe one byte past the limit even when the decoded length is unknown.
+            int remaining = MaxPreviewBytes - (int)data.Length;
+            int read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining + 1)), token);
+            if (read > remaining) return null;
+            if (read == 0) return data.ToArray();
+            data.Write(buffer, 0, read);
+        }
+    }
+
     static async Task<string?> FetchYoutubeThumb16x9Async(string videoId)
     {
         try
@@ -534,10 +563,9 @@ public static partial class MediaHelper
             {
                 try
                 {
-                    using var res = await ThumbHttp.GetAsync($"https://i.ytimg.com/vi/{videoId}/{variant}");
-                    if (!res.IsSuccessStatusCode) continue;
-                    var bytes = await res.Content.ReadAsByteArrayAsync();
-                    if (bytes.Length < 1000 || bytes.Length > 2 * 1024 * 1024 || bytes[0] != 0xFF || bytes[1] != 0xD8) continue;
+                    using var request = new HttpRequestMessage(HttpMethod.Get, $"https://i.ytimg.com/vi/{videoId}/{variant}");
+                    var bytes = await FetchPreviewBytesAsync(request);
+                    if (bytes is null || bytes.Length < 1000 || bytes[0] != 0xFF || bytes[1] != 0xD8) continue;
                     var tmp = target + ".tmp";
                     await File.WriteAllBytesAsync(tmp, bytes);
                     File.Move(tmp, target, overwrite: true);
@@ -641,10 +669,8 @@ public static partial class MediaHelper
             if (File.Exists(target) && new FileInfo(target).Length > 1000) return target;
             using var req = new HttpRequestMessage(HttpMethod.Get, imgUrl);
             if (!string.IsNullOrEmpty(referer)) req.Headers.Referrer = new Uri(referer);
-            using var res = await ThumbHttp.SendAsync(req);
-            if (!res.IsSuccessStatusCode) return null;
-            var bytes = await res.Content.ReadAsByteArrayAsync();
-            if (bytes.Length < 1000 || bytes.Length > 2 * 1024 * 1024) return null;
+            var bytes = await FetchPreviewBytesAsync(req);
+            if (bytes is null || bytes.Length < 1000) return null;
             var isJpg = bytes[0] == 0xFF && bytes[1] == 0xD8;
             var isPng = bytes[0] == 0x89 && bytes[1] == 0x50;
             if (!isJpg && !isPng) return null;
