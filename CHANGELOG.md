@@ -6,6 +6,10 @@
 
 ---
 
+## Unreleased / 未发布
+
+- **Intel Wireless-AC 3165：增加 LAN-share-only 安装模式**：识别 `8086:3165`，保留 Windows 原生 Wi-Fi 驱动，不安装 AirDrop/AWDL 接管驱动或 TAP 网卡，并自动启用小米互传模块。该模式不代表 AC 3165 支持 AirDrop。 / **Intel Wireless-AC 3165: add a LAN-share-only install mode**: detects `8086:3165`, keeps the native Windows Wi-Fi driver, skips AirDrop/AWDL takeover and the TAP adapter, and enables Xiaomi Share. This does not add AirDrop support to AC 3165.
+
 ## v3.2.0 (Stable / 稳定版)
 
 > 新的稳定版，替代 `v3.1.11`。直接覆盖安装即可升级，原来的设置和模块都会保留。 / New **Stable**, superseding `v3.1.11`. Install over your current version; your settings and modules are kept.
