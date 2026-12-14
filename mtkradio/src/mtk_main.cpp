@@ -404,7 +404,7 @@ int main(int argc, char **argv) {
    * timesharing and scans never stall the radio for seconds. MT7921 (0x7961)
    * needs > 500 ms when entering a new 80 MHz calibration subband (e.g. ch 36 /
    * 52 / 100 / 116 / 132), and timing out early causes overlapping switches (#72). */
-  const bool is_mt7921 = (dev.chip_id() == 0x7961);
+  const bool is_mt7921 = (dev.chip_id() == 0x7961 || dev.chip_id() == 0x7920);
   dev.move_timeout_ms = is_mt7921 ? 1500u : 500u;
   dev.sta_cmd_timeout_ms = is_mt7921 ? 1000u : 500u;
 
@@ -1082,7 +1082,7 @@ int main(int argc, char **argv) {
           uint16_t next_qos_seq = (is_unicast && flen >= 10) ? peers.current_qos_seq(frame + 4) : 0u;
           if (is_data && is_unicast) {
             last_awdl_data_us = now;
-            if (!no_block_ack && dev.is_mt7922() && flen >= 24) {
+            if (!no_block_ack && (dev.is_mt7922() || dev.chip_id() == 0x7920) && flen >= 24) {
               const bool peer_ba_now = dev.peer_tx_ba_active(frame + 4, 0);
               if (peer_ba_now) {
                 peers.note_tx_ba_enabled(frame + 4);
@@ -1095,7 +1095,8 @@ int main(int argc, char **argv) {
                 const uint16_t ssn = peers.peek_next_qos_seq(frame + 4);
                 const size_t rlen = awdl::build_addba_request(
                     req.data(), frame + 4, own_mac.data(), kAwdlBssid, ++tx_addba_token, 0, 64,
-                    ssn, static_cast<uint16_t>((++mgmt_seq) & 0x0fffu), true);
+                    ssn, static_cast<uint16_t>((++mgmt_seq) & 0x0fffu),
+                    dev.is_mt7922() || dev.chip_id() == 0x7920);
                 const bool to_sched_addba = peers.has_known_schedule(frame + 4, now);
                 bool queued_addba = false;
                 if (to_sched_addba && unicast_q.size() < kUnicastQueueMax) {
@@ -1115,7 +1116,7 @@ int main(int argc, char **argv) {
                * QoS A-MSDU (<= 3839 B) when HW TX BA is active. Zero added latency: only
                * combines frames already queued in awdl_tx_q. */
               bool coalesced_amsdu = false;
-              if (peer_ba_now && awdl_tx_q.size() >= 2) {
+              if ((dev.is_mt7922() || dev.chip_id() == 0x7920) && peer_ba_now && awdl_tx_q.size() >= 2) {
                 const uint8_t *f2 = nullptr;
                 size_t l2 = 0;
                 mtk::TxParams p2{};
@@ -1211,7 +1212,7 @@ int main(int argc, char **argv) {
               !no_block_ack && is_data && is_unicast && peers.has_known_schedule(frame + 4, now);
           if (to_sched_peer) {
             if (unicast_q.size() >= kUnicastQueueMax) {
-              if (dev.is_mt7922()) break; /* a dropped frame would leave a Block Ack gap */
+              if (dev.is_mt7922() || dev.chip_id() == 0x7920) break; /* a dropped frame would leave a Block Ack gap */
               unicast_q.pop_front();
             }
             unicast_q.push_back({std::vector<uint8_t>(frame, frame + flen), tx_params});

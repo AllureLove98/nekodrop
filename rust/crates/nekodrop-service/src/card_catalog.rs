@@ -595,7 +595,7 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             "MediaTek",
             "MT7920",
             ChipKind::Mt792x,
-            AdapterCapabilities::MTK_ONDEMAND,
+            AdapterCapabilities::MTK_CONCURRENT,
             MTK_RADIO_PROVIDERS,
             None,
         ),
@@ -943,7 +943,7 @@ pub fn manual_profile(instance_or_hw_id: &str, model_key: &str) -> Option<Adapte
     };
     let caps = if chip == ChipKind::Mt7927 {
         AdapterCapabilities::MT7927
-    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7920" | "7961" | "0608") {
+    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7961" | "0608") {
         AdapterCapabilities::MTK_ONDEMAND
     } else {
         m.capabilities
@@ -1248,7 +1248,7 @@ mod tests {
         assert!(manual_profile(r"PCI\VEN_14C3&DEV_7925", "mt7927").is_none());
 
         let m7920 = manual_profile(r"PCI\VEN_14C3&DEV_7920", "mt7922").unwrap();
-        assert_eq!(m7920.capabilities, AdapterCapabilities::MTK_ONDEMAND);
+        assert_eq!(m7920.capabilities, AdapterCapabilities::MTK_CONCURRENT);
 
         // MT7921 on-demand downgrade when chosen via mt7922 model
         let m7961 = manual_profile(r"PCI\VEN_14C3&DEV_7961", "mt7922").unwrap();
