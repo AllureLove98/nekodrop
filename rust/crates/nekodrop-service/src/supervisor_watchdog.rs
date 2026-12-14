@@ -534,6 +534,25 @@ impl Supervisor {
         }
         parsed
     }
+    /// awdld found no IPv6 on awdl0: says why in the log, and starts again once mended (#504).
+    fn repair_awdl_ipv6(&self) {
+        let epoch = {
+            let mut s = self.lock();
+            if std::mem::replace(&mut s.rt.ipv6_checked, true) {
+                return;
+            }
+            s.rt.epoch
+        };
+        let (hw, inner) = (self.hw.clone(), self.inner.clone());
+        self.hw.background(Box::new(move || {
+            let state = hw.repair_awdl_ipv6();
+            let mut s = inner.lock().unwrap_or_else(|e| e.into_inner());
+            s.note(crate::awdl_ipv6::message(state));
+            if state == crate::awdl_ipv6::Ipv6::Repaired && s.rt.epoch == epoch {
+                s.relaunch()
+            }
+        }));
+    }
     pub fn tick(&self, now: Instant) {
         let _gate = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         let before = self.snapshot();
@@ -568,6 +587,8 @@ impl Supervisor {
             ));
             if output.radio {
                 self.ingest_radio_line(&output.line, now);
+            } else if crate::awdl_ipv6::is_missing(&output.line) {
+                self.repair_awdl_ipv6();
             }
         }
         let (need, check) = {

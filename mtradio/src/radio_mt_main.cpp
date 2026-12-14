@@ -58,6 +58,7 @@
 #include "pipe_server.h"
 #include "radio_link.h"
 #include "rx_ba_reorder.h"
+#include "wifi_scan_policy.h"
 #include "wifi_sta.h"
 
 namespace {
@@ -1052,7 +1053,7 @@ private:
     for (size_t i = 0; i + 2 <= n;) {
       const uint8_t id = ies[i], l = ies[i + 1];
       if (i + 2 + l > n) break;
-      if (id == 0 && l <= 32) b.ssid.assign(reinterpret_cast<const char *>(ies + i + 2), l);
+      if (id == 0) wifi_scan::note_ssid(b.ssid, ies + i + 2, l);
       else if ((id == 3 || id == 61) && l >= 1 && ies[i + 2]) ch = ies[i + 2];
       i += 2 + l;
     }

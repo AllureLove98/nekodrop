@@ -1165,6 +1165,13 @@ if ($netProfiles.Count) {
   W ''
 }
 
+# AirDrop runs over IPv6 on awdl0 alone (#504).
+$v6Off = [uint32](Try-Get { (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters' -Name DisabledComponents -ErrorAction Stop).DisabledComponents -band 0xffffffffL })
+W ('IPv6 in Windows: {0} (DisabledComponents 0x{1:x})' -f $(if ($v6Off -band 0x10) { 'TURNED OFF, AirDrop cannot work' } else { 'on' }), $v6Off)
+$v6Bind = @(Try-Get { Get-NetAdapterBinding -Name awdl0 -ComponentID ms_tcpip6 -ErrorAction Stop } | Where-Object { $_ })
+if ($v6Bind.Count) { W "IPv6 on awdl0: $(if ($v6Bind[0].Enabled) { 'on' } else { 'TURNED OFF, AirDrop cannot work' })" }
+W ''
+
 W '## Sleep / wake'
 W ''
 W 'Recent Windows power transitions (up to 20 in 3 days). Compare with the time Wi-Fi or file transfers slowed down. Missing events do not rule out sleep.'

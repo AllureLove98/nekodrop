@@ -111,6 +111,7 @@ pub trait HardwareBackend: Send + Sync {
         cancel: &dyn Fn() -> bool,
     ) -> bool;
     fn sync_wake(&self, c: &CardInfo, cancel: &dyn Fn() -> bool);
+    fn repair_awdl_ipv6(&self) -> crate::awdl_ipv6::Ipv6;
     fn tap(&self) -> Option<Adapter>;
     fn station(
         &self,
@@ -196,6 +197,8 @@ struct SupervisorRuntime {
     rows: Vec<WifiAp>,
     scan_at: Option<Instant>,
     scan_start: Option<Instant>,
+    /// awdl0's missing IPv6 was looked into once since the service started (#504).
+    ipv6_checked: bool,
     pending_join: Option<Value>,
     pending_scan: Option<String>,
     scan_count: u8,
@@ -257,6 +260,7 @@ impl SupervisorRuntime {
             rows: vec![],
             scan_at: None,
             scan_start: None,
+            ipv6_checked: false,
             pending_join: None,
             pending_scan: None,
             scan_count: 0,

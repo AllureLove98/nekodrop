@@ -44,6 +44,7 @@
 #include "sta_yield.h"
 #include "awdl_schedule.h"
 #include "iwx.h"
+#include "wifi_scan_policy.h"
 #include "wifi_sta.h"
 #include "pipe_server.h"
 #include "radio_backend.h"
@@ -782,7 +783,7 @@ int main(int argc, char **argv) {
           for (size_t i = 0; i + 2 <= ies_len;) {
             const uint8_t id = ies[i], n = ies[i + 1];
             if (i + 2 + n > ies_len) break;
-            if (id == 0 && n <= 32) b.ssid.assign(reinterpret_cast<const char *>(ies + i + 2), n);
+            if (id == 0) wifi_scan::note_ssid(b.ssid, ies + i + 2, n);
             else if ((id == 3 || id == 61) && n >= 1 && ies[i + 2]) ch = ies[i + 2];
             i += 2 + n;
           }

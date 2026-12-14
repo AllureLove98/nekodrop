@@ -55,6 +55,7 @@
 #include "plat.h"
 #include "radio_link.h"
 #include "rx_ba_reorder.h"
+#include "wifi_scan_policy.h"
 #include "wifi_sta.h"
 
 namespace {
@@ -578,6 +579,19 @@ int main(int argc, char **argv) {
     std::map<uint8_t, std::pair<uint64_t, uint64_t>> heard;
   } scan;
 
+  /* A scan asked for while the station is joining (see wifi_scan::must_wait). */
+  struct {
+    bool waiting = false, background = false;
+    std::vector<uint8_t> ssid;
+    uint64_t asked_us = 0;
+  } held_scan;
+
+  /* The MT7922 firmware passes beacons and probe responses to the host only in
+   * sniffer mode, which is on for scans alone. Without it a join waited 3 s for a
+   * beacon it could not hear and then asked for neither HT nor VHT: 54 Mb/s at
+   * most, no A-MPDU (#496, #503). */
+  bool listen_sniffer = false;
+
   auto station_on_air = [&]() -> bool { return sta && sta_dev && sta_dev->joined(); };
 
   auto note_bss = [&](const mtk::RxFrame &f) {
@@ -605,7 +619,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i + 2 <= n;) {
       const uint8_t id = ies[i], l = ies[i + 1];
       if (i + 2 + l > n) break;
-      if (id == 0 && l <= 32) b.ssid.assign(reinterpret_cast<const char *>(ies + i + 2), l);
+      if (id == 0) wifi_scan::note_ssid(b.ssid, ies + i + 2, l);
       else if ((id == 3 || id == 61) && l >= 1 && ies[i + 2]) ch = ies[i + 2];
       i += 2 + l;
     }
@@ -644,6 +658,7 @@ int main(int argc, char **argv) {
     for (uint8_t c = 149; c <= 165; c += 4) scan.channels.push_back(c);
     // The MT792x Concurrent station can join only 5 GHz; probing 2.4 GHz
     // here would waste off-channel time producing results the service discards.
+    listen_sniffer = false; /* finish_scan() turns it off */
     if (!dev.set_sniffer(true)) {
       scan.active = false;
       log_line("scan: firmware did not acknowledge sniffer mode");
@@ -651,6 +666,33 @@ int main(int argc, char **argv) {
       return;
     }
     log_line("event: scan-started");
+  };
+
+  auto station_joining = [&]() -> bool {
+    if (!station_on_air()) return false;
+    const WifiStation::State st = sta->state();
+    return st == WifiStation::State::Listening || st == WifiStation::State::Authenticating ||
+           st == WifiStation::State::Associating || st == WifiStation::State::Handshake;
+  };
+
+  auto start_held_scan = [&]() {
+    if (!held_scan.waiting || scan.active) return;
+    const bool running = station_on_air() && sta->state() == WifiStation::State::Running;
+    const uint64_t running_for = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - running_since).count());
+    if (wifi_scan::must_wait(station_joining(), running, running_for, now_us() - held_scan.asked_us))
+      return;
+    held_scan.waiting = false;
+    start_scan(held_scan.ssid, held_scan.background);
+  };
+
+  auto update_listen_sniffer = [&]() {
+    if (!dev.is_mt7922() || scan.active) return;
+    const bool want = station_on_air() && sta->state() == WifiStation::State::Listening;
+    if (want == listen_sniffer) return;
+    listen_sniffer = want;
+    if (!dev.set_sniffer(want))
+      log_fmt("station: firmware did not %s sniffer mode", want ? "enter" : "leave");
   };
 
   auto restore_awdl_channel = [&]() {
@@ -860,10 +902,7 @@ int main(int argc, char **argv) {
     if (station_on_air()) {
       const uint8_t s = sta_dev->channel();
       const WifiStation::State st = sta->state();
-      const bool joining = st == WifiStation::State::Listening ||
-                           st == WifiStation::State::Authenticating ||
-                           st == WifiStation::State::Associating ||
-                           st == WifiStation::State::Handshake;
+      const bool joining = station_joining();
       if (s == awdl_channel) {
         want_w = width;
       } else if (joining) {
@@ -941,7 +980,10 @@ int main(int argc, char **argv) {
       if (c.type == kStaEthernet) {
         if (sta) sta->on_ethernet(c.payload.data(), c.payload.size());
       } else if (c.type == kScanRequest || c.type == kBackgroundScan) {
-        start_scan(c.payload, c.type == kBackgroundScan);
+        held_scan.waiting = true;
+        held_scan.background = c.type == kBackgroundScan;
+        held_scan.ssid = c.payload;
+        held_scan.asked_us = now_us();
       } else if (c.type == kRejoinRequest) {
         if (sta) {
           log_line("event: wifi-stall");
@@ -997,6 +1039,7 @@ int main(int argc, char **argv) {
     }
 
     if (g_quit_requested) break;
+    start_held_scan();
     if (schedule()) did_local = true;
     if (g_quit_requested) break;
 
@@ -1407,7 +1450,10 @@ int main(int argc, char **argv) {
 
     /* Station timers, reorder timeouts, state events, and ADDBA answers. */
     if (sta && sta_dev) {
-      sta->tick(now_us());
+      /* A join begun during a scan would go unanswered too: a failed station
+       * starts again once the scan is over. */
+      if (!scan.active || sta->state() != WifiStation::State::Failed) sta->tick(now_us());
+      update_listen_sniffer();
       sta_dev->tick();
       RxFrame late{};
       while (sta_dev->take(late)) {

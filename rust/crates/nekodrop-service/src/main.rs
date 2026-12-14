@@ -11,6 +11,7 @@
 //! - (default on Windows): registers with Windows Service Control Manager (`NekoDropService`).
 
 #![allow(dead_code)]
+mod awdl_ipv6;
 mod awdl_policy;
 mod card;
 mod card_catalog;
@@ -445,6 +446,7 @@ fn run_selftest() -> Result<String, String> {
     wlan_backup::selftest();
     wlan_user_data::selftest();
     wlan_wake::selftest();
+    awdl_ipv6::selftest();
     station_dns::selftest();
     tap_net::selftest();
     known_networks::selftest();

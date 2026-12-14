@@ -116,6 +116,9 @@ impl HardwareBackend for WindowsHardwareBackend {
     fn background(&self, job: Box<dyn FnOnce() + Send>) -> Option<std::thread::JoinHandle<()>> {
         Some(std::thread::spawn(job))
     }
+    fn repair_awdl_ipv6(&self) -> crate::awdl_ipv6::Ipv6 {
+        crate::awdl_ipv6::repair()
+    }
     fn still_off_bus(&self, c: &CardInfo) -> bool {
         if c.profile.chip != crate::card_catalog::ChipKind::Mt792x {
             return true;

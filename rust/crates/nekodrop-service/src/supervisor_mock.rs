@@ -71,6 +71,10 @@ impl HardwareBackend for MockHardwareBackend {
         job();
         None
     }
+    fn repair_awdl_ipv6(&self) -> crate::awdl_ipv6::Ipv6 {
+        self.record("repair-ipv6");
+        crate::awdl_ipv6::Ipv6::Repaired
+    }
     fn still_off_bus(&self, _: &CardInfo) -> bool {
         self.record("probe-off-bus");
         true
