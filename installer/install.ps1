@@ -1112,9 +1112,16 @@ Step 'add the driver packages to the store (binds nothing)' {
   }
   & $pnputil /add-driver (Join-Path $driver 'winawdl_regproxy.inf') | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the driver ($LASTEXITCODE)" }
+  # WinUSB only when the USB adapter is actually present: a PCI-only PC must not
+  # carry our USB driver in its store. The service installs it on demand when the
+  # USB card is taken (Card.Bind forces the signed INF), so skipping it here loses
+  # nothing.
   if ($hasWinusb) {
-    & $pnputil /add-driver $winusbInf | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the WinUSB driver ($LASTEXITCODE)" }
+    $usbPresent = [bool]@($pnpAll | Where-Object { "$($_.InstanceId)" -match '^USB\\VID_2357&PID_0150(?=&|\\|$)' }).Count
+    if ($usbPresent) {
+      & $pnputil /add-driver $winusbInf | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the WinUSB driver ($LASTEXITCODE)" }
+    }
   }
 }
 
