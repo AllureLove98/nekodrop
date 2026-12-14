@@ -2,7 +2,8 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace NekoDrop;
 
@@ -153,23 +154,27 @@ public static partial class TransferHistory
             }
             else if (ext == ".webloc")
             {
-                var text = File.ReadAllText(path);
-                var m = WeblocUrlRegex().Match(text);
-                if (m.Success)
+                // Apple plists commonly have a DOCTYPE. Ignore it without resolving external resources.
+                using var reader = XmlReader.Create(path, new XmlReaderSettings
                 {
-                    var url = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value.Trim());
+                    DtdProcessing = DtdProcessing.Ignore,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = 1024 * 1024,
+                });
+                var dict = XDocument.Load(reader).Root?.Element("dict");
+                var key = dict?.Elements("key").FirstOrDefault(k => k.Value == "URL");
+                var value = key?.ElementsAfterSelf().FirstOrDefault();
+                if (value?.Name == "string")
+                {
+                    var url = value.Value.Trim();
                     return IsWebUrl(url) ? url : "";
                 }
             }
             else if (ext == ".txt" && new FileInfo(path).Length <= 4096)
             {
-                var text = File.ReadAllText(path);
-                var m = PlainTextUrlRegex().Match(text);
-                if (m.Success)
-                {
-                    var url = m.Value.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '）', '】', '》', '。', '，', '；', '：', '！', '？');
-                    return IsWebUrl(url) ? url : "";
-                }
+                // Prose containing a URL is still a file. Preserve legal URL punctuation verbatim.
+                var url = File.ReadAllText(path).Trim();
+                return !url.Any(char.IsWhiteSpace) && url.IndexOfAny(['<', '>', '"']) < 0 && IsWebUrl(url) ? url : "";
             }
         }
         catch (Exception) { }
@@ -188,10 +193,4 @@ public static partial class TransferHistory
         if (path.Length > 28) path = path[..28] + "…";
         return string.IsNullOrEmpty(path) ? uri.Host : uri.Host + path;
     }
-
-    [GeneratedRegex(@"<string>\s*(https?://[^<\s]+)\s*</string>", RegexOptions.IgnoreCase)]
-    private static partial Regex WeblocUrlRegex();
-
-    [GeneratedRegex(@"https?://[^\s<>""'\x00-\x1f\x7f]+", RegexOptions.IgnoreCase)]
-    private static partial Regex PlainTextUrlRegex();
 }
