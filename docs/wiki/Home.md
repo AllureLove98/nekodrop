@@ -44,6 +44,7 @@ nekodrop 是一个开源的 Windows 软件：**用笔记本（或台式机）自
 
 ## 相关链接
 
+- 官方主页与下载：<https://nekodrop.studiozhe.com/>
 - 代码仓库与下载：<https://github.com/zheznanohana/nekodrop>
 - 最新版下载：<https://github.com/zheznanohana/nekodrop/releases/latest>
 - 更新日志：<https://github.com/zheznanohana/nekodrop/blob/main/CHANGELOG.md>

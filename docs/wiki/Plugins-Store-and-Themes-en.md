@@ -72,5 +72,6 @@ Click **Remove theme** to get rid of one. Themes are kept in `%LocalAppData%\nek
 ## Making your own
 
 - Modules: the [module guide](https://github.com/zheznanohana/nekodrop/blob/main/docs/MODULE-GUIDE.md) starts from a sample; the full reference is [PLUGINS.md](https://github.com/zheznanohana/nekodrop/blob/main/docs/PLUGINS.md).
+- **Module format (since v3.0.8)**: nekodrop no longer ships a Python runtime, so a module's entrypoint must be a standalone `.exe` binary. Older Python-script third-party modules do not load, and the Store page notes this ([#460](https://github.com/zheznanohana/nekodrop/issues/460)).
 - Themes: [THEMES.md](https://github.com/zheznanohana/nekodrop/blob/main/docs/THEMES.md).
 - Submitting a module: click **Submit to the store…** in Settings → Store. It opens a submission page on GitHub, and the module is listed once the maintainer has reviewed it.

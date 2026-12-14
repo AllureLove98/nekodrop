@@ -68,6 +68,12 @@
 
 **取消发送或接收**：传输中点一下设备图标，图标变成红叉并提示「再点取消」，再点一次就取消。
 
+**8 GB 及以上超大文件（v3.0.9 起）**：AirDrop 收发不再受单个文件 8 GB 上限限制，超过阈值时会自动切换归档格式；两台 nekodrop 电脑之间互传 8 GB 及以上文件时，双方都需要 v3.0.9 或更新版本（[#476](https://github.com/zheznanohana/nekodrop/issues/476)）。
+
+**本机显示名称（v3.1.1 起）**：未手动修改过名称时，nekodrop 会自动跟随当前 Windows 电脑名；在设置里清空名称并保存即可恢复自动跟随（[#479](https://github.com/zheznanohana/nekodrop/issues/479)）。
+
+**减少重复弹窗通知（v3.1.4 / v3.1.6 起）**：当主面板、发送窗口、访达风格窗口或拖拽悬浮窗正显示在眼前时，传输开始、完成和失败状态直接在窗口里展示，不再重复弹出 Windows 系统通知（[#481](https://github.com/zheznanohana/nekodrop/issues/481)）。
+
 **不能发的东西**：文件夹不能直接发（请先压缩成 zip）；两个同名文件不能一起发。其他普通文件都可以发，没有扩展名限制。详见 [可发送文件类型](https://github.com/zheznanohana/nekodrop/blob/main/docs/FILE-TYPES.zh-CN.md)。
 
 ## 按需模式下的区别

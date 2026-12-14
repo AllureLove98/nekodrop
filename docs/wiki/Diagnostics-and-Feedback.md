@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File report.ps1
 | 一键还原失败 | `C:\ProgramData\nekodrop\restore.log` |
 | 安装失败 | `C:\ProgramData\nekodrop\install.log` |
 
-一般情况下诊断报告已经自动收录了服务、radio、AirDrop 引擎、安装和还原的日志，不需要手动去找。
+一般情况下诊断报告已经自动收录了服务、radio、传输引擎（含蓝牙广播/暂停/恢复与第三方模块日志）、安装和还原的日志，不需要手动去找。从 v3.1.7 起，端口冲突等报错也会标明具体是哪个互传协议出错，不再笼统归到 AirDrop 名下（[#481](https://github.com/zheznanohana/nekodrop/issues/481)、[#489](https://github.com/zheznanohana/nekodrop/issues/489)）。
 
 ## 报告里的这两行是什么意思
 

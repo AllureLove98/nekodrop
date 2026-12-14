@@ -72,5 +72,6 @@
 ## 自己做一个
 
 - 做模块：[模块制作指南](https://github.com/zheznanohana/nekodrop/blob/main/docs/MODULE-GUIDE.md)（中英双语，从示例开始），完整规范见 [PLUGINS.md](https://github.com/zheznanohana/nekodrop/blob/main/docs/PLUGINS.md)。
+- **模块格式要求（v3.0.8 起）**：nekodrop 不再自带 Python 运行环境，模块入口必须是独立的 `.exe` 可执行文件。旧版基于 Python 脚本的第三方模块不会加载，商店页也会给出相应提示（[#460](https://github.com/zheznanohana/nekodrop/issues/460)）。
 - 做主题：[THEMES.md](https://github.com/zheznanohana/nekodrop/blob/main/docs/THEMES.md)。
 - 投稿模块：在 设置 → 商店 点 **上传到商店…**，会打开 GitHub 提交页面，维护者审核通过后上架。

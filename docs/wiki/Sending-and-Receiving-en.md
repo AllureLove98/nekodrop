@@ -68,6 +68,12 @@ If you like the Mac's AirDrop window, add **Finder-style window**, then turn on 
 
 **Cancelling a transfer**: click the device icon once while it's transferring; it turns into a red cross saying "Click again to cancel". Click again to cancel.
 
+**Files of 8 GB and larger (since v3.0.9)**: AirDrop sending and receiving no longer hit the 8 GB single-file limit and switch archive formats automatically when needed. Sending 8 GB or larger files between two nekodrop PCs requires v3.0.9 or later on both sides ([#476](https://github.com/zheznanohana/nekodrop/issues/476)).
+
+**This PC's display name (since v3.1.1)**: unless you type a custom name yourself, nekodrop follows your current Windows computer name automatically. Saving an empty name in Settings restores automatic tracking ([#479](https://github.com/zheznanohana/nekodrop/issues/479)).
+
+**Fewer duplicate notifications (since v3.1.4 / v3.1.6)**: while the main panel, send window, Finder-style window or floating drop window is already visible on screen, transfer start, completion and failure stay in the window instead of popping duplicate Windows notifications ([#481](https://github.com/zheznanohana/nekodrop/issues/481)).
+
 **What can't be sent**: folders can't be sent directly (zip them first), and two files with the same name can't be sent together. Any other regular file can be sent; there's no extension blacklist. See [File types](https://github.com/zheznanohana/nekodrop/blob/main/docs/FILE-TYPES.md).
 
 ## Differences in On-demand mode
