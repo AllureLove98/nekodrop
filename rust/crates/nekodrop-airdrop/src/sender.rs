@@ -25,7 +25,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{AlertDescription, ClientConfig};
 use tokio_rustls::TlsConnector;
 
@@ -80,6 +80,7 @@ impl std::fmt::Display for ProbeError {
 
 #[derive(Debug)]
 pub enum DeliverError {
+    ReceiverChanged,
     Cancelled,
     Timeout { was_accepted: bool },
     Retryable { ask_drop: bool, refused: bool, reached: bool, detail: String },
@@ -392,13 +393,24 @@ async fn post_plist<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     Ok((status, resp_body))
 }
 
+pub struct ReceiverIdentity {
+    pub name: String,
+    pub model: Option<String>,
+    pub certificate: CertificateDer<'static>,
+}
+
+fn leaf(stream: &TlsStream<TcpStream>) -> Option<&CertificateDer<'static>> {
+    stream.get_ref().1.peer_certificates()?.first()
+}
+
 pub async fn receiver_identity(
     address: Ipv6Addr,
     port: u16,
     scope: u32,
     tls: Arc<ClientConfig>,
-) -> Result<Option<(String, Option<String>)>, ProbeError> {
+) -> Result<Option<ReceiverIdentity>, ProbeError> {
     let stream = connect_tls(address, port, scope, &tls, CONNECT_TIMEOUT).await?;
+    let certificate = leaf(&stream).cloned().ok_or_else(|| ProbeError::Unwilling("missing receiver certificate".into()))?;
     let mut conn = Conn::new(stream);
     let mut dict = plist::Dictionary::new();
     if let Some(rec) = identity::record() {
@@ -422,10 +434,11 @@ pub async fn receiver_identity(
         return Ok(None);
     };
     let model = ans.get("ReceiverModelName").and_then(|v| v.as_string()).map(str::to_string);
-    Ok(Some((name.to_string(), model)))
+    Ok(Some(ReceiverIdentity { name: name.to_string(), model, certificate }))
 }
 
 pub struct SendWatch {
+    receiver: CertificateDer<'static>,
     events: Arc<Events>,
     pub key: String,
     pub total: u64,
@@ -438,8 +451,15 @@ pub struct SendWatch {
 }
 
 impl SendWatch {
-    pub fn new(events: Arc<Events>, key: String, total: u64, on_progress: Box<dyn Fn() + Send + Sync>) -> Arc<Self> {
+    pub fn new(
+        events: Arc<Events>,
+        key: String,
+        total: u64,
+        receiver: CertificateDer<'static>,
+        on_progress: Box<dyn Fn() + Send + Sync>,
+    ) -> Arc<Self> {
         Arc::new(SendWatch {
+            receiver,
             events,
             key,
             total,
@@ -470,8 +490,14 @@ impl SendWatch {
         self.events.say("send", obj);
     }
 
-    pub fn connected(&self) {
+    // Check every new connection, including retries, before /Ask can disclose
+    // filenames, a preview or a URL. /Upload uses this same TLS stream.
+    fn connected(&self, stream: &TlsStream<TcpStream>) -> Result<(), DeliverError> {
+        if leaf(stream) != Some(&self.receiver) {
+            return Err(DeliverError::ReceiverChanged);
+        }
         self.reached.store(true, Ordering::Release);
+        Ok(())
     }
 
     pub fn accepted(&self) {
@@ -638,7 +664,7 @@ pub async fn deliver(
         },
         _ = watch.abort.notified() => return Err(DeliverError::Cancelled),
     };
-    watch.connected();
+    watch.connected(&stream)?;
 
     let mut conn = Conn::new(stream);
     let transfer_id = uuid::Uuid::new_v4().to_string().to_uppercase();
@@ -812,7 +838,7 @@ pub async fn deliver_urls(
         },
         _ = watch.abort.notified() => return Err(DeliverError::Cancelled),
     };
-    watch.connected();
+    watch.connected(&stream)?;
 
     let mut conn = Conn::new(stream);
     let transfer_id = uuid::Uuid::new_v4().to_string().to_uppercase();

@@ -353,6 +353,8 @@ public sealed partial class App
 
     void SendFilesToDevice(Device d, List<string> files, (string FromName, List<string> TempPaths)? relayMeta = null)
     {
+        // Capture before thumbnail generation or a new browse can replace this row.
+        var airDropPeer = d.AirDropTargetId ?? d.Id;
         var allUrls = files.Count > 0 && files.All(SendRules.IsSendableUrl);
         var sendNativeUrls = allUrls && (IsAirDropPeer(d.Id) || Protocols.SendsUrls(d.Id));
         List<string> payload = files;
@@ -377,14 +379,14 @@ public sealed partial class App
         if (Protocols.Send(id, d.Id, payload, sendNativeUrls)) { }
         else if (sendNativeUrls)
         {
-            if (!Engine.SendUrls(id, d.Id, payload))
+            if (!Engine.SendUrls(id, airDropPeer, payload))
                 OnEngine(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "AirDrop engine unavailable" });
         }
         else if (payload.Any(MediaHelper.IsImage))
         {
-            _ = SendAirDropFilesWithIconAsync(id, d.Id, payload);
+            _ = SendAirDropFilesWithIconAsync(id, airDropPeer, payload);
         }
-        else if (!Engine.SendFiles(id, d.Id, payload))
+        else if (!Engine.SendFiles(id, airDropPeer, payload))
             OnEngine(new() { ["event"] = "send", ["id"] = id, ["state"] = "failed", ["reason"] = "AirDrop engine unavailable" });
     }
 

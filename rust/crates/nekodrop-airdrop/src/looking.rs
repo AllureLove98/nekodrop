@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Peer discovery (`Looking`: mDNS browse, `/Discover` probing, WinRT BLE
 //! beacon coordination) and outgoing transfer orchestration (`Sending` with
-//! pre-`/Ask` retries and receiver-follow).
+//! pre-`/Ask` retries).
 
 use crate::beacon::Beacon;
 use crate::engine::{Events, Incoming, Settings};
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio_rustls::rustls::ClientConfig;
+use tokio_rustls::rustls::{pki_types::CertificateDer, ClientConfig};
 
 pub const PEER_SILENCE: Duration = Duration::from_secs(20);
 pub const PROBE_PAUSE: Duration = Duration::from_secs(2);
@@ -67,15 +67,23 @@ struct Peer {
     port: u16,
     name: Option<String>,
     model: Option<String>,
+    // Opaque per-discovery handle. Never expose or persist the certificate.
+    target_id: String,
+    certificate: Option<CertificateDer<'static>>,
     probing: bool,
     next_probe: Instant,
     shy: bool,
     fail_count: u32,
 }
 
+struct SelectedPeer {
+    key: String,
+    endpoint: (Ipv6Addr, u16),
+    certificate: CertificateDer<'static>,
+}
+
 struct Inner {
     peers: HashMap<String, Peer>,
-    gone_names: HashMap<String, String>,
     shy_said: usize,
     hold_until: HashMap<String, Instant>,
     beacon: Option<Arc<Beacon>>,
@@ -98,7 +106,6 @@ impl Inner {
     fn new() -> Self {
         Inner {
             peers: HashMap::new(),
-            gone_names: HashMap::new(),
             shy_said: 0,
             hold_until: HashMap::new(),
             beacon: None,
@@ -112,6 +119,26 @@ impl Inner {
             own: None,
             addr_gen: 0,
         }
+    }
+
+    fn endpoint(&self, key: &str) -> Option<(Ipv6Addr, u16)> {
+        self.peers.get(key).filter(|p| p.certificate.is_some()).map(|p| (p.address, p.port))
+    }
+
+    // Existing clients pass a peer id (usually an AWDL address). Callers
+    // retaining a selection across events can pass the event's targetId in
+    // the same field, so an expired selection fails even on older engines.
+    fn selected(&self, id: &str) -> Option<SelectedPeer> {
+        let (key, peer) = if id.starts_with("airdrop:") {
+            self.peers.iter().find(|(_, p)| p.target_id == id)?
+        } else {
+            self.peers.get_key_value(id)?
+        };
+        Some(SelectedPeer {
+            key: key.clone(),
+            endpoint: (peer.address, peer.port),
+            certificate: peer.certificate.clone()?,
+        })
     }
 
     /// A window opened while the search was still on (it lasts 90 s after the last
@@ -184,34 +211,8 @@ impl Looking {
         }
     }
 
-    pub fn peer(&self, key: &str) -> Option<(Ipv6Addr, u16)> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.peers.get(key).filter(|p| p.name.is_some()).map(|p| (p.address, p.port))
-    }
-
-    pub fn went_away(&self, key: &str) -> bool {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).gone_names.contains_key(key)
-    }
-
-    pub async fn find(&self, key: &str, wait: Duration) -> Option<(Ipv6Addr, u16)> {
-        let deadline = Instant::now() + wait;
-        loop {
-            {
-                let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(p) = g.peers.get(key).filter(|p| p.name.is_some()) {
-                    return Some((p.address, p.port));
-                }
-                if let Some(name) = g.gone_names.get(key) {
-                    if let Some(other) = g.peers.values().find(|p| p.name.as_deref() == Some(name.as_str())) {
-                        return Some((other.address, other.port));
-                    }
-                }
-            }
-            if Instant::now() >= deadline || !self.wanted.load(Ordering::Acquire) {
-                return None;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+    fn peer(&self, key: &str) -> Option<(Ipv6Addr, u16)> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).endpoint(key)
     }
 
     pub fn keep_alive(&self, key: &str, dur: Duration) {
@@ -574,11 +575,8 @@ fn reconcile(
             .collect();
         let mut gone = Vec::new();
         for k in gone_keys {
-            if let Some(old) = g.peers.remove(&k) {
-                if let Some(name) = old.name {
-                    g.gone_names.insert(k.clone(), name);
-                    gone.push(k);
-                }
+            if g.peers.remove(&k).is_some_and(|p| p.name.is_some()) {
+                gone.push(k);
             }
         }
         let mut probes = Vec::new();
@@ -588,6 +586,8 @@ fn reconcile(
                 port,
                 name: None,
                 model: None,
+                target_id: format!("airdrop:{}", uuid::Uuid::new_v4()),
+                certificate: None,
                 probing: false,
                 next_probe: now,
                 shy: false,
@@ -604,7 +604,7 @@ fn reconcile(
             // one AWDL channel with the upload (#446).
             if !receiving && p.name.is_none() && !p.probing && now >= p.next_probe {
                 p.probing = true;
-                probes.push((key.clone(), address, port));
+                probes.push((key.clone(), p.target_id.clone(), address, port));
             }
         }
         let shy = g.peers.values().filter(|p| p.shy).count();
@@ -616,13 +616,13 @@ fn reconcile(
     }
     say_shy(events, inner, shy);
 
-    for (key, addr, port) in probes {
+    for (key, target_id, addr, port) in probes {
         let events = events.clone();
         let tls = tls.clone();
         let inner = inner.clone();
         let stop = stop_rx.clone();
         tokio::spawn(async move {
-            probe_peer(key, addr, port, scope, stop, events, tls, inner).await;
+            probe_peer(key, target_id, addr, port, scope, stop, events, tls, inner).await;
         });
     }
 }
@@ -658,6 +658,7 @@ fn forget_failures(inner: &Arc<Mutex<Inner>>) {
 #[allow(clippy::too_many_arguments)]
 async fn probe_peer(
     key: String,
+    target_id: String,
     address: Ipv6Addr,
     port: u16,
     scope: u32,
@@ -696,7 +697,7 @@ async fn probe_peer(
     }
     let mut pulsed = false;
     let (found, is_shy, should_repulse) = match res {
-        Ok(Some((name, model))) => (Some((name, model)), false, false),
+        Ok(Some(identity)) => (Some(identity), false, false),
         Ok(None) => (None, true, false),
         Err(ProbeError::Unwilling(e)) => {
             log::info!("a receiver at {address} refuses this computer: {e}");
@@ -733,7 +734,8 @@ async fn probe_peer(
         let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
         let stopped = *stop_rx.borrow();
         let g_addr_gen = g.addr_gen;
-        if let Some(p) = g.peers.get_mut(&key) {
+        // An old probe can finish after the address has been rediscovered.
+        if let Some(p) = g.peers.get_mut(&key).filter(|p| p.target_id == target_id) {
             p.probing = false;
             p.shy = is_shy;
             if found.is_none() && g_addr_gen != addr_gen {
@@ -743,11 +745,12 @@ async fn probe_peer(
             } else {
                 p.next_probe = Instant::now() + probe_pause(p, found.is_some(), is_shy, pulsed);
             }
-            if let Some((name, model)) = found {
+            if let Some(identity) = found {
                 if !stopped && p.address == address && p.port == port {
-                    p.name = Some(name.clone());
-                    p.model = model.clone();
-                    Some((name, model))
+                    p.certificate = Some(identity.certificate);
+                    p.name = Some(identity.name.clone());
+                    p.model = identity.model.clone();
+                    Some((identity.name, identity.model))
                 } else {
                     None
                 }
@@ -763,6 +766,7 @@ async fn probe_peer(
             "peer",
             serde_json::json!({
                 "id": key,
+                "targetId": target_id,
                 "name": name,
                 "model": model,
                 "address": address.to_string(),
@@ -810,18 +814,19 @@ impl Sending {
                 serde_json::json!({"id": key, "state": "failed", "reason": reason, "detail": detail}),
             );
         };
-        let (peer, went_away) = {
-            let l = self.looking.lock().await;
-            (l.peer(&peer_key), l.went_away(&peer_key))
-        };
         let Some(scope) = scope else {
             fail("gone", None);
             return;
         };
-        if peer.is_none() && !went_away {
+        let selected = {
+            let l = self.looking.lock().await;
+            let g = l.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.selected(&peer_key)
+        };
+        let Some(SelectedPeer { key: peer_key, endpoint: peer, certificate }) = selected else {
             fail("gone", None);
             return;
-        }
+        };
         let (valid_urls, files): (Option<Vec<String>>, Vec<OutgoingFile>) = match urls {
             Some(u) if !u.is_empty() => match sender::outgoing_urls(&u) {
                 Ok(v) => (Some(v), Vec::new()),
@@ -845,6 +850,7 @@ impl Sending {
             self.events.clone(),
             key.clone(),
             total,
+            certificate,
             Box::new(move || {
                 if let Ok(l) = looking_for_cb.try_lock() {
                     l.keep_alive(&pk_cb, Duration::from_secs(6));
@@ -874,7 +880,7 @@ impl Sending {
 async fn run_send(
     watch: Arc<SendWatch>,
     peer_key: String,
-    initial_peer: Option<(Ipv6Addr, u16)>,
+    mut target: (Ipv6Addr, u16),
     files: Vec<OutgoingFile>,
     urls: Option<Vec<String>>,
     file_icon: Option<Vec<u8>>,
@@ -887,28 +893,6 @@ async fn run_send(
     looking.lock().await.keep_alive(&peer_key, Duration::from_secs(15));
     watch.state("asking", None, None, None);
     let mut sent_ok = false;
-
-    let mut target = match initial_peer {
-        Some(p) => p,
-        None => {
-            let found = {
-                // Clone inner state and run follow wait without holding the mutex across awaits.
-                let (inner, wanted) = {
-                    let l = looking.lock().await;
-                    (l.inner.clone(), l.wanted.clone())
-                };
-                wait_for_peer(&inner, &wanted, &peer_key, FOLLOW_DURATION).await
-            };
-            match found {
-                Some(p) => p,
-                None => {
-                    watch.state("failed", None, Some("gone"), None);
-                    finish_send(&watch.key, &peer_key, false, &looking, &watches).await;
-                    return;
-                }
-            }
-        }
-    };
 
     let sender_name = settings.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
     let retry_deadline = Instant::now() + PRE_ASK_RETRY_WINDOW;
@@ -969,6 +953,10 @@ async fn run_send(
                 if sent_ok {
                     looking.lock().await.repulse_beacon(Some("post_send"));
                 }
+                break;
+            }
+            Err(DeliverError::ReceiverChanged) => {
+                watch.state("failed", None, Some("receiver_changed"), None);
                 break;
             }
             Err(DeliverError::Cancelled) => {
@@ -1086,13 +1074,8 @@ async fn wait_for_peer(
     loop {
         {
             let g = inner.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(p) = g.peers.get(key).filter(|p| p.name.is_some()) {
-                return Some((p.address, p.port));
-            }
-            if let Some(name) = g.gone_names.get(key) {
-                if let Some(other) = g.peers.values().find(|p| p.name.as_deref() == Some(name.as_str())) {
-                    return Some((other.address, other.port));
-                }
+            if let Some(endpoint) = g.endpoint(key) {
+                return Some(endpoint);
             }
         }
         if Instant::now() >= deadline || !wanted.load(Ordering::Acquire) {
@@ -1130,11 +1113,41 @@ mod tests {
             port: 8770,
             name: None,
             model: None,
+            target_id: format!("airdrop:{}", uuid::Uuid::new_v4()),
+            certificate: None,
             probing: false,
             next_probe: Instant::now(),
             shy: false,
             fail_count: 0,
         }
+    }
+
+    #[tokio::test]
+    async fn selection_expires_instead_of_following_a_namesake_or_reused_address() {
+        let twin = |byte| {
+            let mut p = peer();
+            p.name = Some("Phone".into());
+            p.certificate = Some(CertificateDer::from(vec![byte]));
+            p
+        };
+        let mut g = Inner::new();
+        g.peers.insert("a".into(), twin(1));
+        g.peers.insert("b".into(), twin(2));
+        let handle = g.peers["b"].target_id.clone();
+        let chosen = g.selected(&handle).unwrap();
+        assert_eq!(chosen.key, "b");
+        assert_eq!(chosen.certificate.as_ref(), &[2]);
+        g.peers.remove("b");
+        assert!(g.selected("b").is_none());
+        assert!(g.selected(&handle).is_none());
+        let inner = Arc::new(Mutex::new(g));
+        let wanted = Arc::new(AtomicBool::new(true));
+        assert!(wait_for_peer(&inner, &wanted, "b", Duration::ZERO).await.is_none());
+
+        let mut g = inner.lock().unwrap();
+        g.peers.insert("b".into(), twin(3));
+        assert!(g.selected(&handle).is_none());
+        assert_ne!(g.selected("b").unwrap().certificate, chosen.certificate);
     }
 
     #[test]
@@ -1200,6 +1213,8 @@ mod tests {
             port: 1,
             name: None,
             model: None,
+            target_id: format!("airdrop:{}", uuid::Uuid::new_v4()),
+            certificate: None,
             probing: false,
             next_probe: t0,
             shy: false,

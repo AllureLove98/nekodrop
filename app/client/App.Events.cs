@@ -197,6 +197,7 @@ public sealed partial class App
                                QuickShareEngine.IsPeer(id) ? QuickShareEngine.Protocol : HuaweiShareEngine.IsPeer(id) ? HuaweiShareEngine.Protocol : "airdrop");
                 var address = (string?)o["address"] ?? (protocol == "airdrop" ? id : "");
                 if (d is null) Model.Devices.Add(d = new Device { Id = id });
+                d.AirDropTargetId = protocol == "airdrop" ? (string?)o["targetId"] : null;
                 if (!string.IsNullOrEmpty(address)) d.Address = address;
                 d.Name = (string?)o["name"] ?? L.T("dev.apple");
                 d.Model = (string?)o["model"] ?? "";
