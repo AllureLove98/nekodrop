@@ -63,9 +63,8 @@ pub fn repair() -> Ipv6 {
     let Some(root) = std::env::var_os("SystemRoot") else {
         return Ipv6::Unknown;
     };
-    let mut cmd = Command::new(
-        PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-    );
+    let mut cmd =
+        Command::new(PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
     cmd.args([
         "-NoProfile",
         "-NonInteractive",
@@ -86,7 +85,14 @@ pub fn selftest() {
     assert!(!is_missing(
         "awdl0 IPv6 GetIpInterfaceEntry: waiting for interface (error 1168, LUID 0x1, ifIndex 83, elapsed 0 ms)"
     ));
-    for (value, off) in [(0, false), (0x01, false), (0x20, false), (0x10, true), (0x11, true), (0xff, true)] {
+    for (value, off) in [
+        (0, false),
+        (0x01, false),
+        (0x20, false),
+        (0x10, true),
+        (0x11, true),
+        (0xff, true),
+    ] {
         assert_eq!(switched_off(value), off);
     }
     assert_eq!(parse(Some("repaired\r\n")), Ipv6::Repaired);

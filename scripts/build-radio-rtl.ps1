@@ -27,9 +27,14 @@ if ($LASTEXITCODE -ne 0) { throw 'RTL radio patch failed' }
 if ($LASTEXITCODE -ne 0) { throw 'RTL USB radio patch failed' }
 
 # RTL8822CE (10EC:C822): the die's own bring-up on the same 88xx ring plane (#437).
-# Runs last: it edits files the two patches above also touch.
+# Runs after them: it edits files the two patches above also touch.
 & python -I "$PSScriptRoot\patch-radio-c822.py" $winawdl
 if ($LASTEXITCODE -ne 0) { throw 'RTL8822CE patch failed' }
+
+# Windows 10 has no AllocateUserPhysicalPages2 (#497). After the patch above,
+# which finds its places by line number.
+& python -I "$PSScriptRoot\patch-radio-win10.py" $winawdl
+if ($LASTEXITCODE -ne 0) { throw 'RTL Windows 10 patch failed' }
 
 $vcpkgCandidates = New-Object System.Collections.Generic.List[string]
 foreach ($c in $env:VCPKG_ROOT, $env:VCPKG_INSTALLATION_ROOT, 'C:\vcpkg') {

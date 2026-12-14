@@ -290,6 +290,32 @@ fn boot(s: &Supervisor, h: &MockHardwareBackend, t: Instant) {
     s.tick(t);
     assert_eq!(s.snapshot()["radio"], "on")
 }
+/// awdld without IPv6 on awdl0: looked into once, and started again once mended (#504).
+#[cfg_attr(test, test)]
+fn awdl_ipv6_is_mended_once() {
+    let (s, h, t) = setup(ServiceConfig::default(), ChipKind::Iwx);
+    boot(&s, &h, t);
+    let missing = || {
+        let mut m = h.state();
+        let generation = m.generation;
+        m.lines.push(Output {
+            generation,
+            radio: false,
+            line: "WARN : no host interface, AWDL data will be dropped: cannot configure IPv6 on the adapter (error 1168)".into(),
+        })
+    };
+    let count = |op: &str| h.state().ops.iter().filter(|o| *o == op).count();
+    let started = count("awdld");
+    missing();
+    s.tick(t + sec(1));
+    h.line("ready on channel 6");
+    s.tick(t + sec(2));
+    s.tick(t + sec(3));
+    assert_eq!((count("repair-ipv6"), count("awdld")), (1, started + 1));
+    missing();
+    s.tick(t + sec(4));
+    assert_eq!(count("repair-ipv6"), 1);
+}
 #[cfg_attr(test, test)]
 fn concurrent() {
     let (s, h, t) = setup(ServiceConfig::default(), ChipKind::Iwx);
@@ -894,6 +920,7 @@ pub fn selftest() {
     ax201_sof_7a70_adaptive_width();
     sleep_and_wake();
     sleep_wipes_the_card();
+    awdl_ipv6_is_mended_once();
     concurrent();
     demand();
     modes();
