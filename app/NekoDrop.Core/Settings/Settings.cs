@@ -44,6 +44,8 @@ public sealed class Settings
     public bool AutoConvertHeic { get; set; } = true;
     /// <summary>Automatically copy received plain-text AirDrop batches to the clipboard. Off by default.</summary>
     public bool AutoCopyReceivedText { get; set; } = false;
+    public string SortFolderLanguage { get; set; } = "auto";
+    public bool SortReceivedFiles { get; set; }
     /// <summary>Preserve original creation, modification, and access timestamps when receiving and sending files. Off by default: received files then sort by arrival.</summary>
     public bool PreserveTimestamps { get; set; } = false;
     /// <summary>Senders accepted without asking, by the name and model they give.</summary>
