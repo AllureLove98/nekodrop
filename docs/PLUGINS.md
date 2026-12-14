@@ -57,11 +57,11 @@ complete module that needs no network: start from it.
 
 | Field | Rules |
 |---|---|
-| `api` | `2` for this format. Left out means `1`, the format of 2.7.5-beta-1: such a module may still send and receive files but has no calls and no permission checks beyond that. The store accepts only api 2. |
+| `api` | `2` or `3` for this format (`3` requires `"minNekodrop": "3.0.0"` or later and adds `"kind": "integration"`, `capabilities`, and `service-state` / `send-urls` / `network-events`). Left out means `1`, the format of 2.7.5-beta-1: such a module may still send and receive files but has no calls and no permission checks beyond that. The store accepts only api 2 or 3. |
 | `id` | 3–64 characters of `a-z 0-9 . -`, reverse-DNS style. The install folder is named after it. `org.nekodrop.` is reserved for nekodrop's own modules (`org.nekodrop.sample.` excepted). |
 | `name`, `description` | A string, or texts by language (`en`, `zh`, `zh-Hant`, `ja`, `ko`, `fr`, `es`). English is the fallback. |
 | `version`, `minNekodrop` | `1.2` to `1.2.3.4`. A module is not loaded by an older nekodrop. |
-| `kind` | `transport` (a share protocol). nekodrop's own modules may also be `ui`, `account` or `integration`. |
+| `kind` | `transport` (a share protocol), or `integration` on `api` 3+. nekodrop's own modules may also be `ui` or `account`. |
 | `category` | One of the categories above; `protocol` when left out. |
 | `entry.type` | Only `exe` is accepted. Set `entry.program` to an executable inside the package. There is no interpreter fallback. |
 | `entry.args` | Extra arguments, placed before nekodrop's own. |
