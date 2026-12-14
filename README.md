@@ -121,6 +121,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | **Realtek** | `devourer` | RTL8852BE（`10EC:B852` / `B85B`） | 按需接管 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>单机实测，双向 32–40 MB/s</sub> |
 | **Realtek** | `devourer` | RTL8822CE (`10EC:C822`) | 按需接管 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>单机已测双向，暂无聚合提速</sub> |
 | **Realtek** | `devourer` | RTL8832CU（USB，`2357:0150`，C8852C die） | 仅按需（WinUSB 接管，期间不上网） | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>🧪 实验性，双向已实测</sub> |
+| **Intel** | — | Wireless-AC 3165（`8086:3165`） | 仅 LAN（小米互传；使用 Windows 原生 Wi-Fi；不支持 AirDrop） | <img src="docs/badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 | 其他 | — | 高通 Qualcomm、博通 Broadcom、Lunar Lake 上的 Intel BE211（`8086:A840`）、老款 Intel 9260 / 9560（8–9 代平台）、其他 USB 网卡 | — | <img src="docs/badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 
 > **USB 网卡（实验性）**：Realtek RTL8832CU（USB，`2357:0150`）经 WinUSB 绑定后由 `nekodrop-radio-rtl.exe --usb 2357:0150` 驱动，仅按需接管：绑定与接管需管理员权限，AirDrop 期间该卡不上网，传完交还 Realtek / TP-Link 原厂驱动。已与 iPhone 实测双向 AirDrop（PC→iPhone 约 2.5 MB/s、iPhone→PC 约 11 MB/s），等级暂以 Silver 占位；发送稳定且能正常交还 Wi-Fi 后定 Gold。其余 USB 网卡仍待适配。
