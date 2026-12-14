@@ -404,7 +404,7 @@ int main(int argc, char **argv) {
    * timesharing and scans never stall the radio for seconds. MT7921 (0x7961)
    * needs > 500 ms when entering a new 80 MHz calibration subband (e.g. ch 36 /
    * 52 / 100 / 116 / 132), and timing out early causes overlapping switches (#72). */
-  const bool is_mt7921 = (dev.chip_id() == 0x7961);
+  const bool is_mt7921 = (dev.chip_id() == 0x7961 || dev.chip_id() == 0x7920);
   dev.move_timeout_ms = is_mt7921 ? 1500u : 500u;
   dev.sta_cmd_timeout_ms = is_mt7921 ? 1000u : 500u;
 

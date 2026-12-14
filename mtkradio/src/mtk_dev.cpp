@@ -1283,8 +1283,8 @@ bool MtkDevice::mac_init(std::string &error) {
     hdr->alpha2[0] = static_cast<uint8_t>(_country.size() >= 2 ? _country[0] : 'U');
     hdr->alpha2[1] = static_cast<uint8_t>(_country.size() >= 2 ? _country[1] : 'S');
     hdr->bw_2g = 0; /* BW_20_40M */
-    hdr->bw_5g = (_chip_id == 0x7961) ? 2 : 3; /* MT7921: 80 MHz max; MT7922: 160 MHz */
-    hdr->bw_6g = (_chip_id == 0x7961) ? 0 : 3;
+    hdr->bw_5g = (_chip_id == 0x7961 || _chip_id == 0x7920) ? 2 : 3; /* MT7921/MT7920: 80 MHz max; MT7922: 160 MHz */
+    hdr->bw_6g = (_chip_id == 0x7961 || _chip_id == 0x7920) ? 0 : 3;
     hdr->n_2ch = static_cast<uint8_t>(sizeof(k2gChans));
     hdr->n_5ch = static_cast<uint8_t>(sizeof(k5gChans));
     hdr->n_6ch = 0;
