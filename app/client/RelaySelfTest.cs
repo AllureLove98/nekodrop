@@ -38,6 +38,25 @@ internal static class RelaySelfTest
                 throw new InvalidOperationException("Relay must keep both received media files, once each");
             Console.WriteLine("PASS relay forwards both same-stem media files");
 
+            var occupied = Path.Combine(folder.FullName, "photo (2).jpg");
+            Directory.CreateDirectory(occupied);
+            var oldTemp = still + ".tmp";
+            File.WriteAllText(oldTemp, "keep");
+            var outputs = new string[2];
+            Parallel.For(0, 2, i => outputs[i] = MediaHelper.SaveConvertedJpeg(folder.FullName, "photo",
+                stream => stream.WriteByte((byte)(10 + i))));
+            if (outputs[0] == outputs[1] || File.ReadAllBytes(outputs[0])[0] != 10 || File.ReadAllBytes(outputs[1])[0] != 11 ||
+                File.ReadAllBytes(still)[0] != 1 || !Directory.Exists(occupied) || File.ReadAllText(oldTemp) != "keep")
+                throw new InvalidOperationException("Concurrent JPEG conversions must preserve existing files and directories");
+            try
+            {
+                MediaHelper.SaveConvertedJpeg(folder.FullName, "broken", _ => throw new IOException("encoder failed"));
+                throw new InvalidOperationException("Expected encoding failure");
+            }
+            catch (IOException e) when (e.Message == "encoder failed") { }
+            if (Directory.GetFiles(folder.FullName, "*.tmp").Length != 1 || File.Exists(Path.Combine(folder.FullName, "broken.jpg")))
+                throw new InvalidOperationException("Failed JPEG conversion left a partial file");
+
             var heic = Path.Combine(folder.FullName, "live.heic");
             var jpg = Path.Combine(folder.FullName, "live.jpg");
             var movie = Path.Combine(folder.FullName, "live.mov");
