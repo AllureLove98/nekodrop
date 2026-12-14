@@ -103,12 +103,6 @@ function Switch-RealtekCdMode {
             Where-Object { $_.PNPDeviceID -like 'USBSTOR\CDROM&VEN_RTK&PROD_DRIVER_STORAGE*' } |
             Select-Object -First 1).Drive
   if (-not $drive) {
-    $letter = (Get-Volume -ErrorAction SilentlyContinue |
-               Where-Object { $_.DriveType -eq 'CD-ROM' -and $_.DriveLetter } |
-               Select-Object -First 1).DriveLetter
-    if ($letter) { $drive = "${letter}:" }
-  }
-  if (-not $drive) {
     Write-Warning 'Realtek driver CD is present but has no drive letter; cannot switch it to Wi-Fi mode.'
     return $false
   }
