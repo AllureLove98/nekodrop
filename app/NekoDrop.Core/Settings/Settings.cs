@@ -192,6 +192,8 @@ public sealed class Settings
         }
         catch (Exception) { }
         var fresh = new Settings { Desktop = desktop };
+        // AC 3165 LAN-share-only installs enable Xiaomi Share on first launch.
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "lan-share-only"))) fresh.XiaomiShareOn = true;
         fresh.FollowPcName(Environment.MachineName);
         Modules.Apply(fresh);
         return fresh;

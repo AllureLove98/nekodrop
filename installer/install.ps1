@@ -55,6 +55,8 @@ $SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '
 # call a device wireless by its vendor alone: Intel and Realtek make Ethernet
 # chips too (10EC:8168, 8086:15xx), which must not show up here.
 $WifiChips = @{
+  # Intel AC 3165 cannot run AWDL; LAN protocols can use Windows' native Wi-Fi driver.
+  '8086:3165' = @('lan-share-only', 'Intel Dual Band Wireless-AC 3165')
   # Intel cards cards.h knows but cannot run: no firmware upstream.
   '8086:2720' = @('intel-fw', 'Intel QnJ')
   '8086:2726' = @('intel-fw', 'Intel SnJ')
@@ -120,6 +122,7 @@ $WifiChips = @{
 # kind -> what the report says, and a hint for the reader (may be empty).
 $WifiKinds = @{
   'supported'     = @('supported by nekodrop', '')
+  'lan-share-only' = @('not supported for AirDrop; LAN-share-only mode is available', 'Keep the Windows Wi-Fi driver. Xiaomi HyperOS Share uses the normal LAN; nekodrop must not take over this card.')
   'supported-mtk' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
   'supported-mt7925' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek MT7925 backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
   'supported-mt7927' = @('supported by nekodrop (experimental, on-demand AirDrop; built-in MediaTek MT7927 backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers. Please post a diagnostic report in an issue whether it works or not.')
@@ -216,6 +219,11 @@ function Format-CnviWifi7Message($dev) {
 function Test-SupportedWifiCard($dev) {
   return ($dev.InstanceId -match $SupportedCardPattern -and -not (Test-UnportedCnviRadio $dev) -and
           -not (Test-UnportedBe211 $dev.InstanceId $dev.FriendlyName))
+}
+
+# AC 3165 is not an AirDrop/AWDL card; use the native Windows Wi-Fi driver for LAN sharing.
+function Test-LanShareOnlyWifiCard($dev) {
+  return ($null -ne $dev -and "$($dev.InstanceId)" -match '^PCI\\VEN_8086&DEV_3165(?=&|\\|$)')
 }
 $Be211UnsupportedMessage = 'This PC has an Intel BE211 (PCI\VEN_8086&DEV_A840). It uses a WH radio and different firmware from the BE201; nekodrop does not support it.'
 $NoSupportedCard = 'This PC has no Wi-Fi card nekodrop supports (Intel AX201, AX200, AX203, AX210, AX211, AX411, 9560 on Qu, BE200/BE201 (experimental), Realtek RTL8852BE/RTL8852CE/RTL8922AE, or MediaTek MT7902/MT7920/MT7921/MT7922/MT7925/MT7927 (experimental)); nekodrop cannot run here.'
@@ -360,6 +368,15 @@ function Resolve-NekoModules([string]$Spec) {
 }
 
 # Walk the installation, not any junction or symbolic link inside it.
+# The AC 3165 LAN-only path includes Xiaomi Share without removing other selected modules.
+function Get-LanShareModules([string]$Spec) {
+  $resolved = Resolve-NekoModules $Spec
+  $selected = @($resolved.Chosen)
+  if ($selected -notcontains 'xiaomi') { $selected += 'xiaomi' }
+  $resolved = Resolve-NekoModules ($selected -join ',')
+  return @($resolved.Chosen)
+}
+
 function Get-NekoPayloadFiles([string]$Root) {
   $pending = New-Object 'System.Collections.Generic.Stack[string]'
   $pending.Push([IO.Path]::GetFullPath($Root))
@@ -707,6 +724,14 @@ if ($SelfTest) {
   if (($mods.Chosen -join ',') -ne 'radar') { $fail += "modules empty: $($mods.Chosen -join ',')" }
   $mods = Resolve-NekoModules 'grid, HuaweiShare,bogus'
   if (($mods.Chosen -join ',') -ne 'huaweishare,grid') { $fail += "modules mixed: $($mods.Chosen -join ',')" }
+  $ac3165 = Dev 'PCI\VEN_8086&DEV_3165&SUBSYS_44108086&REV_79' 'Intel(R) Dual Band Wireless-AC 3165'
+  if (-not (Test-LanShareOnlyWifiCard $ac3165) -or (Test-SupportedWifiCard $ac3165) -or
+      (Classify-WifiCard $ac3165.InstanceId $ac3165.FriendlyName).Kind -ne 'lan-share-only') {
+    $fail += 'Intel AC 3165 must be LAN-share-only, never AirDrop-supported'
+  }
+  if (Test-LanShareOnlyWifiCard (Dev 'PCI\VEN_8086&DEV_31650&SUBSYS_44108086' 'Intel AC 3165')) { $fail += '5-digit DEV_31650 matched as AC 3165' }
+  if (((Get-LanShareModules '') -join ',') -ne 'xiaomi,radar') { $fail += 'LAN-only install does not include Xiaomi Share' }
+  if (((Get-LanShareModules 'quickshare,radar') -join ',') -ne 'quickshare,xiaomi,radar') { $fail += 'LAN-only install did not preserve selected modules' }
   # -Modules auto: an update never takes away what an install had.
   $autoDir = Join-Path ([IO.Path]::GetTempPath()) "nekodrop-auto-selftest-$PID"
   New-Item -ItemType Directory -Force $autoDir | Out-Null
@@ -833,26 +858,31 @@ function Step($what, [scriptblock]$do) {
   if (-not $DryRun) { & $do }
 }
 
+$lanShareOnly = $false
+$wasLanShareOnly = Test-Path -LiteralPath (Join-Path $Target 'lan-share-only')
 $pnpAll = @(Get-PnpDevice -PresentOnly)
 if (-not ($pnpAll | Where-Object { Test-SupportedWifiCard $_ })) {
-  $cnviWifi7 = $pnpAll | Where-Object { Test-UnportedCnviRadio $_ } | Select-Object -First 1
-  if ($cnviWifi7) { throw (Format-CnviWifi7Message $cnviWifi7) }
-  $unportedBe211 = $pnpAll | Where-Object { Test-UnportedBe211 $_.InstanceId $_.FriendlyName } | Select-Object -First 1
-  if ($unportedBe211) {
-    throw $Be211UnsupportedMessage
+  $lanShareCard = $pnpAll | Where-Object { Test-LanShareOnlyWifiCard $_ } | Select-Object -First 1
+  if ($lanShareCard) {
+    $lanShareOnly = $true
+    '  Intel AC 3165 detected: LAN-share-only mode; Windows keeps the native Wi-Fi driver and Xiaomi Share uses the local network.'
+  } else {
+    $cnviWifi7 = $pnpAll | Where-Object { Test-UnportedCnviRadio $_ } | Select-Object -First 1
+    if ($cnviWifi7) { throw (Format-CnviWifi7Message $cnviWifi7) }
+    $unportedBe211 = $pnpAll | Where-Object { Test-UnportedBe211 $_.InstanceId $_.FriendlyName } | Select-Object -First 1
+    if ($unportedBe211) { throw $Be211UnsupportedMessage }
+    # Naming the cards is a courtesy: if reading the adapters or formatting
+    # fails, the refusal is still made, with the earlier one-line message.
+    $refusal = $null
+    try {
+      $adapters = @()
+      try { $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop) } catch { }
+      $refusal = Format-UnsupportedCardMessage (Select-WirelessDevices $pnpAll $adapters)
+    } catch { }
+    if (-not $refusal) { $refusal = $NoSupportedCard }
+    throw $refusal
   }
-  # Naming the cards is a courtesy: if reading the adapters or formatting
-  # fails, the refusal is still made, with the earlier one-line message.
-  $refusal = $null
-  try {
-    $adapters = @()
-    try { $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop) } catch { }
-    $refusal = Format-UnsupportedCardMessage (Select-WirelessDevices $pnpAll $adapters)
-  } catch { }
-  if (-not $refusal) { $refusal = $NoSupportedCard }
-  throw $refusal
 }
-
 'Files'
 # Every process running from the install folder, not only ours by name: the
 # AirDrop engine is the bundled python.exe started by nekodrop.exe, and killing
