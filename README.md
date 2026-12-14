@@ -69,7 +69,7 @@
 ## 核心亮点
 
 - **最高 74.6 MB/s 极速直连**：v3 原生 Rust AirDrop 引擎同一个 846 MB 文件实测 74.6 MB/s，比旧引擎快约 30%；Intel AX201 双向 53 MB/s， 846 MB 文件约 16 秒传完、0 丢包，连发稳定不掉线，且不干扰亮屏 iPhone 的正常 Wi-Fi（[实测数据](#速度)）。
-- **单卡同时上网 + AirDrop**：Intel 与 MediaTek（MT7902 / MT7925 / MT7922）支持**并发模式**，一张网卡同时连 Wi-Fi 上网与收发 AirDrop；默认沿用原网卡 MAC 地址（路由器 DHCP 固定 IP、MAC 过滤照常生效），遇到 WPA/TKIP 混合加密等旧路由器时自动说明原因并优雅退回 Windows Wi-Fi。
+- **单卡同时上网 + AirDrop**：Intel 与 MediaTek（MT7902 / MT7925 / MT7922 / MT7920）支持**并发模式**，一张网卡同时连 Wi-Fi 上网与收发 AirDrop；默认沿用原网卡 MAC 地址（路由器 DHCP 固定 IP、MAC 过滤照常生效），遇到 WPA/TKIP 混合加密等旧路由器时自动说明原因并优雅退回 Windows Wi-Fi。
 - **纯用户态、零内核驱动门槛**：基于 UMDF 寄存器代理驱动与 5 套独立用户态无线电后端（Intel / MediaTek / Realtek），**无需关闭 Secure Boot、无需开启 Windows 测试模式**，出问题一键回退到 Windows 原厂 Wi-Fi。
 - **像原生系统一样顺手**：AirDrop 风格雷达视图、资源管理器一级右键 **用 nekodrop 发送**、拖文件、网页链接或网页图片到屏幕边的悬浮窗发给一台或多台设备、Ctrl+V 粘贴文件 / 截图 / 文字发送、默认发送设备、Windows 共享面板、系统通知预览与一键复制剪贴板、不可发送文件类型/文件夹清晰引导卡片（[支持的文件类型](docs/FILE-TYPES.zh-CN.md)）、一键清空待发送列表。
 - **实验性高阶性能开关（默认关闭）**：Intel 并发模式可选开启 **Wi-Fi 6 (HE) 上网** 与 **数据面加速**（64 槽位 STA RX Block Ack 重排 + 双线程异步 TAP 写入器，多线程下行实测 156–200 Mbps）。
@@ -124,7 +124,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | **MediaTek / AMD** | `mtradio` | MT7927 / AMD RZ738（`14C3:7927` / `6639` / `0738`，Wi-Fi 7） | 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>实验性，单卡实测</sub> |
 | **MediaTek / AMD** | `mtkradio` | MT7922 / AMD RZ616 | 5 GHz 同时连 Wi-Fi/ 按需 | <img src="docs/badges/tier-diamond.png" alt="Diamond" height="24"> |
 | **MediaTek / AMD** | `mtkradio` | MT7921 / AMD RZ608 | 按需接管 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>双向已跑通，发送约 0.5 MB/s</sub> |
-| **MediaTek** | `mtkradio` | MT7920（`14C3:7920`） | 按需接管 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>实验性，单机实测双向传输</sub> |
+| **MediaTek** | `mtkradio` | MT7920（`14C3:7920`） | 5 GHz 同时连 Wi-Fi/ 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>实验性，两台 Acer Nitro 实测双向传输，其中一台验证了同时上网</sub> |
 | **Realtek** | `devourer` | RTL8852CE | 按需接管 | <img src="docs/badges/tier-gold.png" alt="Gold" height="24"> |
 | **Realtek** | `rtw89radio` | [RTL8922AE（`10EC:8922`，Wi-Fi 7）](docs/RTL8922AE.md) | 仅按需接管 | <img src="docs/badges/tier-gold.png" alt="Gold" height="24"><br><sub>实测 22–33 MB/s</sub> |
 | **Realtek** | `devourer` | RTL8852BE（`10EC:B852` / `B85B`） | 按需接管 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>单机实测，双向 32–40 MB/s</sub> |

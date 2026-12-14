@@ -45,7 +45,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | MT7927 / AMD RZ738（Wi-Fi 7） | `mtradio` | **只有按需** | — | 🧪 实验性，v2.7.7 起支持；单卡实测双向 AirDrop，接收约 9 MB/s |
 | MT7922 / AMD RZ616 | `mtkradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | **Diamond（钻石）**：5 GHz 并发已验证，双向 AirDrop 实测均超过 20 MB/s（[#387](https://github.com/zheznanohana/nekodrop/pull/387)） |
 | MT7921 / AMD RZ608 | `mtkradio` | **只有按需** | — | 🧪 实验性；有用户用 RZ608 成功发文件到 iPhone（[#338](https://github.com/zheznanohana/nekodrop/issues/338)）。同时模式曾导致重启后蓝屏，所以只允许按需（[#72](https://github.com/zheznanohana/nekodrop/issues/72)） |
-| MT7920 | `mtkradio` | **只有按需** | — | 🧪 实验性；有用户在 Acer Nitro 上与 iPhone 16 Pro 双向传输成功（[#490](https://github.com/zheznanohana/nekodrop/pull/490)） |
+| MT7920 | `mtkradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | 🧪 实验性；两台 Acer Nitro 双向传输成功，其中一台验证了 5 GHz 同时上网（[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#505](https://github.com/zheznanohana/nekodrop/pull/505)） |
 
 ### Realtek
 

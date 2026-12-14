@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- **联发科 MT7920 可以同时上网和用 AirDrop 了，发送也更快**（[#505](https://github.com/zheznanohana/nekodrop/pull/505)，感谢 @projecthorizon993）：以前这张卡只能按需接管，传文件时会断网。现在可以选「同时上网和 AirDrop」，Wi-Fi 需要是 5 GHz。发给 iPhone 的速度从约 1 MB/s 提高到 7–15 MB/s。 / **MediaTek MT7920 can use Wi-Fi and AirDrop together, and sends faster** (#505, thanks @projecthorizon993): this card used to run on demand only, so the internet dropped while sharing. You can now choose "Wi-Fi and AirDrop together"; the Wi-Fi must be 5 GHz. Sending to an iPhone went from about 1 MB/s to 7–15 MB/s.
+
 ## v3.2.2 (Preview / 预览版)
 
 - **MT7922 / RZ616 同时上网：刚连上就是全速**（[#496](https://github.com/zheznanohana/nekodrop/issues/496)、[#503](https://github.com/zheznanohana/nekodrop/issues/503)，感谢 @Haohao787、@Altair16823）：以前启动后第一次连 Wi-Fi 听不到路由器的广播，等 3 秒后只能按老标准连接，最高 54 Mbps，要手动扫描再重连才恢复。现在等待时就能听到，直接按 Wi-Fi 5 连接。 / **MT7922 / RZ616 in Concurrent mode: full speed from the first connection** (#496, #503, thanks @Haohao787 and @Altair16823). The first join after a start could not hear the router's beacon, waited 3 seconds and fell back to an old standard, 54 Mbps at most, until you scanned and reconnected. It now hears the beacon and joins with Wi-Fi 5.

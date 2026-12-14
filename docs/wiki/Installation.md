@@ -37,7 +37,7 @@
 - 之后 **Windows 任务栏的 Wi-Fi 图标会消失**，这是正常的。以后换 Wi-Fi，请用 nekodrop 托盘菜单里的 **Wi-Fi…** 窗口。
 - 中间会断网几秒钟。
 
-如果你的网卡 [只支持按需](Supported-Cards)（BE200、MT7920、MT7921、MT7927 和所有 Realtek），或者当前 Wi-Fi 类型同时模式不支持（企业网、WEP/TKIP、或无法读取当前网络密钥等），nekodrop 会自动改用 **传文件时临时接管网卡**，Windows 的 Wi-Fi 照常可用。
+如果你的网卡 [只支持按需](Supported-Cards)（BE200、MT7921、MT7927 和所有 Realtek），或者当前 Wi-Fi 类型同时模式不支持（企业网、WEP/TKIP、或无法读取当前网络密钥等），nekodrop 会自动改用 **传文件时临时接管网卡**，Windows 的 Wi-Fi 照常可用。
 
 不确定选哪个模式？看 [两种模式](Modes-Concurrent-vs-On-Demand)。
 
