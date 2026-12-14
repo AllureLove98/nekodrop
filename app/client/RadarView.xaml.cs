@@ -267,7 +267,11 @@ public partial class RadarView : UserControl
     void OnModel(object? s, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(AppModel.Air) or nameof(AppModel.Detail) or
-            nameof(AppModel.DiscoveryBeaconUnavailable) or nameof(AppModel.RadioDeaf) or nameof(AppModel.ContactsOnly) or nameof(AppModel.MtaOn) or nameof(AppModel.RelayOn) or nameof(AppModel.LocalSendOn) or nameof(AppModel.XiaomiOn)) Update();
+            nameof(AppModel.DiscoveryBeaconUnavailable) or nameof(AppModel.RadioDeaf) or nameof(AppModel.ContactsOnly) or
+            nameof(AppModel.MtaOn) or nameof(AppModel.RelayOn) or nameof(AppModel.LocalSendOn) or
+            nameof(AppModel.XiaomiOn) or nameof(AppModel.QuickShareOn) or nameof(AppModel.HuaweiShareOn) or
+            nameof(AppModel.OtherProtocolOn))
+            Update();
     }
 
     void View_Checked(object sender, RoutedEventArgs e)

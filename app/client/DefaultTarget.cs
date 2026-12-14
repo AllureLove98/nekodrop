@@ -22,28 +22,35 @@ public sealed record DefaultTarget(string Protocol, string Key, string Name)
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var p = raw.Split('\n');
         if (p.Length != 3 || p[1].Length == 0) return null;
-        if (p[0] is not (AirDrop or Mta or LocalSend or QuickShare or HuaweiShare or XiaomiShare)) return null;
+        if (p[0] is not (AirDrop or Mta or LocalSend or QuickShare or HuaweiShare or XiaomiShare) &&
+            !(PluginHost.IsPluginProtocol(p[0]) && ModuleSettings.IsId(p[0][PluginBridgeEngine.PeerPrefix.Length..])))
+            return null;
         return new DefaultTarget(p[0], p[1], p[2].Length == 0 ? p[1] : p[2]);
     }
 
     public static DefaultTarget FromDevice(Device d) =>
-        new(d.Protocol, d.Protocol == LocalSend ? d.Id : d.Name.Trim(), d.Name.Trim());
+        new(d.Protocol, d.Protocol == LocalSend || PluginHost.IsPluginProtocol(d.Protocol) ? d.Id : d.Name.Trim(), d.Name.Trim());
 
     public bool Same(DefaultTarget other) =>
         Protocol == other.Protocol &&
-        string.Equals(Key, other.Key, Protocol == LocalSend ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        string.Equals(Key, other.Key, Protocol == LocalSend || PluginHost.IsPluginProtocol(Protocol) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     public bool Matches(Device d) => !d.ForAsk && Key.Length > 0 && Same(FromDevice(d));
 
     public string Label => $"{Name} · {ProtocolLabel(Protocol)}";
 
-    public static string ProtocolLabel(string protocol) => protocol switch
+    public static string ProtocolLabel(string protocol) =>
+        ProtocolLabel(protocol, App.Instance?.Plugins);
+
+    internal static string ProtocolLabel(string protocol, PluginHost? plugins) => protocol switch
     {
         Mta => L.T("mta.tag"),
         LocalSend => "LocalSend",
         QuickShare => "Quick Share",
         HuaweiShare => L.T("drag.proto.huawei"),
         XiaomiShare => L.T("mx.tag"),
+        _ when PluginHost.IsPluginProtocol(protocol) =>
+            plugins?.ForProtocol(protocol)?.Manifest.DisplayName ?? protocol[PluginBridgeEngine.PeerPrefix.Length..],
         _ => "AirDrop",
     };
 }
@@ -101,13 +108,20 @@ public static class DefaultDevices
     }
 
     /// <summary>Empty when the target's protocol is enabled; otherwise a concise reason why it cannot be discovered.</summary>
-    public static string ProtocolBlockedReason(DefaultTarget target, Settings s) => target.Protocol switch
+    public static string ProtocolBlockedReason(DefaultTarget target, Settings s) =>
+        ProtocolBlockedReason(target, s, App.Instance?.Plugins);
+
+    internal static string ProtocolBlockedReason(DefaultTarget target, Settings s, PluginHost? plugins) => target.Protocol switch
     {
-        DefaultTarget.Mta when !s.MtaOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol)),
-        DefaultTarget.LocalSend when !s.LocalSendOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol)),
-        DefaultTarget.QuickShare when !s.QuickShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol)),
-        DefaultTarget.HuaweiShare when !s.HuaweiShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol)),
-        DefaultTarget.XiaomiShare when !s.XiaomiShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol)),
+        DefaultTarget.Mta when !s.MtaOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
+        DefaultTarget.LocalSend when !s.LocalSendOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
+        DefaultTarget.QuickShare when !s.QuickShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
+        DefaultTarget.HuaweiShare when !s.HuaweiShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
+        DefaultTarget.XiaomiShare when !s.XiaomiShareOn => L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
+        _ when PluginHost.IsPluginProtocol(target.Protocol) &&
+               (s.PluginsOff.Contains(target.Protocol[PluginBridgeEngine.PeerPrefix.Length..]) ||
+                (plugins is not null && plugins.ForProtocol(target.Protocol) is null)) =>
+            L.F("def.protoOff", target.Name, DefaultTarget.ProtocolLabel(target.Protocol, plugins)),
         _ => "",
     };
 }
