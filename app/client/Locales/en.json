@@ -734,6 +734,8 @@
   "perm.service-state": "read radio and service status (without Wi-Fi passwords or network names)",
   "perm.send-urls": "receive web links you send to its devices",
   "perm.network-events": "receive live local-network address change notifications",
+  "perm.ui-bar": "show a status and quick-action bar in the main panel",
+  "perm.ui-menu": "add items to the tray menu and its own device menus",
   "plugin.dialogBlock": "Stop pop-ups from this module",
   "store.permissionsOf": "Permissions of {0}",
   "store.permissionsHint": "Turn off any permission you don't want to give. The module restarts, and some of its features may stop working.",

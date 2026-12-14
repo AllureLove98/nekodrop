@@ -45,13 +45,17 @@ public static class PluginPermissions
     public const string SendUrls = "send-urls";
     /// <summary>Receives in-place LAN address/prefix updates ({"do":"network",...}, api 3).</summary>
     public const string NetworkEvents = "network-events";
-    public static readonly string[] V3Only = [ServiceState, SendUrls, NetworkEvents];
-    public static readonly string[] All = [Lan, SendFiles, ReceiveFiles, Notify, OpenUrl, Clipboard, Internet, Bluetooth, Wifi, LocalApps, ClipboardRead, Dialog, ServiceState, SendUrls, NetworkEvents];
+    /// <summary>call set_bar: displays a compact interactive status/action bar in the main panel (api 3).</summary>
+    public const string UiBar = "ui-bar";
+    /// <summary>call set_menu: adds items to the tray menu and its own device right-click menus (api 3).</summary>
+    public const string UiMenu = "ui-menu";
+    public static readonly string[] V3Only = [ServiceState, SendUrls, NetworkEvents, UiBar, UiMenu];
+    public static readonly string[] All = [Lan, SendFiles, ReceiveFiles, Notify, OpenUrl, Clipboard, Internet, Bluetooth, Wifi, LocalApps, ClipboardRead, Dialog, ServiceState, SendUrls, NetworkEvents, UiBar, UiMenu];
     /// <summary>
     /// Those the user can turn off for an installed module. The others are what the module is
     /// for (sending, receiving) or are set up by the elevated install (lan, local-apps).
     /// </summary>
-    public static readonly string[] Optional = [Internet, Bluetooth, Wifi, Notify, OpenUrl, Clipboard, ClipboardRead, Dialog, ServiceState, NetworkEvents];
+    public static readonly string[] Optional = [Internet, Bluetooth, Wifi, Notify, OpenUrl, Clipboard, ClipboardRead, Dialog, ServiceState, NetworkEvents, UiBar, UiMenu];
 
     /// <summary>Beside the module's own settings; its keys start with a letter, so this is never one of them.</summary>
     const string DeniedKey = "$denied";
@@ -421,6 +425,8 @@ public sealed partial class PluginBridgeEngine : BridgeEngine
         ["clipboard"] = PluginPermissions.Clipboard,
         ["read_clipboard"] = PluginPermissions.ClipboardRead,
         ["show_dialog"] = PluginPermissions.Dialog,
+        ["set_bar"] = PluginPermissions.UiBar,
+        ["set_menu"] = PluginPermissions.UiMenu,
         ["ble_scan"] = PluginPermissions.Bluetooth,
         ["ble_advertise"] = PluginPermissions.Bluetooth,
         ["bluetooth_info"] = PluginPermissions.Bluetooth,
@@ -610,6 +616,25 @@ public sealed partial class PluginBridgeEngine : BridgeEngine
             Post(new JsonObject { ["do"] = "radio_yield", ["on"] = yield });
     }
 
+    /// <summary>Delivers a user click from the plugin's interactive bar, tray menu or device menu.</summary>
+    public bool SendUiAction(string source, string id, string? peer = null)
+    {
+        if (Manifest.Api < 3 || string.IsNullOrWhiteSpace(id)) return false;
+        if (source == "bar")
+        {
+            if (!Allows(PluginPermissions.UiBar)) return false;
+        }
+        else if (source is "tray" or "peer")
+        {
+            if (!Allows(PluginPermissions.UiMenu)) return false;
+            if (source == "peer" && (string.IsNullOrEmpty(peer) || !IsPeer(peer))) return false;
+        }
+        else return false;
+        var cmd = new JsonObject { ["do"] = "ui_action", ["source"] = source, ["id"] = id };
+        if (source == "peer" && peer is not null) cmd["peer"] = peer;
+        return Post(cmd);
+    }
+
     /// <summary>
     /// Builds a sanitized NPP-User v3 service_state command with an explicit key allowlist
     /// so Wi-Fi credentials, SSIDs, and scan results are never exposed to plugins.
@@ -763,6 +788,16 @@ public sealed partial class PluginBridgeEngine : BridgeEngine
             catch (FormatException e) { Reply(seq, false, e.Message); return; }
             if (_dialogs.Enter(Environment.TickCount64) is { } wait) { Reply(seq, false, wait); return; }
             Volatile.Write(ref _dialogRun, Volatile.Read(ref _run));
+        }
+        else if (name == "set_bar")
+        {
+            try { ModuleBar.Parse(args); }
+            catch (FormatException e) { Reply(seq, false, e.Message); return; }
+        }
+        else if (name == "set_menu")
+        {
+            try { ModuleMenu.Parse(args); }
+            catch (FormatException e) { Reply(seq, false, e.Message); return; }
         }
         Call.Invoke(this, name, args, seq);
     }

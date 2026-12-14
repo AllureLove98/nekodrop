@@ -1,10 +1,17 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.11`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.2.0`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
+
+## v3.2.0 (Stable / 稳定版)
+
+> 新的稳定版，替代 `v3.1.11`。直接覆盖安装即可升级，原来的设置和模块都会保留。 / New **Stable**, superseding `v3.1.11`. Install over your current version; your settings and modules are kept.
+
+- **插件前端交互条与菜单扩展（`api: 3` 新权限 `ui-bar` / `ui-menu`）**：第三方插件现在无需修改主程序即可在主面板顶部显示跟随主题的紧凑状态与快捷操作条（`set_bar`），并在托盘菜单（最多 3 项）与自身设备右键菜单（最多 4 项）中添加快捷入口（`set_menu`），点击后通过 `ui_action` 回调插件执行登录、刷新、查看状态等交互。两项权限均可在安装前查看，并在「设置 → 插件」中随时关闭；插件停止后自动清理界面。 / **Plugin interactive bar and menu extensions (`api: 3` permissions `ui-bar` / `ui-menu`)**: third-party plugins can now show a compact themed status and quick-action bar in the main panel (`set_bar`) and add items to the tray menu (up to 3) and their own device right-click menus (up to 4) via `set_menu`, receiving `ui_action` callbacks for sign-in, refresh, status checks and more. Both permissions are shown before install, can be turned off in Settings → Plugins at any time, and are cleared automatically when a plugin stops.
+- **插件商店与文档全面同步**：官方商店 [nekodrop-store](https://github.com/zheznanohana/nekodrop-store) 校验器与中英文 Wiki 已同步至 `v3.2.0` 规范（原生 `.exe` 入口、清单 `api: 2/3` 及 `ui-bar` / `ui-menu` 权限）。 / **Store and docs brought up to date**: the official [nekodrop-store](https://github.com/zheznanohana/nekodrop-store) validator and Chinese/English Wiki now match the `v3.2.0` rules (native `.exe` entries, manifest `api: 2/3`, and `ui-bar` / `ui-menu` permissions).
 
 ## v3.1.11 (Stable / 稳定版)
 

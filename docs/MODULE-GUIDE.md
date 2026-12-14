@@ -73,6 +73,10 @@ Copy-Item rust/target/debug/examples/folder-drop.exe docs/plugins/folder-drop/ -
 | `local-apps` | 通过 `127.0.0.1` 连接这台电脑上的其他程序 |
 | `clipboard-read` | 读取剪贴板里的文字（`read_clipboard`） |
 | `dialog` | 弹出窗口：显示文字、最多三个按钮、一个输入框（`show_dialog`） |
+| `ui-bar` | 在主面板顶部显示状态与快捷操作条（`set_bar`，需 `api: 3`） |
+| `ui-menu` | 在托盘菜单（最多 3 项）和自身设备右键菜单（最多 4 项）中添加入口（`set_menu`，需 `api: 3`） |
+
+点击操作条按钮或菜单项时，nekodrop 会往 stdin 发 `{"do": "ui_action", "source": "bar"|"tray"|"peer", "id": "…"}`（设备菜单还带 `"peer"`），模块随即执行动作或弹 `show_dialog`。详见 [PLUGINS.md](PLUGINS.md#interactive-bar-and-menus)。
 
 `bluetooth`、`wifi`、`local-apps`、`clipboard-read` 需要 nekodrop 2.8.0，`dialog` 需要 2.8.6，清单里的 `minNekodrop` 要写到对应版本。除了收发文件、`lan` 和 `local-apps`，其余权限用户装完后都可以在「设置 → 插件」里逐项关掉，所以调用被拒绝时（`permission: …`）模块要能继续工作。
 

@@ -319,6 +319,42 @@ internal static class PluginSelfTest
         e3.TestIncoming(new JsonObject { ["call"] = "show_dialog", ["seq"] = 4, ["title"] = "x" });
         Check(dialogs == 1 && PluginPermissions.Optional.Contains(PluginPermissions.Dialog), "dialog: closing it holds the next, and the user can turn them off");
 
+        // Plugin interactive bar (ui-bar) and menu items (ui-menu), api 3 only.
+        static string BarError(string json)
+        {
+            try { ModuleBar.Parse((JsonObject)JsonNode.Parse(json)!); return ""; }
+            catch (FormatException e) { return e.Message; }
+        }
+        static string MenuError(string json)
+        {
+            try { ModuleMenu.Parse((JsonObject)JsonNode.Parse(json)!); return ""; }
+            catch (FormatException e) { return e.Message; }
+        }
+        var bar = ModuleBar.Parse((JsonObject)JsonNode.Parse("""{"visible": true, "text": "Tailnet\nready\u202E", "tone": "ok", "actions": [{"id": "login", "label": "Sign in", "primary": true}, {"id": "refresh", "label": "Refresh", "enabled": false}]}""")!);
+        Check(bar.Visible && bar.Text == "Tailnet ready" && bar.Tone == "ok" && bar.Actions.Count == 2 && bar.Actions[0] is { Id: "login", Primary: true, Enabled: true } && bar.Actions[1] is { Id: "refresh", Enabled: false }, "ui-bar: valid bar");
+        Check(!ModuleBar.Parse((JsonObject)JsonNode.Parse("""{"visible": false}""")!).Visible, "ui-bar: hidden bar");
+        Check(!ModuleBar.Parse((JsonObject)JsonNode.Parse("""{"visible": true}""")!).Visible, "ui-bar: empty bar hides");
+        Check(BarError("""{"tone": "neon", "text": "x"}""") != "" && BarError("""{"actions": [{"id": "a", "label": "1"}, {"id": "b", "label": "2"}, {"id": "c", "label": "3"}, {"id": "d", "label": "4"}]}""") != "" &&
+              BarError("""{"actions": [{"id": "bad id", "label": "x"}]}""") != "" && BarError("""{"actions": [{"id": "a", "label": "1"}, {"id": "a", "label": "2"}]}""") != "", "ui-bar: bad args rejected");
+        var menu = ModuleMenu.Parse((JsonObject)JsonNode.Parse("""{"tray": [{"id": "login", "label": "Sign in\nnow", "checked": true}], "peer": [{"id": "info", "label": "Node info", "enabled": false}]}""")!);
+        Check(menu.Tray.Count == 1 && menu.Tray[0] is { Id: "login", Label: "Sign in now", Checked: true, Enabled: true } &&
+              menu.Peer.Count == 1 && menu.Peer[0] is { Id: "info", Label: "Node info", Checked: false, Enabled: false }, "ui-menu: valid menus");
+        Check(MenuError("""{"tray": [{"id": "1", "label": "a"}, {"id": "2", "label": "b"}, {"id": "3", "label": "c"}, {"id": "4", "label": "d"}]}""") != "" &&
+              MenuError("""{"peer": [{"id": "a", "label": ""}]}""") != "", "ui-menu: bad args rejected");
+        string? uiV2Err = null;
+        try { PluginManifest.Parse(v2Json.Replace("notify", "ui-bar")); } catch (FormatException ex) { uiV2Err = ex.Message; }
+        Check(uiV2Err is not null && uiV2Err.Contains("api 3"), "ui-bar: requires api 3");
+        var v3UiManifest = PluginManifest.Parse("""{"api":3,"id":"com.example.uibar","name":"UI Bar","version":"1.0.0","kind":"integration","minNekodrop":"3.2.0","entry":{"type":"exe","program":"uibar.exe"},"permissions":["ui-bar","ui-menu"]}""");
+        var eUi = new PluginBridgeEngine(v3UiManifest, Path.GetTempPath());
+        int uiCalls = 0;
+        eUi.Call += (_, name, _, _) => { if (name is "set_bar" or "set_menu") uiCalls++; };
+        eUi.TestIncoming(new JsonObject { ["call"] = "set_bar", ["seq"] = 1, ["tone"] = "bad", ["text"] = "x" });
+        eUi.TestIncoming(new JsonObject { ["call"] = "set_bar", ["seq"] = 2, ["text"] = "Ready", ["actions"] = new JsonArray(new JsonObject { ["id"] = "go", ["label"] = "Go" }) });
+        eUi.TestIncoming(new JsonObject { ["call"] = "set_menu", ["seq"] = 3, ["tray"] = new JsonArray(new JsonObject { ["id"] = "login", ["label"] = "Login" }) });
+        Check(uiCalls == 2 && PluginPermissions.Optional.Contains(PluginPermissions.UiBar) && PluginPermissions.Optional.Contains(PluginPermissions.UiMenu), "ui-bar & ui-menu: authorized calls pass and are optional");
+        Check(eUi.TestOutgoing(new JsonObject { ["do"] = "ui_action", ["source"] = "peer", ["id"] = "info", ["peer"] = "plugin:com.example.uibar:node1" }) is { } outUi &&
+              (string?)outUi["peer"] == "node1" && (string?)outUi["id"] == "info", "ui_action: peer id is unwrapped");
+
         // Bluetooth advertisements: built from hex, Apple's refused, what is heard reads back.
         static string? Advert(string json)
         {

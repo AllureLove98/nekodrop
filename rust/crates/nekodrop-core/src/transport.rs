@@ -388,6 +388,27 @@ impl Adapter {
                 Some("cancel") if id.starts_with("pluginreq:") && !p.is_request(id) => {
                     return Err("wrong plugin request".into())
                 }
+                Some("ui_action") => {
+                    let source = cmd["source"].as_str().unwrap_or("");
+                    match source {
+                        "bar" if !p.allows(permissions::UI_BAR) => {
+                            return Err("ui-bar permission denied".into())
+                        }
+                        "tray" if !p.allows(permissions::UI_MENU) => {
+                            return Err("ui-menu permission denied".into())
+                        }
+                        "peer" => {
+                            if !p.allows(permissions::UI_MENU) {
+                                return Err("ui-menu permission denied".into());
+                            }
+                            if !p.is_peer(cmd["peer"].as_str().unwrap_or("")) {
+                                return Err("wrong plugin peer".into());
+                            }
+                        }
+                        "bar" | "tray" => {}
+                        _ => return Err("invalid ui_action source".into()),
+                    }
+                }
                 _ => {}
             }
             if p.post_command(cmd) {

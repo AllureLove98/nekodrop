@@ -895,6 +895,8 @@ public static class L
         ["perm.service-state"] = ("读取无线电和服务运行状态（不含 Wi-Fi 密码或网络名称）", "read radio and service status (without Wi-Fi passwords or network names)"),
         ["perm.send-urls"] = ("接收你向它的设备发送的网页链接", "receive web links you send to its devices"),
         ["perm.network-events"] = ("在局域网地址变化时即时收到通知", "receive live local-network address change notifications"),
+        ["perm.ui-bar"] = ("在主面板显示状态与快捷操作条", "show a status and quick-action bar in the main panel"),
+        ["perm.ui-menu"] = ("在托盘菜单和自身设备右键菜单中添加快捷入口", "add items to the tray menu and its own device menus"),
         ["plugin.dialogBlock"] = ("不再允许这个模块弹窗", "Stop pop-ups from this module"),
         ["store.permissionsOf"] = ("{0} 的权限", "Permissions of {0}"),
         ["store.permissionsHint"] = ("不想给的权限可以随时关掉。模块会重新启动，部分功能可能用不了。", "Turn off any permission you don't want to give. The module restarts, and some of its features may stop working."),

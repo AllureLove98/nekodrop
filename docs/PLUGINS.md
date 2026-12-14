@@ -97,6 +97,11 @@ Copy-Item rust/target/debug/examples/folder-drop.exe docs/plugins/folder-drop/ -
 | `bluetooth` | use Bluetooth through nekodrop, as its own protocols do: BLE scans and advertisements, GATT as client and server, RFCOMM both ways ([below](#bluetooth)) | the calls are refused |
 | `wifi` | use Windows' Wi-Fi API, `Windows.Devices.WiFi`: list, join and leave networks (the sandbox's `wiFiControl` capability) | Windows refuses access |
 | `local-apps` | connect to programs on this PC over `127.0.0.1` | loopback is closed |
+| `service-state` | receive sanitized radio/service state updates (`api` 3) | no `service_state` messages |
+| `send-urls` | receive web URL sends (`send_urls`, `api` 3) | URL sends are refused |
+| `network-events` | receive live LAN address/prefix updates (`network`, `api` 3) | restarts on address change |
+| `ui-bar` | call `set_bar`: show a compact status and quick-action bar in the main panel (`api` 3, [below](#interactive-bar-and-menus)) | the call is refused |
+| `ui-menu` | call `set_menu`: add items to the tray menu (up to 3) and its own device right-click menus (up to 4) (`api` 3, [below](#interactive-bar-and-menus)) | the call is refused |
 
 `clipboard-read`, `bluetooth`, `wifi` and `local-apps` need nekodrop 2.8.0: set
 `"minNekodrop": "2.8.0"`; `dialog` needs 2.8.6. Older versions refuse a manifest
@@ -229,6 +234,8 @@ Modules get no "Always accept", because a sender's name can be faked. `notify` a
 | `clipboard` | `text` (≤ 64 KB) | `clipboard` |
 | `read_clipboard` | | `clipboard-read` |
 | `show_dialog` | `title`, `text`, `buttons`, `input`, see [Dialogs](#dialogs) | `dialog` |
+| `set_bar` | `visible`, `text` (≤ 80), `tone` (`neutral`/`ok`/`warn`/`error`), `actions` (≤ 3), see [Interactive bar and menus](#interactive-bar-and-menus) | `ui-bar` |
+| `set_menu` | `tray` (≤ 3 items), `peer` (≤ 4 items), see [Interactive bar and menus](#interactive-bar-and-menus) | `ui-menu` |
 | `ble_scan`, `ble_advertise`, `gatt_…`, `rfcomm_…`, `bluetooth_info` | see [Bluetooth](#bluetooth) | `bluetooth` |
 
 When Windows cannot show a notification, `notify` is answered with `"ok": false` and
@@ -267,6 +274,29 @@ with `input`, whichever button was pressed. Keep reading stdin meanwhile. Errors
   in the dialog itself.
 
 The window does not take the keyboard, and it closes when the module stops.
+
+### Interactive bar and menus
+
+Needs `"api": 3` with `ui-bar` and/or `ui-menu` (optional permissions the user can turn off in **Settings → Plugins**). nekodrop draws every element in the user's theme and clears them automatically when the module stops.
+
+```json
+{"call": "set_bar", "seq": 8, "visible": true, "text": "Not signed in", "tone": "warn",
+ "actions": [{"id": "login", "label": "Sign in", "primary": true}, {"id": "refresh", "label": "Refresh"}]}
+{"call": "set_menu", "seq": 9,
+ "tray": [{"id": "login", "label": "Sign in to Tailscale…"}],
+ "peer": [{"id": "info", "label": "Node details"}]}
+```
+
+When the user clicks a bar button, a tray menu item, or a device context-menu item on one of the module's own peers, nekodrop sends `ui_action` on stdin:
+
+```json
+{"do": "ui_action", "source": "bar", "id": "login"}
+{"do": "ui_action", "source": "tray", "id": "login"}
+{"do": "ui_action", "source": "peer", "id": "info", "peer": "node-123"}
+```
+
+* **`set_bar`**: at most 1 bar per module (`visible: false` hides it), `text` ≤ 80 chars, `tone` in `neutral` / `ok` / `warn` / `error`, up to 3 `actions` (`id`: 1–32 of `A-Za-z0-9_.-`, `label` ≤ 24 chars, optional `primary` and `enabled`).
+* **`set_menu`**: up to 3 `tray` items (grouped under the module's name in the tray menu) and up to 4 `peer` items (shown only on this module's own devices); each item has `id`, `label` ≤ 32 chars, optional `checked` and `enabled`. Pass empty arrays to clear.
 
 ### Bluetooth
 

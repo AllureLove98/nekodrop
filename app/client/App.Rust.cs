@@ -114,6 +114,7 @@ public sealed partial class App
         {
             plugin.DesktopStopped();
             CloseModuleDialog(plugin);
+            ClearPluginUi(plugin);
         }
         var spec = Protocols.Specs.FirstOrDefault(s => s.Name == engine.Name);
         if (spec is not null) DropProtocol(spec.OwnsRequest, spec.OwnsPeer, spec.Name);

@@ -802,6 +802,8 @@
   "perm.service-state": "leer el estado de la radio y del servicio (sin contraseñas ni nombres de redes Wi-Fi)",
   "perm.send-urls": "recibir enlaces web que envías a sus dispositivos",
   "perm.network-events": "recibir avisos instantáneos cuando cambia la dirección de red local",
+  "perm.ui-bar": "mostrar una barra de estado y acciones rápidas en el panel principal",
+  "perm.ui-menu": "añadir elementos al menú de la bandeja y a los menús de sus propios dispositivos",
   "plugin.dialogBlock": "No permitir más ventanas de este módulo",
   "store.permissionsOf": "Permisos de {0}",
   "store.permissionsHint": "Desactiva los permisos que no quieras dar. El módulo se reinicia y algunas de sus funciones pueden dejar de funcionar.",

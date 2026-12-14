@@ -190,7 +190,7 @@ public sealed partial class App : Application
         Plugins.Log += EngineLog;
         Plugins.Call += (engine, name, args, seq) => Dispatcher.BeginInvoke(() => OnPluginCall(engine, name, args, seq));
         Plugins.Load();
-        foreach (var module in Plugins.Engines) module.Ended += e => Dispatcher.BeginInvoke(() => CloseModuleDialog(e));
+        foreach (var module in Plugins.Engines) module.Ended += e => Dispatcher.BeginInvoke(() => { CloseModuleDialog(e); ClearPluginUi(e); });
         // One routing for every protocol: the host also owns the Xiaomi engines and the modules.
         Protocols.Add(DesktopSpec(new(XiaomiShareEngine.Protocol, s => s.XiaomiShareOn, XiaomiShareEngine.IsPeer, XiaomiShareEngine.IsRequest,
             () => Readiness.No("Rust Xiaomi worker required"), () => throw new NotSupportedException(), UntrustedNames: true, Resident: true)));

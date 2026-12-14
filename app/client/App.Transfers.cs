@@ -125,6 +125,14 @@ public sealed partial class App
             case "show_dialog":
                 ShowModuleDialog(engine, ModuleDialog.Parse(args), seq);
                 return;
+            case "set_bar":
+                SetPluginBar(engine, ModuleBar.Parse(args));
+                engine.Reply(seq, true);
+                return;
+            case "set_menu":
+                SetPluginMenu(engine, ModuleMenu.Parse(args));
+                engine.Reply(seq, true);
+                return;
             default:
                 engine.Reply(seq, false, "unknown call");
                 return;
@@ -132,6 +140,57 @@ public sealed partial class App
     }
 
     readonly Dictionary<PluginBridgeEngine, ModuleDialogWindow> _moduleDialogs = [];
+    readonly Dictionary<PluginBridgeEngine, ModuleBar> _pluginBars = [];
+    readonly Dictionary<PluginBridgeEngine, ModuleMenu> _pluginMenus = [];
+
+    /// <summary>Raised on the UI thread when any plugin updates or clears its interactive bar or menus.</summary>
+    public event Action? PluginUiChanged;
+
+    public IReadOnlyList<(PluginBridgeEngine Plugin, ModuleBar Bar)> PluginBars =>
+        _pluginBars
+            .Where(kv => kv.Value.Visible && kv.Key.Allows(PluginPermissions.UiBar))
+            .OrderBy(kv => kv.Key.Manifest.Id, StringComparer.Ordinal)
+            .Select(kv => (kv.Key, kv.Value))
+            .ToList();
+
+    public IReadOnlyList<(PluginBridgeEngine Plugin, IReadOnlyList<ModuleMenuItem> Items)> PluginTrayMenus =>
+        _pluginMenus
+            .Where(kv => kv.Value.Tray.Count > 0 && kv.Key.Allows(PluginPermissions.UiMenu))
+            .OrderBy(kv => kv.Key.Manifest.Id, StringComparer.Ordinal)
+            .Select(kv => (kv.Key, kv.Value.Tray))
+            .ToList();
+
+    public IReadOnlyList<ModuleMenuItem> PluginPeerMenu(PluginBridgeEngine plugin) =>
+        plugin.Allows(PluginPermissions.UiMenu) && _pluginMenus.TryGetValue(plugin, out var menu)
+            ? menu.Peer : [];
+
+    void SetPluginBar(PluginBridgeEngine engine, ModuleBar bar)
+    {
+        if (bar.Visible) _pluginBars[engine] = bar;
+        else _pluginBars.Remove(engine);
+        PluginUiChanged?.Invoke();
+    }
+
+    void SetPluginMenu(PluginBridgeEngine engine, ModuleMenu menu)
+    {
+        if (menu.Tray.Count > 0 || menu.Peer.Count > 0) _pluginMenus[engine] = menu;
+        else _pluginMenus.Remove(engine);
+        PluginUiChanged?.Invoke();
+    }
+
+    internal void ClearPluginUi(PluginBridgeEngine engine)
+    {
+        bool changed = _pluginBars.Remove(engine) | _pluginMenus.Remove(engine);
+        if (changed) PluginUiChanged?.Invoke();
+    }
+
+    public void SendPluginUiAction(PluginBridgeEngine engine, string source, string id, string? peer = null)
+    {
+        if (Protocols.Get(engine.Protocol) is RustProtocol remote)
+            remote.SendUiAction(source, id, peer);
+        else
+            engine.SendUiAction(source, id, peer);
+    }
 
     /// <summary>Not modal: nekodrop and other modules go on while it waits. The engine allows one a module.</summary>
     void ShowModuleDialog(PluginBridgeEngine engine, ModuleDialog dialog, long seq)

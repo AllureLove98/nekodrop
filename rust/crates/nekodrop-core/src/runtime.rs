@@ -271,6 +271,17 @@ impl CoreRuntime {
                 json!({"do":"reply","id":id,"ok":params["ok"].as_bool().ok_or("ok required")?,
                 "error":params["error"].as_str(),"text":params["text"].as_str(),"button":params["button"].as_i64()})
             }
+            "plugin.action" => {
+                let source = params["source"]
+                    .as_str()
+                    .filter(|s| matches!(*s, "bar" | "tray" | "peer"))
+                    .ok_or("source required")?;
+                let mut action = json!({"do":"ui_action","source":source,"id":id});
+                if let Some(peer) = params["peer"].as_str().filter(|p| !p.is_empty()) {
+                    action["peer"] = json!(peer);
+                }
+                action
+            }
             "transfer.answer" => {
                 json!({"do":"answer","id":id,"accept":params["accept"].as_bool().ok_or("accept required")?})
             }

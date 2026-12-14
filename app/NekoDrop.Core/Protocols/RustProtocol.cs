@@ -154,6 +154,14 @@ internal sealed class RustProtocol : IShareProtocol
     public void SendUrls(string id, string peer, IReadOnlyList<string> urls) =>
         _ = Submit("send", id, new() { ["peer"] = peer, ["urls"] = JsonSerializer.SerializeToNode(urls) });
 
+    public void SendUiAction(string source, string id, string? peer = null)
+    {
+        if (!Active) return;
+        var args = new JsonObject { ["source"] = source, ["id"] = id };
+        if (!string.IsNullOrEmpty(peer)) args["peer"] = peer;
+        _ = Request("plugin.action", args);
+    }
+
     internal bool AirCommand(JsonObject command)
     {
         if (!Active) return false;

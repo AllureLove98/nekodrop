@@ -28,6 +28,16 @@ public sealed partial class PluginBridgeEngine
             if (_dialogs.Enter(Environment.TickCount64) is { } wait) { Reply(seq, false, wait); return; }
             _dialogRun = _run;
         }
+        else if (name == "set_bar")
+        {
+            try { ModuleBar.Parse(args); }
+            catch (FormatException e) { Reply(seq, false, e.Message); return; }
+        }
+        else if (name == "set_menu")
+        {
+            try { ModuleMenu.Parse(args); }
+            catch (FormatException e) { Reply(seq, false, e.Message); return; }
+        }
         Call.Invoke(this, name, args, seq);
     }
 

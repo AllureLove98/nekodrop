@@ -43,9 +43,13 @@ pub mod permissions {
     pub const SEND_URLS: &str = "send-urls";
     /// Receives in-place LAN address/prefix updates (api 3).
     pub const NETWORK_EVENTS: &str = "network-events";
+    /// Displays a compact interactive bar in the main panel (api 3).
+    pub const UI_BAR: &str = "ui-bar";
+    /// Adds items to the tray menu and its own device right-click menus (api 3).
+    pub const UI_MENU: &str = "ui-menu";
 
     /// Permissions only an api 3 (or newer) manifest may declare.
-    pub const V3_ONLY: &[&str] = &[SERVICE_STATE, SEND_URLS, NETWORK_EVENTS];
+    pub const V3_ONLY: &[&str] = &[SERVICE_STATE, SEND_URLS, NETWORK_EVENTS, UI_BAR, UI_MENU];
     /// Every permission this client understands.
     pub const ALL: &[&str] = &[
         LAN,
@@ -63,6 +67,8 @@ pub mod permissions {
         SERVICE_STATE,
         SEND_URLS,
         NETWORK_EVENTS,
+        UI_BAR,
+        UI_MENU,
     ];
     /// Permissions the user can turn off for an installed module.
     pub const OPTIONAL: &[&str] = &[
@@ -76,6 +82,8 @@ pub mod permissions {
         DIALOG,
         SERVICE_STATE,
         NETWORK_EVENTS,
+        UI_BAR,
+        UI_MENU,
     ];
 }
 
@@ -926,9 +934,9 @@ mod tests {
 
     #[test]
     fn permission_and_capability_tables_are_complete() {
-        assert_eq!(permissions::ALL.len(), 15);
-        assert_eq!(permissions::V3_ONLY.len(), 3);
-        assert_eq!(permissions::OPTIONAL.len(), 10);
+        assert_eq!(permissions::ALL.len(), 17);
+        assert_eq!(permissions::V3_ONLY.len(), 5);
+        assert_eq!(permissions::OPTIONAL.len(), 12);
         assert_eq!(capabilities::ALL.len(), 5);
         for permission in permissions::ALL {
             assert!(!permission.is_empty());

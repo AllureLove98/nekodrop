@@ -802,6 +802,8 @@
   "perm.service-state": "讀取無線電與服務執行狀態（不含 Wi-Fi 密碼或網路名稱）",
   "perm.send-urls": "接收你向它的裝置傳送的網頁連結",
   "perm.network-events": "在區域網路位址變更時即時收到通知",
+  "perm.ui-bar": "在主面板顯示狀態與快捷操作列",
+  "perm.ui-menu": "在系統匣選單和自身裝置右鍵選單中加入快捷項目",
   "plugin.dialogBlock": "不再允許這個模組彈出視窗",
   "store.permissionsOf": "{0} 的權限",
   "store.permissionsHint": "不想給的權限可以隨時關閉。模組會重新啟動，部分功能可能無法使用。",
