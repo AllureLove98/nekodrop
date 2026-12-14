@@ -1,14 +1,24 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.4`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.1.11`**（首个稳定基线为 `v0.1.22`）。
 > - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
 
-## v3.1.11 (Preview / 预览版)
+## v3.1.11 (Stable / 稳定版)
 
-- **OPPO 互传：发送失败时说明原因，并自动重试**（[#491](https://github.com/zheznanohana/nekodrop/issues/491)，感谢 @RegineChoi 的分析）：手机没有回应或还没准备好接收时，以前只显示「0x8000000B」。现在会先重试几次，仍然不行就写明是蓝牙连不上手机，还是手机没有打开互传接收。 / **OPPO Share explains why a send failed, and retries first** (#491, thanks @RegineChoi for the analysis). When the phone did not answer or was not ready to receive, nekodrop only showed "0x8000000B". It now tries a few times, then says whether Bluetooth could not reach the phone or the phone's Share was not ready to receive.
+> 新的稳定版，替代 `v3.1.4`，包含 `v3.1.5`–`v3.1.10` 的全部改动。直接覆盖安装即可升级，原来的设置和模块都会保留。用小米互传的请务必更新。 / New **Stable**, superseding `v3.1.4`, with everything from `v3.1.5`–`v3.1.10`. Install over your current version; your settings and modules are kept. If you use Xiaomi Share, please update.
+
+- **修好小米互传，手机和电脑又能互相传文件了**（[#487](https://github.com/zheznanohana/nekodrop/issues/487)，感谢 @YJMAII 一轮轮的测试和日志）：3.0.5 换成 Rust 引擎后出现的几个问题都已修复。 / **Xiaomi Share works in both directions again** (#487, thanks @YJMAII for round after round of tests and logs). Several problems that came with the Rust engine in 3.0.5 are fixed.
+  - **电脑发到手机**：不再因为「clear SDK control」中断。 / **PC to phone**: no longer stops with "clear SDK control".
+  - **手机发到电脑**：不再「连接失败」，也不再报「file size changed」；视频和较大的文件也能收了。 / **Phone to PC**: no more "connection failed" or "file size changed", and videos and larger files arrive too.
+- **「互传联盟」改为独立的「OPPO 互传」模块**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan 的建议）：支持 OPPO / 一加 / 真我手机，功能和以前一样，只是名字写清楚了。原来的开关、默认设备、中继规则和已安装的模块都会保留。 / **"Android Share / Mutual Transmission Alliance" is now its own OPPO Share module** (#481, thanks @loikuan for the suggestion). It works with OPPO / OnePlus / realme phones as before, under a clearer name. Your switch, default devices, relay rules and installed module are kept.
+- **OPPO 互传：发送失败时自动重试，并说明原因**（[#491](https://github.com/zheznanohana/nekodrop/issues/491)，感谢 @RegineChoi 的分析）：手机没有回应或还没准备好接收时，以前只显示「0x8000000B」。现在会先重试几次，仍然不行就写明是蓝牙连不上手机，还是手机没有打开互传接收。 / **OPPO Share retries a failed send and explains what went wrong** (#491, thanks @RegineChoi for the analysis). When the phone did not answer or was not ready to receive, nekodrop only showed "0x8000000B". It now tries a few times, then says whether Bluetooth could not reach the phone or the phone's Share was not ready to receive.
+- **新增联发科 MT7920（`14C3:7920`）支持**（实验性，[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#463](https://github.com/zheznanohana/nekodrop/issues/463)，感谢 @Valtarean）：只支持按需模式，收发 AirDrop 时会暂时接管网卡，用完交还给 Windows。 / **MediaTek MT7920 (`14C3:7920`) support** (experimental, #490, #463, thanks @Valtarean). On-demand mode only: nekodrop takes the card while you use AirDrop and gives it back to Windows afterwards.
+- **BE211：连续发送时第二次不再变慢**（[#488](https://github.com/zheznanohana/nekodrop/pull/488)，感谢 @Kaleidoscope-C）。 / **BE211: a second send right after the first stays fast** (#488, thanks @Kaleidoscope-C).
+- **拖拽发送时不再重复弹出系统通知**（[#481](https://github.com/zheznanohana/nekodrop/issues/481)，感谢 @loikuan）。 / **No duplicate notification when you send by drag and drop** (#481, thanks @loikuan).
+- **其他**：日志会写清是哪个协议出错（[#489](https://github.com/zheznanohana/nekodrop/issues/489)），第三方模块的日志重新写进 engine.log；更新或卸载时会清理旧版留在开始菜单里的两个 Clash 快捷方式（[#481](https://github.com/zheznanohana/nekodrop/issues/481)）。 / **Also**: logs say which protocol failed (#489), third-party module logs are back in engine.log, and updating or uninstalling removes two leftover Clash shortcuts from the Start menu (#481).
 
 ## v3.1.10 (Preview / 预览版)
 
