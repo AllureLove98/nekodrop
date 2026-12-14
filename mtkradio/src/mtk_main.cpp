@@ -1082,7 +1082,7 @@ int main(int argc, char **argv) {
           uint16_t next_qos_seq = (is_unicast && flen >= 10) ? peers.current_qos_seq(frame + 4) : 0u;
           if (is_data && is_unicast) {
             last_awdl_data_us = now;
-            if (!no_block_ack && dev.is_mt7922() && flen >= 24) {
+            if (!no_block_ack && (dev.is_mt7922() || dev.chip_id() == 0x7920) && flen >= 24) {
               const bool peer_ba_now = dev.peer_tx_ba_active(frame + 4, 0);
               if (peer_ba_now) {
                 peers.note_tx_ba_enabled(frame + 4);
@@ -1211,7 +1211,7 @@ int main(int argc, char **argv) {
               !no_block_ack && is_data && is_unicast && peers.has_known_schedule(frame + 4, now);
           if (to_sched_peer) {
             if (unicast_q.size() >= kUnicastQueueMax) {
-              if (dev.is_mt7922()) break; /* a dropped frame would leave a Block Ack gap */
+              if (dev.is_mt7922() || dev.chip_id() == 0x7920) break; /* a dropped frame would leave a Block Ack gap */
               unicast_q.pop_front();
             }
             unicast_q.push_back({std::vector<uint8_t>(frame, frame + flen), tx_params});
