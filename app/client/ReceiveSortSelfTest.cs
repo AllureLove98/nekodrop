@@ -26,7 +26,9 @@ static class ReceiveSortSelfTest
                 ("image.HEIC", "Pictures"), ("app.apk", "Programs"), ("a.zip", "Compressed"),
                 ("音频.m4a", "Music"), ("clip.mov", "Video"), ("readme.txt", "Documents"),
                 ("page.HTML", "Documents"), ("table.tsv", "Documents"), ("clip.ts", "Others"),
-                ("file.key", "Others"), ("sound.ogg", "Others"),
+                ("file.key", "Others"), ("sound.ogg", "Music"), ("voice.amr", "Music"),
+                ("app.HAP", "Programs"), ("contact.vcf", "Documents"), ("event.ics", "Documents"),
+                ("letter.odt", "Documents"), ("sheet.ods", "Documents"), ("slides.odp", "Documents"),
                 ("archive.arj", "Others"), ("raw", "Others") })
             {
                 var source = Put(name);
@@ -35,6 +37,14 @@ static class ReceiveSortSelfTest
                 Check(!File.Exists(source) && paths[0] == Path.Combine(root, category, name)
                     && File.ReadAllText(paths[0]) == name, name);
             }
+
+            // Four nested field-1 messages with "note" in the body's field 2.
+            var note = Path.Combine(root, "shared.notesairdropdocument");
+            File.WriteAllBytes(note, [10, 12, 10, 10, 10, 8, 10, 6, 18, 4, 110, 111, 116, 101]);
+            var notes = new List<string> { note };
+            ReceiveFileClassifier.Organize(root, note, notes, false);
+            Check(notes[0] == Path.Combine(root, "Documents", Path.GetFileName(note))
+                && !File.Exists(note) && ReceivedText.TryReadBatch(notes) == "note", "read sorted Apple note");
 
             var reserved = ReceiveFileClassifier.SpecialFolders();
             foreach (var (code, expectedName) in new[] {

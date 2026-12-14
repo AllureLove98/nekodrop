@@ -15,10 +15,10 @@ static class ReceiveFileClassifier
         {
             foreach (var ext in extensions.Split(' ')) types["." + ext] = folder;
         }
-        Add("Programs", "exe msi msix apk apks xapk ipa tipa dmg pkg deb");
+        Add("Programs", "exe msi msix apk apks xapk hap ipa tipa dmg pkg deb");
         Add("Compressed", "zip rar 7z tar gz bz2 xz tgz iso");
-        Add("Documents", "txt pdf doc docx xls xlsx ppt pptx md rtf csv tsv html htm epub wps et dps pages numbers");
-        Add("Music", "mp3 flac wav aac m4a opus wma");
+        Add("Documents", "txt pdf doc docx xls xlsx ppt pptx md rtf csv tsv html htm epub wps et dps pages numbers odt ods odp vcf ics notesairdropdocument");
+        Add("Music", "mp3 flac wav aac m4a opus wma amr ogg");
         Add("Video", "mp4 mov mkv avi webm m4v flv wmv mpeg mpg 3gp");
         Add("Pictures", "jpg jpeg png gif bmp webp heic heif avif tiff tif dng svg ico");
         return types;
