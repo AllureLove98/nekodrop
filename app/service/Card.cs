@@ -133,6 +133,77 @@ public static class Card
         return manual;
     }
 
+    /// <summary>
+    /// A Realtek USB adapter power-cycled while taken by WinUSB comes back in
+    /// "driver CD" mode (USB\VID_0BDA&amp;PID_1A2B): no vendor driver is left to
+    /// switch it to the Wi-Fi function, so Find sees no card. Eject the virtual
+    /// CD (usb_modeswitch's StandardEject for 0bda:1a2b) to switch the firmware
+    /// back. Targets only the RTK Driver Storage volume, never another CD, and
+    /// only runs when no supported card was found. Returns true once a card appears.
+    /// </summary>
+    public static bool SwitchRealtekCdMode()
+    {
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (drive.DriveType != DriveType.CDRom) continue;
+            var letter = drive.Name[..2];
+            if (!IsRtkDriverStorage(letter)) continue;
+            EjectVolume(letter);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (Find() is not null) return true;
+                Thread.Sleep(500);
+            }
+            return Find() is not null;
+        }
+        return false;
+    }
+
+    static IntPtr OpenVolume(string letter, uint access)
+        => CreateFileW(@"\\.\" + letter, access, 0x3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+
+    /// <summary>The CD is the Realtek driver storage (vendor "RTK", product "Driver Storage").</summary>
+    static bool IsRtkDriverStorage(string letter)
+    {
+        var h = OpenVolume(letter, 0x80000000);
+        if (h == new IntPtr(-1)) return false;
+        try
+        {
+            var query = new byte[8]; // StorageDeviceProperty, PropertyStandardQuery
+            var buf = new byte[1024];
+            if (!DeviceIoControl(h, 0x2D1400, query, (uint)query.Length, buf, (uint)buf.Length, out _, IntPtr.Zero))
+                return false;
+            var vendor = DescriptorString(buf, BitConverter.ToUInt32(buf, 12));
+            var product = DescriptorString(buf, BitConverter.ToUInt32(buf, 16));
+            return vendor.Contains("RTK", StringComparison.OrdinalIgnoreCase) &&
+                   product.Contains("Driver Storage", StringComparison.OrdinalIgnoreCase);
+        }
+        finally { CloseHandle(h); }
+    }
+
+    static string DescriptorString(byte[] buf, uint offset)
+    {
+        if (offset == 0 || offset >= buf.Length) return "";
+        var end = (int)offset;
+        while (end < buf.Length && buf[end] != 0) end++;
+        return Encoding.ASCII.GetString(buf, (int)offset, end - (int)offset);
+    }
+
+    /// <summary>Lock, dismount, then eject: a bare eject stalls while the volume is mounted.</summary>
+    static void EjectVolume(string letter)
+    {
+        var h = OpenVolume(letter, 0xC0000000);
+        if (h == new IntPtr(-1)) return;
+        try
+        {
+            DeviceIoControl(h, 0x90018, null, 0, null, 0, out _, IntPtr.Zero); // FSCTL_LOCK_VOLUME
+            DeviceIoControl(h, 0x90020, null, 0, null, 0, out _, IntPtr.Zero); // FSCTL_DISMOUNT_VOLUME
+            DeviceIoControl(h, 0x2D4808, null, 0, null, 0, out _, IntPtr.Zero); // IOCTL_STORAGE_EJECT_MEDIA
+        }
+        finally { CloseHandle(h); }
+    }
+
     static Info Describe(IntPtr set, ref SP_DEVINFO_DATA data, string id, AdapterProfile profile)
     {
         var service = RegistryProperty(set, ref data, SPDRP_SERVICE);
@@ -336,4 +407,11 @@ public static class Card
     [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwnd, string hardwareId, string infPath,
         uint flags, out bool reboot);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(IntPtr h, uint code, byte[]? inBuf, uint inSize, byte[]? outBuf, uint outSize, out uint returned, IntPtr ov);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr h);
 }
