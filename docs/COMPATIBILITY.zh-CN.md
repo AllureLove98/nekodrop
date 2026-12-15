@@ -57,7 +57,7 @@ USB 路径不经 PCIe 寄存器代理：`nekodrop-radio-rtl.exe --usb 2357:0150`
 
 | 网卡 / 系列 | USB ID | 支持模式 | 状态 |
 |---|---|---|---|
-| **Realtek RTL8832CU / RTL8852CU**（C8852C die） | `2357:0150`（TP-Link RTL8832CU，`USB\VID_2357&PID_0150`） | 仅按需接管（WinUSB，需管理员，期间不上网） | 🧪 **实验性**，已内置（`nekodrop-radio-rtl.exe --usb 2357:0150`）。已与 iPhone 实测双向 AirDrop：PC→iPhone 200 MB 约 2.5 MB/s，iPhone→PC 约 10 MB/s；发送与手机共用 AWDL 跳信道，速度随信道重叠波动。发送稳定且在干净机器上验证交还 Wi-Fi 后定 Gold |
+| **Realtek RTL8832CU / RTL8852CU**（C8852C die） | `2357:0150`（TP-Link RTL8832CU，`USB\VID_2357&PID_0150`） | 仅按需接管（WinUSB，需管理员，期间不上网） | ✅ **Gold**，已内置（`nekodrop-radio-rtl.exe --usb 2357:0150`）。已与 iPhone 实测双向 AirDrop（200 MB 随机文件、干净电磁环境）：PC→iPhone 峰值约 7.6 MB/s，iPhone→PC 约 20 MB/s。按需双向稳定，传完正常交还 Realtek / TP-Link 原厂驱动；断电重插后若停在驱动光盘模式（`0BDA:1A2B`），取卡时自动切回网卡模式。发送与手机共用 AWDL 跳信道，速度随信道重叠波动 |
 
 ---
 

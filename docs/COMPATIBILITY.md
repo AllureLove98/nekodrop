@@ -58,7 +58,7 @@ The USB path does not use the PCIe register proxy: `nekodrop-radio-rtl.exe --usb
 
 | Card / Family | USB ID | Modes | Status |
 |---|---|---|---|
-| **Realtek RTL8832CU / RTL8852CU** (C8852C die) | `2357:0150` (TP-Link RTL8832CU, `USB\VID_2357&PID_0150`) | On-Demand only (WinUSB, administrator, offline while active) | 🧪 **Experimental**, built in (`nekodrop-radio-rtl.exe --usb 2357:0150`). Two-way AirDrop tested with an iPhone: PC→iPhone ~2.5 MB/s over 200 MB, iPhone→PC ~10 MB/s. TX rides the phone's AWDL channel hops, so speed varies with channel overlap. Gold once TX is stable and Wi-Fi hand-back is verified on a clean machine |
+| **Realtek RTL8832CU / RTL8852CU** (C8852C die) | `2357:0150` (TP-Link RTL8832CU, `USB\VID_2357&PID_0150`) | On-Demand only (WinUSB, administrator, offline while active) | ✅ **Gold**, built in (`nekodrop-radio-rtl.exe --usb 2357:0150`). Two-way AirDrop tested with an iPhone (200 MB random file, quiet RF): PC→iPhone peak ~7.6 MB/s, iPhone→PC ~20 MB/s. On-demand two-way is stable and hands the card back to the Realtek / TP-Link driver; if a power cycle leaves it in driver-CD mode (`0BDA:1A2B`), taking the card switches it back to the Wi-Fi function automatically. TX rides the phone's AWDL channel hops, so speed varies with channel overlap |
 
 ---
 

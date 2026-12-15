@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- **Realtek RTL8832CU（USB）增强支持，晋级 Gold**（感谢 @imReker）：USB 控制传输与 RX 排空改为有界，卡死/拔卡不再留下无法终止的 radio 僵尸进程；断电重插停在驱动光盘模式时，取卡自动切回网卡模式；安装器仅在 USB 网卡在位时安装 WinUSB 驱动，PCIe / Intel 用户不受影响。干净环境 200 MB 双向实测：发约 7.6 MB/s、收约 20 MB/s。 / **Realtek RTL8832CU (USB) enhanced support, promoted to Gold** (thanks @imReker): USB control transfers and the RX drain are bounded so a stalled or yanked adapter no longer leaves an unkillable radio zombie; taking the card switches it back from driver-CD mode after a power cycle; the installer adds the WinUSB driver only when the USB adapter is present, leaving PCIe / Intel users untouched. Clean-environment 200 MB two-way test: ~7.6 MB/s send, ~20 MB/s receive.
+
 ## v3.2.4 (Preview / 预览版)
 
 - **Clash TUN 联动**（#518，感谢 @wunkei）：服务写入状态超时后会关闭连接，联动进程可自动重连。Windows 拒绝读取当前 Wi-Fi 时，日志会提示检查位置权限。 / **Clash TUN**: close stalled status pipes so the helper can reconnect after resume. Log a Location settings hint when Windows denies access to the current network.
