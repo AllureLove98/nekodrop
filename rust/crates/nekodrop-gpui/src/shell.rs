@@ -16,7 +16,39 @@ impl Render for Anchor {
         div()
     }
 }
-fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
+pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
+    let mut devices = Vec::new();
+    let mut tray_only = Vec::new();
+    for p in &state.devices {
+        let ask = &p["ask"];
+        let get = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
+        let card = ShellPeerCard {
+            id: get("id"),
+            name: get("name"),
+            model: get("model"),
+            protocol: get("protocol"),
+            protocol_label: get("protocolLabel"),
+            status: get("status"),
+            state: get("state"),
+            is_default: p["isDefault"] == true,
+            busy: p["busy"] == true,
+            progress: p["progress"].as_f64().unwrap_or_default(),
+            can_cancel: p["canCancel"] == true,
+            confirm_cancel: p["confirmCancel"] == true,
+            for_ask: p["forAsk"] == true,
+            receive_waiting: ask.is_object() && ask["receiving"] != true,
+            receive_receiving: ask["receiving"] == true,
+            receive_progress: ask["progress"].as_f64().unwrap_or_default().clamp(0., 1.),
+            receive_progress_known: ask["receiveProgressKnown"] == true,
+        };
+        if card.for_ask || p["stale"] == true {
+            if card.receive_waiting || card.receive_receiving || card.is_busy() {
+                tray_only.push(card)
+            }
+        } else {
+            devices.push(card)
+        }
+    }
     ShellUiSnapshot {
         strings: ShellLocalizedStrings::from_core_l10n(),
         air_state: state.wifi["radio"]
@@ -35,27 +67,8 @@ fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
         drag_float_x: s.drag_float_x,
         drag_float_y: s.drag_float_y,
         staged: state.files.clone(),
-        devices: state
-            .devices
-            .iter()
-            .filter(|p| p["forAsk"] != true && p["stale"] != true)
-            .map(|p| {
-                let get = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
-                ShellPeerCard {
-                    id: get("id"),
-                    name: get("name"),
-                    model: get("model"),
-                    protocol: get("protocol"),
-                    protocol_label: get("protocolLabel"),
-                    status: get("status"),
-                    state: get("state"),
-                    is_default: p["isDefault"] == true,
-                    busy: p["busy"] == true,
-                    progress: p["progress"].as_f64().unwrap_or_default(),
-                    ..Default::default()
-                }
-            })
-            .collect(),
+        devices,
+        tray_only,
         ..Default::default()
     }
 }
@@ -121,11 +134,14 @@ async fn drive(
     let mut visible = true;
     let mut looking = false;
     let mut last_request = String::new();
+    let mut main_was_open = false;
+    let mut main_closed = None;
     loop {
         cx.background_executor()
             .timer(Duration::from_millis(100))
             .await;
         let mut open = None;
+        let mut toggle = false;
         if let Some(state) = l.changed(ui.state.version) {
             if state.saved != ui.state.saved {
                 if let Ok(s) = repo.load() {
@@ -156,7 +172,8 @@ async fn drive(
         while let Ok(e) = rx.try_recv() {
             match e{
  E::TrayQuit=>{host.stop();let _=cx.update(|cx|cx.quit());return}
- E::TrayLeftClick|E::TrayOpenMain=>open=Some(Main),
+ E::TrayLeftClick=>toggle=true,
+ E::TrayOpenMain=>open=Some(Main),
  E::TrayOpenWifi=>open=Some(Wifi),E::TrayOpenSettings(_)=>open=Some(Page::Settings),
  E::TrayToggleDiscoverable(on)=>l.send(Action::Settings(json!({"Discoverable":on}))),
  E::TrayToggleAutoAccept=>{
@@ -188,7 +205,32 @@ async fn drive(
         }
         if cx
             .update(|cx| {
+                let main = cx
+                    .windows()
+                    .iter()
+                    .filter_map(|h| h.downcast::<Ui>())
+                    .find(|h| h.read(cx).is_ok_and(|s| s.page == Main));
+                if main_was_open && main.is_none() {
+                    main_closed = Some(Instant::now());
+                }
+                main_was_open = main.is_some();
+                if toggle && open.is_none() {
+                    if let Some(h) = main {
+                        let _ = h.update(cx, |s, w, cx| {
+                            if s.panel.shown.elapsed() > Duration::from_millis(600) {
+                                s.close_panel(w, cx);
+                            } else if s.panel.closing.is_none() {
+                                w.activate_window();
+                            }
+                        });
+                    } else if main_closed
+                        .is_none_or(|at| at.elapsed() >= Duration::from_millis(400))
+                    {
+                        open = Some(Main);
+                    }
+                }
                 if let Some(page) = open {
+                    main_was_open |= page == Main;
                     ui.open(page, cx);
                     cx.activate(true)
                 }
@@ -207,5 +249,47 @@ async fn drive(
             host.stop();
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::{Settings, Snapshot, json, snapshot};
+    use nekodrop_win_shell::tray::{TrayReceiveState::*, tray_receive_status};
+    #[test]
+    fn transfer_state_priority_and_cleanup() {
+        let mut s = Snapshot {
+            wifi: json!({"radio":"ready"}),
+            ..Default::default()
+        };
+        let check = |state: &Snapshot| {
+            let v = snapshot(&Settings::default(), state);
+            let (kind, text) = tray_receive_status(&v);
+            println!("tray: {kind:?} {text}, targets={}", v.devices.len());
+            (kind, text, v.devices.len())
+        };
+        assert_eq!(check(&s).0, Idle);
+        s.devices.push(
+            json!({"id":"tx","busy":true,"state":"sending","status":"发送中 19%","progress":0.19}),
+        );
+        assert_eq!(check(&s), (Sending, "发送中 19%".into(), 1));
+        s.devices
+            .push(json!({"id":"ask","forAsk":true,"ask":{"id":"r1","receiving":false}}));
+        let waiting = check(&s);
+        assert_eq!((waiting.0, waiting.2), (Waiting, 1));
+        s.devices[1]["ask"]["receiving"] = json!(true);
+        let unknown = check(&s);
+        assert_eq!(unknown.0, Receiving);
+        assert!(!unknown.1.contains('%'));
+        s.devices[1]["ask"]["receiveProgressKnown"] = json!(true);
+        s.devices[1]["ask"]["progress"] = json!(0.42);
+        assert!(check(&s).1.contains("42%"));
+        s.devices
+            .push(json!({"id":"rx2","stale":true,"ask":{"id":"r2","receiving":true}}));
+        assert_eq!(check(&s), unknown);
+        s.devices.truncate(1);
+        assert_eq!(check(&s).0, Sending);
+        s.devices[0] = json!({"id":"tx","state":"cancelled","busy":false});
+        assert_eq!(check(&s).0, Idle);
     }
 }

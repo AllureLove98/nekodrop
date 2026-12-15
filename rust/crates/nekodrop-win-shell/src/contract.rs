@@ -639,6 +639,9 @@ pub struct ShellUiSnapshot {
     pub drag_float_y: f64,
     pub drag_float_pinned: bool,
     pub devices: Vec<ShellPeerCard>,
+    /// Requests not selectable as drop targets (temporary peers or stale discovery).
+    #[serde(default)]
+    pub tray_only: Vec<ShellPeerCard>,
     pub default_targets: Vec<ShellDefaultTarget>,
     pub plugin_tray_menus: Vec<ShellPluginMenuGroup>,
     pub theme: NativeThemeTokens,
@@ -665,6 +668,7 @@ impl Default for ShellUiSnapshot {
             drag_float_y: -1.0,
             drag_float_pinned: false,
             devices: Vec::new(),
+            tray_only: Vec::new(),
             default_targets: Vec::new(),
             plugin_tray_menus: Vec::new(),
             theme: NativeThemeTokens::default(),

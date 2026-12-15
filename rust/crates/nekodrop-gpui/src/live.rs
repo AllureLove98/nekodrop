@@ -670,6 +670,13 @@ fn loopback() {
                     .iter()
                     .find_map(|v| v["ask"]["id"].as_str().map(str::to_owned));
                 if let Some(id) = v {
+                    let shell =
+                        crate::shell::snapshot(&Default::default(), &observer.lock().unwrap());
+                    assert_eq!(
+                        nekodrop_win_shell::tray::tray_receive_status(&shell).0,
+                        nekodrop_win_shell::tray::TrayReceiveState::Waiting
+                    );
+                    println!("GPUI TLS offer -> native waiting badge");
                     break id;
                 }
                 wait().await
@@ -716,7 +723,14 @@ fn loopback() {
                 wait().await
             }
             assert_eq!(fs::read(root.join("return/payload.bin")).unwrap(), bytes);
-            println!("GPUI actor: stage + send + history + 131073 bytes verified");
+            let shell = crate::shell::snapshot(&Default::default(), &observer.lock().unwrap());
+            assert_eq!(
+                nekodrop_win_shell::tray::tray_receive_status(&shell).0,
+                nekodrop_win_shell::tray::TrayReceiveState::Idle
+            );
+            println!(
+                "GPUI actor: stage + send + history + 131073 bytes verified; native badge idle"
+            );
             server.abort()
         })
         .await;

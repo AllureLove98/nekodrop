@@ -38,6 +38,7 @@ pub enum TrayReceiveState {
     Idle,
     Waiting,
     Receiving,
+    Sending,
 }
 
 /// Windows 11 (build 22000+) draws tray icons as monochrome glyphs by default.
@@ -234,6 +235,28 @@ pub fn draw_receive_state_bgra(
     }
 
     let mut px = copy_wic_bgra(&env, &bmp, size)?;
+    if state == TrayReceiveState::Sending {
+        // Mirror only the arrow within the cat, not its ears or the tray plate.
+        // The normalized arrow box in tray-receiving.png is (28,33)..(99,119)/126.
+        let n = size as usize;
+        let inset = if monochrome.is_some() {
+            0
+        } else {
+            (size as f64 / 8.).round() as usize
+        };
+        let edge = |v: usize| inset + ((n - 2 * inset) * v + 63) / 126;
+        let (top, end) = (edge(32), edge(120));
+        for y in top..(top + end) / 2 {
+            for x in edge(27)..edge(100) {
+                for channel in 0..4 {
+                    px.swap(
+                        4 * (y * n + x) + channel,
+                        4 * ((end - 1 - (y - top)) * n + x) + channel,
+                    );
+                }
+            }
+        }
+    }
     if let Some(fg) = monochrome {
         for i in (0..px.len()).step_by(4) {
             let b = px[i] as f32 / 255.0;
@@ -390,12 +413,8 @@ pub fn create_tray_hicon(state: TrayReceiveState, monochrome: bool) -> HICON {
 
 /// Computes tray badge state + tooltip label from `ShellUiSnapshot` (`App.Tray.cs` parity).
 pub fn tray_receive_status(snapshot: &ShellUiSnapshot) -> (TrayReceiveState, String) {
-    let receiving: Vec<_> = snapshot
-        .devices
-        .iter()
-        .filter(|d| d.receive_receiving)
-        .take(2)
-        .collect();
+    let cards = || snapshot.devices.iter().chain(&snapshot.tray_only);
+    let receiving: Vec<_> = cards().filter(|d| d.receive_receiving).take(2).collect();
     if !receiving.is_empty() {
         let first = receiving[0];
         let label = if receiving.len() == 1 && first.receive_progress_known {
@@ -410,11 +429,29 @@ pub fn tray_receive_status(snapshot: &ShellUiSnapshot) -> (TrayReceiveState, Str
         };
         return (TrayReceiveState::Receiving, label);
     }
-    if snapshot.devices.iter().any(|d| d.receive_waiting) {
+    if cards().any(|d| d.receive_waiting) {
         return (
             TrayReceiveState::Waiting,
             snapshot.strings.req_waiting.clone(),
         );
+    }
+    let mut sending = cards().filter(|d| d.is_busy());
+    if let Some(first) = sending.next() {
+        let others = sending.count();
+        let label = if others > 0 {
+            snapshot
+                .strings
+                .drag_sending_many
+                .replace("{0}", &(others + 1).to_string())
+        } else if !first.status.is_empty() {
+            first.status.clone()
+        } else {
+            nekodrop_core::l10n::L::t("send.sending").replace(
+                "{0:P0}",
+                &format!("{:.0}%", first.progress.clamp(0., 1.) * 100.),
+            )
+        };
+        return (TrayReceiveState::Sending, label);
     }
     let idle_label = match snapshot.air_state.as_str() {
         "off" => String::new(),
@@ -506,6 +543,11 @@ impl TrayIconHost {
         let new_mono = chosen(&snapshot.tray_icon_mode);
         let (new_state, label) = tray_receive_status(snapshot);
         let state_changed = new_state != self.state || new_mono != self.monochrome;
+        let progress = progress
+            && matches!(
+                new_state,
+                TrayReceiveState::Receiving | TrayReceiveState::Sending
+            );
         if !tray_refresh_due(state_changed, progress, now_ms, self.last_text_ms) {
             return;
         }
@@ -531,9 +573,10 @@ impl TrayIconHost {
         }
         if flags != 0 && self.added {
             let nid = self.make_nid(flags, Some(&self.last_tip));
-            unsafe {
-                let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
-            }
+            self.added = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid).as_bool() };
+        }
+        if !self.added {
+            self.add_icon(&self.last_tip.clone());
         }
     }
 
@@ -591,4 +634,118 @@ pub fn handle_tray_message(_wparam: WPARAM, lparam: LPARAM) -> Option<TrayClick>
 pub enum TrayClick {
     Left,
     Right,
+}
+
+#[cfg(test)]
+mod transfer_icon_tests {
+    use super::*;
+    #[test]
+    fn native_transfer_glyphs() {
+        use TrayReceiveState::*;
+        for size in [16u32, 20, 24, 32, 48, 64] {
+            for fg in [
+                None,
+                Some(RgbaColor::rgb(255, 255, 255)),
+                Some(RgbaColor::rgb(0, 0, 0)),
+            ] {
+                let mut images = Vec::new();
+                for state in [Waiting, Receiving, Sending] {
+                    let bytes = draw_receive_state_bgra(size, state, fg).unwrap();
+                    assert_eq!(bytes.len(), (4 * size * size) as usize);
+                    assert!(bytes.chunks_exact(4).any(|p| p[3] > 200));
+                    let h = bgra_to_hicon(&bytes, size).unwrap();
+                    assert!(!h.is_invalid());
+                    unsafe { DestroyIcon(h).unwrap() };
+                    if let Some(out) = std::env::var_os("NEKODROP_GLYPH_QA") {
+                        let name =
+                            fg.map_or("colour", |v| if v.r == 0 { "black" } else { "white" });
+                        std::fs::write(
+                            std::path::PathBuf::from(out)
+                                .join(format!("{state:?}-{name}-{size}.bgra")),
+                            &bytes,
+                        )
+                        .unwrap();
+                    }
+                    images.push(bytes);
+                }
+                assert_ne!(images[0], images[1]);
+                assert_ne!(images[1], images[2]);
+                assert_ne!(images[0], images[2]);
+            }
+        }
+        assert!(tray_refresh_due(true, true, 12, 1));
+        assert!(!tray_refresh_due(false, true, 999, 0));
+        assert!(tray_refresh_due(false, true, 1000, 0));
+        println!("54 native transfer glyphs: 16/20/24/32/48/64 px x colour/light/dark x waiting/receiving/sending; HICON create/destroy OK");
+    }
+    #[test]
+    #[ignore = "interactive Windows shell; uses a private short-lived notification icon"]
+    fn explorer_transfer_cycle() {
+        use crate::contract::ShellPeerCard;
+        use windows::{
+            core::w,
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP,
+            },
+        };
+        use TrayReceiveState::*;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("NekoDrop QA"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let mut snap = ShellUiSnapshot {
+            air_state: "ready".into(),
+            tray_icon_mode: "colour".into(),
+            ..Default::default()
+        };
+        let mut host = TrayIconHost::new(hwnd, &snap);
+        assert!(host.added);
+        assert_eq!(host.state, Idle);
+        for mode in ["colour", "mono"] {
+            snap.tray_icon_mode = mode.into();
+            for state in [Waiting, Receiving, Sending, Idle] {
+                snap.devices.clear();
+                if state != Idle {
+                    snap.devices.push(ShellPeerCard {
+                        receive_waiting: state == Waiting,
+                        receive_receiving: state == Receiving,
+                        receive_progress_known: true,
+                        receive_progress: 0.42,
+                        busy: state == Sending,
+                        progress: 0.75,
+                        ..Default::default()
+                    });
+                }
+                host.update(&snap, 20, true);
+                assert!(host.added && !host.current_icon.is_invalid());
+                assert_eq!(host.state, state);
+                assert_eq!(host.monochrome, mode == "mono");
+                println!("Explorer {mode} {state:?} {}", host.last_tip);
+                if state == Receiving {
+                    assert!(host.last_tip.contains("42%"));
+                    snap.devices[0].receive_progress = 0.83;
+                    host.update(&snap, 200, true);
+                    assert!(host.last_tip.contains("42%"));
+                    host.update(&snap, 1020, true);
+                    assert!(host.last_tip.contains("83%"));
+                }
+            }
+        }
+        host.remove();
+        assert!(!host.added && host.current_icon.is_invalid());
+        unsafe { DestroyWindow(hwnd).unwrap() };
+    }
 }

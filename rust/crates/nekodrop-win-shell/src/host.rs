@@ -887,7 +887,7 @@ fn run(
                                 keys.update(new.hotkey, &new.hotkey_keys);
                             }
                             settings = new;
-                            tray.update(&snap, started.elapsed().as_millis() as u64, false);
+                            tray.update(&snap, started.elapsed().as_millis() as u64, true);
                             if snapshot.staged != snap.staged {
                                 staged_cache = None;
                             }

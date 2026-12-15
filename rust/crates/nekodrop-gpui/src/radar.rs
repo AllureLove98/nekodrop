@@ -220,6 +220,33 @@ impl Ui {
         }
         self.nearby(d, width, h, r, win, cx)
     }
+    fn activity_mark(&self) -> Div {
+        let peers = &self.state.devices;
+        if peers.iter().any(|v| v["ask"]["receiving"] == true) {
+            icon(12., 13., "\u{e896}", 11., TEAL)
+        } else if peers.iter().any(|v| v["ask"].is_object()) {
+            icon(12., 13., "\u{e946}", 11., TEAL)
+        } else if peers.iter().any(|v| {
+            v["busy"] == true
+                || matches!(
+                    v["state"].as_str(),
+                    Some("asking" | "sending" | "finishing")
+                )
+        }) {
+            icon(12., 13., "\u{e898}", 11., TEAL)
+        } else {
+            disc(
+                12.,
+                13.,
+                3.5,
+                if self.offline || !self.demo && !self.state.online {
+                    SUB
+                } else {
+                    GREEN
+                },
+            )
+        }
+    }
     pub(super) fn main_view(
         &mut self,
         mut root: Div,
@@ -297,16 +324,7 @@ impl Ui {
             root = root
                 .child(click(
                     panel(102., 5., 126., 28., 13., CARD)
-                        .child(disc(
-                            12.,
-                            13.,
-                            3.5,
-                            if self.offline || !self.demo && !self.state.online {
-                                SUB
-                            } else {
-                                GREEN
-                            },
-                        ))
+                        .child(self.activity_mark())
                         .child(txt(
                             20.,
                             13.,

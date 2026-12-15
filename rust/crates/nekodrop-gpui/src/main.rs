@@ -281,14 +281,10 @@ impl Ui {
             .filter_map(|h| h.downcast::<Ui>())
             .find(|h| h.read(cx).is_ok_and(|u| u.page == page))
         {
-            let _ = existing.update(cx, |ui, w, cx| {
-                if page == Main && !ui.frozen {
-                    if ui.panel.closing.is_some() {
-                        return;
-                    }
-                    placement::place(w, placement::target(420., 700., true).0);
-                    ui.panel.shown = Instant::now();
-                    cx.notify();
+            let _ = existing.update(cx, |ui, w, _| {
+                // Do not replay the reveal or move a panel the user already dragged.
+                if page == Main && ui.panel.closing.is_some() {
+                    return;
                 }
                 w.activate_window()
             });
