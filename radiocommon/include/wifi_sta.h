@@ -78,6 +78,7 @@ public:
                            !_tx_wait.empty(), _dev.sta_tx_agg_queued());
   }
   bool tx_ba_active() const { return _tx_ba_state == TxBaState::Active; }
+  bool tx_ba_firmware() const { return _tx_ba_state == TxBaState::Firmware; }
   /* Timers: call every few milliseconds from the device thread. */
   void tick(uint64_t now_us);
   void stop();
@@ -247,7 +248,8 @@ private:
 
   std::deque<std::vector<uint8_t>> _addba_answers;
   /* Station TX Block Ack (TID 0, A-MPDU) gated by _cfg.block_ack. */
-  enum class TxBaState : uint8_t { Idle, Asking, Active, Failed };
+  enum class TxBaState : uint8_t { Idle, Asking, Active, Firmware, Failed };
+  bool tid0_queue_ready() const { return (tx_ba_active() || tx_ba_firmware()) && _dev.sta_tx_agg_ready(); }
   TxBaState _tx_ba_state = TxBaState::Idle;
   uint8_t _tx_ba_token = 0;
   unsigned _tx_ba_tries = 0;

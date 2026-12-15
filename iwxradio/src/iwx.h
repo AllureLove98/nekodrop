@@ -239,11 +239,13 @@ public:
   bool sta_tx_agg_setup();
   bool sta_tx_agg_enable(bool on);
   bool sta_tx_agg_flush();
-  bool sta_tx_agg_ready() const { return _sta_agg_queue_enabled && _sta_agg_active; }
+  bool sta_fw_ba() const;
+  bool sta_tx_agg_ready() const { return _sta_agg_queue_enabled && (_sta_agg_active || sta_fw_ba()); }
   uint16_t sta_tx_agg_seq() const { return _sta_agg_seq; }
   unsigned sta_tx_agg_queued() const { return _sta_aggq.queued; }
   unsigned sta_tx_agg_cap() const {
-    return _sta_aggq.count > 16u ? ((_sta_aggq.count - 16u) < 128u ? (_sta_aggq.count - 16u) : 128u) : 0u;
+    const unsigned room = _sta_aggq.count > 16u ? _sta_aggq.count - 16u : 0u;
+    return (sta_fw_ba() || room < 128u) ? room : 128u;
   }
   int sta_transmit_agg(const uint8_t *frame, size_t len, bool encrypt, bool kick = true);
   void sta_kick_tx_agg();

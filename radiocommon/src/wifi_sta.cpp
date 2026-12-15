@@ -1122,7 +1122,7 @@ bool WifiStation::flush_tx() {
     _tx_batching = false;
     return false;
   }
-  if (_tx_ba_state == TxBaState::Active && _dev.sta_tx_agg_ready()) {
+  if (tid0_queue_ready()) {
     const unsigned cap = _dev.sta_tx_agg_cap();
     unsigned batch = 0;
     while (!_tx_wait.empty() && _dev.sta_tx_agg_queued() < cap) {
@@ -1338,7 +1338,7 @@ void WifiStation::on_ethernet(const uint8_t *frame, size_t len) {
    * link is back. Other frames cannot use _tx_wait (it is the unicast BA path),
    * so they are dropped while off-channel, like the yielded case above. */
   if (_yield_paused) {
-    if (unicast && ethertype != kEtherEapol && _tx_ba_state == TxBaState::Active && _dev.sta_tx_agg_ready()) {
+    if (unicast && ethertype != kEtherEapol && tid0_queue_ready()) {
       if (sta_tx::host_queue_full(static_cast<unsigned>(_tx_wait.size()))) {
         _tx_wait_dropped++;
       } else {
@@ -1349,7 +1349,7 @@ void WifiStation::on_ethernet(const uint8_t *frame, size_t len) {
     }
     return;
   }
-  if (unicast && ethertype != kEtherEapol && _tx_ba_state == TxBaState::Active && _dev.sta_tx_agg_ready()) {
+  if (unicast && ethertype != kEtherEapol && tid0_queue_ready()) {
     const unsigned cap = _dev.sta_tx_agg_cap();
     if (_tx_wait.empty() && _dev.sta_tx_agg_queued() < cap &&
         transmit_qos_agg(frame, ethertype, payload, payload_len, protect, !_tx_batching)) {
@@ -1740,7 +1740,15 @@ void WifiStation::tick(uint64_t now_us) {
      * AP authorization and DHCP settle), when DataPlaneAccel (block_ack=1) is on
      * and the radio backend implements TX aggregation. */
     if (_cfg.block_ack.value_or(false) && _dev.sta_tx_agg_capable() && _keys_installed && _ap_wmm &&
-        (_ap_ht || _ap_vht) && _tx_unicast >= 4 && now_us >= _state_since + 1500000) {
+        (_ap_ht || _ap_vht) && _dev.sta_fw_ba()) {
+      // Queue data immediately; firmware negotiates BA as traffic arrives.
+      // Firmware ownership is not evidence of an active session.
+      if (_tx_ba_state == TxBaState::Idle) {
+        _tx_ba_state = _dev.sta_tx_agg_setup() ? TxBaState::Firmware : TxBaState::Failed;
+        if (tx_ba_firmware()) _log("station: firmware owns TID 0 BA negotiation");
+      }
+    } else if (_cfg.block_ack.value_or(false) && _dev.sta_tx_agg_capable() && _keys_installed && _ap_wmm &&
+               (_ap_ht || _ap_vht) && _tx_unicast >= 4 && now_us >= _state_since + 1500000) {
       if (_tx_ba_state == TxBaState::Idle) {
         _tx_ba_state = TxBaState::Asking;
         _tx_ba_tries = 0;

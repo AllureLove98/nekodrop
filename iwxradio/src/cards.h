@@ -45,6 +45,10 @@ namespace cards {
 constexpr uint32_t kLtrNone = 0, kLtr200 = 1, kLtr2500 = 2, kLtr1820 = 3;
 
 constexpr uint32_t mac_type(uint32_t hw_rev) { return (hw_rev & 0x000FFF0) >> 4; }
+
+constexpr bool ty_tx_ba_offload(uint32_t hw_rev, unsigned entries, bool tlc_offload, unsigned tlc_version) {
+  return mac_type(hw_rev) == 0x42 && entries >= 256 && tlc_offload && tlc_version == 3;
+}
 constexpr uint32_t mac_step(uint32_t hw_rev) { return (hw_rev & 0x000000C) >> 2; }
 constexpr uint32_t rf_type(uint32_t rf_id) { return (rf_id & 0x0FFF000) >> 12; }
 constexpr bool rf_cdb(uint32_t rf_id) { return (rf_id >> 28) & 1; }

@@ -46,6 +46,11 @@ int main(int argc, char **argv) {
   static_assert(iwx_primary80_position(144) == IWX_PHY_VHT_CTRL_POS_2_ABOVE);
   static_assert(iwx_primary80_position(149) == IWX_PHY_VHT_CTRL_POS_2_BELOW);
   static_assert(iwx_primary80_position(14) == -1 && iwx_primary80_position(146) == -1);
+  static_assert(cards::ty_tx_ba_offload(0x420, 256, true, 3));
+  static_assert(!cards::ty_tx_ba_offload(0x420, 128, true, 3));
+  static_assert(!cards::ty_tx_ba_offload(0x430, 256, true, 3));
+  static_assert(!cards::ty_tx_ba_offload(0x420, 256, false, 3));
+  static_assert(!cards::ty_tx_ba_offload(0x420, 256, true, 4));
   static_assert(cards::is_ax201_sof_hr2(0x7AF0, 0x00748086, 0x430, 0x0010a100));
   static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00741028, 0x430, 0x0010a100));
   static_assert(!cards::is_ax201_sof_hr2(0x7AF0, 0x00740000, 0x430, 0x0010a100));
