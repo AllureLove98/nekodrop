@@ -86,18 +86,23 @@ impl Panel {
     }
 }
 
-fn fluent(x: f32, out: bool) -> f32 {
+pub(crate) fn fluent(x: f32, out: bool) -> f32 {
+    bezier(
+        x,
+        if out {
+            (0.1, 0.9, 0.2, 1.)
+        } else {
+            (0.7, 0., 1., 0.5)
+        },
+    )
+}
+pub(crate) fn bezier(x: f32, (a, b, c, d): (f32, f32, f32, f32)) -> f32 {
     if x <= 0. || x >= 1. {
         return x.clamp(0., 1.);
     }
     fn bez(t: f32, a: f32, b: f32) -> f32 {
         3. * a * (1. - t) * (1. - t) * t + 3. * b * (1. - t) * t * t + t * t * t
     }
-    let (a, b, c, d) = if out {
-        (0.1, 0.9, 0.2, 1.)
-    } else {
-        (0.7, 0., 1., 0.5)
-    };
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..18 {
         let m = (lo + hi) * 0.5;

@@ -135,6 +135,7 @@ impl Ui {
     pub fn device(&self, d: Div, i: usize, peer: &Value, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = peer["id"].as_str().unwrap_or("").to_owned();
         let target = id.clone();
+        let hover_id = id.clone();
         let busy = peer["canCancel"] == true;
         let available = peer["forAsk"] != true && peer["stale"] != true;
         click(d, 5000 + i, cx, move |s, _, _| {
@@ -154,6 +155,12 @@ impl Ui {
                 }
             }
         })
+        .on_hover(cx.listener(move |s, on: &bool, _, cx| {
+            if let Some(t) = s.tracks.get_mut(&hover_id) {
+                t.hover(*on);
+                cx.notify();
+            }
+        }))
         .on_drop(cx.listener(move |s, drop: &ExternalPaths, _, cx| {
             cx.stop_propagation();
             if available && !busy {
@@ -172,6 +179,7 @@ impl Ui {
         x: f32,
         y: f32,
         width: f32,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let req = id.to_string();
@@ -180,7 +188,7 @@ impl Ui {
                 x,
                 y,
                 width,
-                25.,
+                25. * scale,
                 if accept { "接受" } else { "拒绝" },
                 accept,
             ),

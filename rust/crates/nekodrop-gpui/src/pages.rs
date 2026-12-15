@@ -183,8 +183,9 @@ impl Ui {
         d.child(
             at(0., 100., 520., 476.)
                 .id("records")
+                .track_scroll(&self.scroll)
                 .overflow_y_scroll()
-                .child(list),
+                .child(list.on_scroll_wheel(cx.listener(Self::wheel))),
         )
         .child(
             at(0., 576., 520., 44.)
@@ -256,6 +257,7 @@ impl Ui {
                         s.fetch(cx)
                     }
                     s.scroll = ScrollHandle::new();
+                    s.glide = Default::default();
                     s.start = Instant::now()
                 },
             ))
@@ -399,9 +401,8 @@ impl Ui {
             at(0., 80., 560., 584.)
                 .id("cards")
                 .track_scroll(&self.scroll)
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                 .overflow_y_scroll()
-                .child(cards),
+                .child(cards.on_scroll_wheel(cx.listener(Self::wheel))),
         )
         .child(
             at(

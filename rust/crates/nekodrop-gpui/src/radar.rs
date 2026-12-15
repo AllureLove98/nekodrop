@@ -21,16 +21,27 @@ pub(super) fn mark(x: f32, y: f32) -> Div {
         .child(disc(8., 8., 1.92, TEAL))
 }
 pub(super) fn arc(x: f32, y: f32, r: f32, p: f32) -> Div {
-    stroke(x, y, r, p, -0.25, 3.)
-        .child(disc(r, 0., 1.5, TEAL))
-        .child(disc(
-            r + r * (TAU * p).sin(),
-            r - r * (TAU * p).cos(),
-            1.5,
-            TEAL,
-        ))
+    ring(x, y, r, p, 0.)
 }
-fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32) -> Div {
+pub(super) fn ring(x: f32, y: f32, r: f32, p: f32, seconds: f32) -> Div {
+    let (share, turn) = if p <= 0. {
+        (0.22, seconds / 1.2)
+    } else {
+        (p.clamp(0.001, 1.), 0.)
+    };
+    let cap = |u: f32| disc(r + r * (TAU * u).sin(), r - r * (TAU * u).cos(), 1.5, TEAL);
+    at(x - r, y - r, 2. * r, 2. * r)
+        .child(
+            at(-1.5, -1.5, 2. * r + 3., 2. * r + 3.)
+                .rounded_full()
+                .border(px(3.))
+                .border_color(rgb(EDGE)),
+        )
+        .child(stroke(r, r, r, share, turn - 0.25, 3.))
+        .child(cap(turn))
+        .child(cap(turn + share))
+}
+pub(super) fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32) -> Div {
     at(x - r, y - r, 2. * r, 2. * r).child(
         canvas(
             |_, _, _| (),
@@ -86,6 +97,7 @@ impl Ui {
     pub fn fixture(&mut self, response: usize) {
         use serde_json::json;
         self.response = response;
+        self.state.stored = (response == 3).then(Instant::now);
         self.start = Instant::now();
         self.state.version = 1;
         self.state.online = !self.offline;
@@ -101,7 +113,7 @@ impl Ui {
         };
         motion::sync(&mut self.tracks, &self.state.devices)
     }
-    fn stage(&self, width: f32, h: f32, win: &Window, cx: &mut Context<Self>) -> Div {
+    fn stage(&mut self, width: f32, h: f32, win: &Window, cx: &mut Context<Self>) -> Div {
         let mut d = div().relative().w(px(width)).h(px(h));
         let (x, y) = (
             width / 2.,
@@ -113,51 +125,103 @@ impl Ui {
                 },
         );
         let r = orbit(width, h);
-        let t = self.start.elapsed().as_secs_f32();
-        if self.mode == 0 && self.state.devices.len() <= 8 {
+
+        let now = Instant::now();
+        let mode = if self.mode == 0 && self.state.devices.len() > 8 {
+            1
+        } else {
+            self.mode
+        };
+        let ready =
+            !self.offline && (self.demo || self.state.protocols.iter().any(|v| v == "airdrop"));
+        let (fade, clock) = self.scene.sample(now, mode, ready, self.still);
+        if fade < 1. {
+            d = d.top(px(8. * (1. - fade))).opacity(fade);
+            win.request_animation_frame();
+        }
+        if mode == 0 {
+            let breath = clock.map(motion::breath);
             for radius in [r, r * 0.62] {
                 d = d.child(
                     at(x - radius, y - radius, 2. * radius, 2. * radius)
                         .rounded_full()
                         .border_1()
-                        .border_color(rgb(0xe6e8eb)),
-                )
+                        .border_color(rgb(EDGE))
+                        .opacity(breath.map_or(1., |q| 0.65 + 0.35 * q)),
+                );
             }
-            let phase = if self.still {
-                0.8
+            if let Some(t) = clock {
+                if win.is_window_active() {
+                    win.request_animation_frame();
+                }
+                for i in 0..2 {
+                    if let Some((size, alpha)) = motion::ripple(t, i) {
+                        let radius = r * 1.05 * size;
+                        d = d.child(
+                            at(x - radius, y - radius, 2. * radius, 2. * radius)
+                                .rounded_full()
+                                .border(px(1.5))
+                                .border_color(rgb(TEAL))
+                                .opacity(alpha),
+                        );
+                    }
+                }
+                let q = motion::breath(t);
+                d = d.child(disc(x, y, 43. * (0.86 + 0.28 * q), TINT).opacity(0.95 - 0.6 * q));
+            }
+            let age = self
+                .state
+                .stored
+                .map_or(3., |t| now.duration_since(t).as_secs_f32());
+            let done = age < 3.;
+            let t = if self.still { 3. } else { age };
+            let scale = 1. + 0.15 * motion::pop(t);
+            let color = if done { GREEN } else { TEAL };
+            let glyph = if done {
+                "\u{e73e}"
+            } else if self.hub == 2 {
+                "\u{e7f8}"
             } else {
-                let u = (t / 2.4).fract();
-                u * (2. - u)
+                "\u{e7f4}"
             };
-            let ripple = 46. + phase * (r * 1.05 - 46.);
-            if !self.still
-                && (self.demo || self.state.online)
-                && !self.offline
-                && win.is_window_active()
-            {
-                win.request_animation_frame()
+            if t < 0.7 {
+                win.request_animation_frame();
+            }
+            if done && self.scene.deadline != self.state.stored {
+                self.scene.deadline = self.state.stored;
+                let remaining = std::time::Duration::from_secs(3)
+                    .saturating_sub(now.duration_since(self.state.stored.unwrap()));
+                cx.spawn(async move |weak, cx| {
+                    cx.background_executor().timer(remaining).await;
+                    let _ = weak.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
             }
             d = d
                 .child(
-                    at(x - ripple, y - ripple, 2. * ripple, 2. * ripple)
-                        .rounded_full()
-                        .border_1()
-                        .border_color(rgb(TEAL))
-                        .opacity((1. - phase) * 0.23),
+                    disc(x, y, 29. * scale, if done { 0xdff6dd } else { TINT })
+                        .border(px(if done { 2.5 } else { 1.5 }))
+                        .border_color(rgb(color)),
                 )
-                .child(disc(x, y, 46., 0xecf3f4))
                 .child(
-                    disc(x, y, 29., 0xd5e8e7)
-                        .border(px(1.5))
-                        .border_color(rgb(TEAL)),
+                    icon(
+                        x,
+                        y,
+                        glyph,
+                        20. * scale * (0.5 + 0.5 * motion::ease(t / 0.32)),
+                        color,
+                    )
+                    .opacity((t / 0.2).min(1.)),
                 )
-                .child(icon(x, y, "\u{e770}", 20., TEAL))
                 .child(center(x, y + 46., 100., "本机", 11., SUB));
+            if t < 0.7 {
+                d = d.child(wave(x, y, 29. * scale, t));
+            }
         }
         self.nearby(d, width, h, r, win, cx)
     }
     pub(super) fn main_view(
-        &self,
+        &mut self,
         mut root: Div,
         height: f32,
         win: &Window,
@@ -489,9 +553,8 @@ impl Ui {
             at(0., top, width, height - top - 44.)
                 .id("scroll")
                 .track_scroll(&self.scroll)
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                 .overflow_y_scroll()
-                .child(body),
+                .child(body.on_scroll_wheel(cx.listener(Self::wheel))),
         )
         .child(
             at(0., height - 44., 420., 44.)
@@ -533,4 +596,40 @@ fn wpf_four_peers() {
     assert_eq!(r, 121.);
     let (x, y) = node(0, 4, r);
     assert!((206. + x - 291.).abs() < 1. && (328. + y - 242.).abs() < 1.);
+}
+
+pub(super) fn wave(x: f32, y: f32, r: f32, t: f32) -> Div {
+    let radius = r * (1. + 0.8 * motion::ease(t / 0.7));
+    at(x - radius, y - radius, radius * 2., radius * 2.)
+        .rounded_full()
+        .border(px(2.))
+        .border_color(rgb(GREEN))
+        .opacity(0.7 * (1. - t / 0.7))
+}
+// RadarView.xaml: M16,25.5 L22,31.5 L34.5,19. Both diagonals have equal slope.
+pub(super) fn check(scale: f32, t: f32) -> Div {
+    let length = 18.5 * super::placement::bezier((t - 0.06) / 0.26, (0.3, 0.6, 0.2, 1.));
+    at(31., 4., 50., 50.).child(
+        canvas(
+            |_, _, _| (),
+            move |b, _, w, _| {
+                if length <= 0. {
+                    return;
+                }
+                let pos = |x: f32, y: f32| {
+                    b.origin + point(px(25. + scale * (x - 25.)), px(25. + scale * (y - 25.)))
+                };
+                let mut path = PathBuilder::stroke(px(2.6 * scale));
+                path.move_to(pos(16., 25.5));
+                path.line_to(pos(16. + length.min(6.), 25.5 + length.min(6.)));
+                if length > 6. {
+                    path.line_to(pos(16. + length, 37.5 - length));
+                }
+                if let Ok(shape) = path.build() {
+                    w.paint_path(shape, rgb(GREEN));
+                }
+            },
+        )
+        .size_full(),
+    )
 }

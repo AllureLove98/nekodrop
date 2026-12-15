@@ -41,6 +41,7 @@ struct Desktop {
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub stored: Option<std::time::Instant>,
     pub version: u64,
     pub devices: Vec<Value>,
     pub history: Arc<Vec<TransferRecord>>,
@@ -420,6 +421,9 @@ async fn run(
                             s.error = e
                         }
                         let data = &v["data"];
+                        if data["event"] == "stored" {
+                            s.stored = Some(std::time::Instant::now());
+                        }
                         history |= matches!(data["event"].as_str(), Some("stored" | "lost"))
                             || data["event"] == "send"
                                 && !matches!(
@@ -735,30 +739,35 @@ fn loopback() {
 #[cfg(test)]
 #[test]
 #[ignore = "interactive window; requires NEKODROP_TEST_ROOT and isolated LOCALAPPDATA"]
-fn upgrade_settings_window(){
+fn upgrade_settings_window() {
     use nekodrop_core::persistence::AppPaths;
-    let root=std::path::PathBuf::from(std::env::var_os("NEKODROP_TEST_ROOT").expect("test root"));
-    let local=std::env::var_os("LOCALAPPDATA").unwrap();
-    assert_eq!(root.join("profile").as_os_str(),local);
+    let root = std::path::PathBuf::from(std::env::var_os("NEKODROP_TEST_ROOT").expect("test root"));
+    let local = std::env::var_os("LOCALAPPDATA").unwrap();
+    assert_eq!(root.join("profile").as_os_str(), local);
     assert!(root.join("test-fixture").is_file());
-    let paths=AppPaths::new(&root.join("profile/nekodrop"), &root.join("app"));
-    let (tx,rx)=mpsc::unbounded_channel();
-    let data=Arc::new(Mutex::new(Snapshot::default()));
-    let out=data.clone();
-    let thread=std::thread::spawn(move||{
-        tokio::runtime::Runtime::new().unwrap().block_on(async{
-            let core=CoreRuntime::new(paths,vec![]);
-            let events=core.subscribe();
-            run(core,rx,&out,events).await.unwrap()
+    let paths = AppPaths::new(&root.join("profile/nekodrop"), &root.join("app"));
+    let (tx, rx) = mpsc::unbounded_channel();
+    let data = Arc::new(Mutex::new(Snapshot::default()));
+    let out = data.clone();
+    let thread = std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let core = CoreRuntime::new(paths, vec![]);
+            let events = core.subscribe();
+            run(core, rx, &out, events).await.unwrap()
         })
     });
-    let live=Live{tx,data};
-    let l=live.clone();
-    gpui::Application::new().run(move |cx|{
-        cx.on_window_closed(|cx|if cx.windows().is_empty(){cx.quit()}).detach();
-        let mut ui=super::Ui::new(&["qa".into(),"--settings".into()]);
-        ui.live=Some(l);
-        ui.open(super::Settings,cx);
+    let live = Live { tx, data };
+    let l = live.clone();
+    gpui::Application::new().run(move |cx| {
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit()
+            }
+        })
+        .detach();
+        let mut ui = super::Ui::new(&["qa".into(), "--settings".into()]);
+        ui.live = Some(l);
+        ui.open(super::Settings, cx);
         cx.activate(true);
     });
     live.send(Action::Stop);

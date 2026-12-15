@@ -287,8 +287,10 @@ impl Ui {
                 ..Default::default()
             },
             move |win, cx| {
-                if let Some(rect)=chrome::owned_dialog_rect(handle,420,if mac{410}else{326}){
-                    placement::place(win,rect);
+                if let Some(rect) =
+                    chrome::owned_dialog_rect(handle, 420, if mac { 410 } else { 326 })
+                {
+                    placement::place(win, rect);
                 }
                 win.set_window_title(if mac {
                     "从 Mac 导入证书"

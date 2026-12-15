@@ -11,14 +11,14 @@ mod pages;
 mod placement;
 mod radar;
 mod shop;
-const BG: u32 = 0xf2f5f9;
-const PANEL: u32 = 0xf8f9fb;
-const CARD: u32 = 0xfdfdfd;
-const INK: u32 = 0x191919;
+const BG: u32 = 0xf3f5f9;
+const PANEL: u32 = 0xf9fafc;
+const CARD: u32 = 0xfdfdfe;
+const INK: u32 = 0x1a1a1a;
 const SUB: u32 = 0x595959;
-const EDGE: u32 = 0xdfe1e4;
+const EDGE: u32 = 0xe0e2e5;
 const TEAL: u32 = 0x0f766e;
-const TINT: u32 = 0xe3efee;
+const TINT: u32 = 0xe3eeee;
 const GREEN: u32 = 0x008000;
 const RED: u32 = 0xc42b1c;
 fn at(x: f32, y: f32, w: f32, h: f32) -> Div {
@@ -121,8 +121,12 @@ struct Ui {
     name: String,
     records: Vec<Record>,
     response: usize,
+    scene: motion::Scene,
     start: Instant,
     scroll: ScrollHandle,
+    glide: motion::Glide,
+    peers: ScrollHandle,
+    peer_glide: motion::Glide,
     frames: Option<Vec<Instant>>,
     sort: bool,
     contacts: bool,
@@ -170,8 +174,12 @@ impl Ui {
             name: String::new(),
             records: vec![],
             response: if has("--receiving") { 1 } else { 0 },
+            scene: Default::default(),
             start: Instant::now(),
             scroll: ScrollHandle::new(),
+            glide: Default::default(),
+            peers: ScrollHandle::new(),
+            peer_glide: Default::default(),
             frames: (demo && has("--measure")).then(Vec::new),
             sort: false,
             contacts: false,
@@ -283,6 +291,10 @@ impl Ui {
         let mut child = self.clone();
         child.page = page;
         child.scroll = ScrollHandle::new();
+        child.peers = ScrollHandle::new();
+        child.glide = Default::default();
+        child.peer_glide = Default::default();
+        child.scene = Default::default();
         child.start = Instant::now();
         child.tab = 0;
         let (w, h) = match page {
@@ -357,6 +369,8 @@ impl Ui {
 }
 impl Render for Ui {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.glide.tick(&self.scroll, w);
+        self.peer_glide.tick(&self.peers, w);
         if let Some(frames) = self.frames.as_mut() {
             let now = Instant::now();
             frames.push(now);

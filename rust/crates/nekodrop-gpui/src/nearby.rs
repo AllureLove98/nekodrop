@@ -40,7 +40,7 @@ impl Ui {
             n as f32 * 66. + 12.
         }));
         let mut bubbles = vec![];
-        let mut rx = 0.0f32;
+        let mut rx = None;
         for (i, p) in peers.iter().enumerate() {
             let id = field(p, "id");
             let ask = &p["ask"];
@@ -80,8 +80,11 @@ impl Ui {
                 1.
             };
             let progress = track.map_or(0., |t| t.value(false, !animated));
-            if incoming && !waiting {
-                rx = rx.max(track.map_or(0., |t| t.value(true, !animated)))
+            if incoming && !waiting && rx.is_none() {
+                rx = Some((
+                    track.map_or(0., |t| t.value(true, !animated)),
+                    if animated { offer } else { 0. },
+                ))
             }
             let status = if p["confirmCancel"] == true {
                 "再次点击取消"
@@ -91,7 +94,15 @@ impl Ui {
                 field(p, "status")
             }
             .to_owned();
-            if animated && win.is_window_active() && (busy || incoming || age < 0.4) {
+            if animated
+                && win.is_window_active()
+                && ((radar
+                    && (waiting
+                        || busy && progress <= 0.
+                        || rx.is_some_and(|(p, _)| p <= 0.)
+                        || age < 0.4))
+                    || track.is_some_and(motion::Peer::moving))
+            {
                 win.request_animation_frame()
             }
             if radar {
@@ -103,19 +114,18 @@ impl Ui {
                         0.
                     };
                 let (x, y) = (w / 2. + dx, h / 2. + dy);
-                let scale = 0.8
-                    + 0.2 * enter
-                    + if done && animated {
-                        0.12 * motion::pop(
-                            track.map_or(1., |t| t.completed.elapsed().as_secs_f32()),
-                        )
-                    } else {
-                        0.
-                    };
+                let t = if done && animated {
+                    track.map_or(1., |p| p.completed.elapsed().as_secs_f32())
+                } else {
+                    1.
+                };
+                let scale = (0.8 + 0.2 * enter)
+                    * track.map_or(1., |p| p.grow(!animated))
+                    * motion::peer_pop(t);
                 let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true {
                     0.45
                 } else {
-                    enter
+                    if animated { (age / 0.25).min(1.) } else { 1. }
                 });
                 if waiting {
                     item = item.child(disc(
@@ -125,42 +135,58 @@ impl Ui {
                         0xe0eceb,
                     ))
                 }
+                item = item.child(
+                    disc(56., 29., 25. * scale, 0xffffff)
+                        .border(px(if p["state"] == "declined" { 2. } else { 1. }))
+                        .border_color(rgb(if p["state"] == "declined" {
+                            0x707070
+                        } else {
+                            0xd1d1d1
+                        })),
+                );
+                if done {
+                    let r = 25. * scale;
+                    item = item.child(
+                        at(56. - r, 29. - r, 2. * r, 2. * r)
+                            .rounded_full()
+                            .border(px(2.))
+                            .border_color(rgb(GREEN))
+                            .opacity(0.4 + 0.6 * (t / 0.16).min(1.)),
+                    );
+                    if t < 0.24 {
+                        item = item.child(arc(56., 29., 22.5 * scale, 1.).opacity(1. - t / 0.24));
+                    }
+                    item = item.child(super::radar::check(scale, t));
+                    if (0.08..0.78).contains(&t) {
+                        item = item.child(super::radar::wave(56., 29., r, t - 0.08));
+                    }
+                }
                 item = item
-                    .child(
-                        disc(56., 29., 25. * scale, 0xffffff)
-                            .border(px(if done || p["state"] == "declined" {
-                                2.
-                            } else {
-                                1.
-                            }))
-                            .border_color(rgb(if done {
-                                GREEN
-                            } else if p["state"] == "declined" {
-                                0x707070
-                            } else {
-                                0xd1d1d1
-                            })),
-                    )
-                    .child(icon(
-                        56.,
-                        29.,
-                        if done { "\u{e73e}" } else { glyph },
-                        19. * scale,
-                        if done { GREEN } else { INK },
-                    ))
+                    .child(icon(56., 29., glyph, 19. * scale, INK).opacity(if done {
+                        1. - (t / 0.12).min(1.)
+                    } else {
+                        1.
+                    }))
                     .child(strong(center(56., 66., 112., name, 12., INK)));
                 if !waiting {
                     item = item.child(center(56., 83., 128., status, 11., color))
                 }
-                if busy && progress > 0. {
-                    item = item.child(arc(56., 29., 22.5, progress))
+                if busy && !done {
+                    item = item.child(super::radar::ring(
+                        56.,
+                        29.,
+                        22.5 * scale,
+                        progress,
+                        if animated { age } else { 0. },
+                    ));
                 }
                 d = d.child(self.device(item, i, p, cx));
                 if waiting {
                     let below = y < 105. || (self.page == Main && y < 125.);
                     let top = if below { y + 69. } else { y - 103. };
                     let left = (x - 70.).clamp(2., w - 142.);
-                    let dy = if below { -6. } else { 6. } * (1. - fade);
+                    let k = 0.85 + 0.15 * fade;
+                    let alpha = if animated { (offer / 0.2).min(1.) } else { 1. };
                     let text = field(ask, "wants");
                     let wide = text.chars().count() > 11;
                     let bw = if wide { 224. } else { 140. };
@@ -175,33 +201,50 @@ impl Ui {
                     } else {
                         top
                     };
-                    let bubble = panel(left, top + dy, bw, bh, 10., BG)
+                    let left = left + bw * (1. - k) * 0.5;
+                    let top = if below { top } else { top + bh * (1. - k) };
+                    let (bw, bh) = (bw * k, bh * k);
+                    let bubble = panel(left, top, bw, bh, 10. * k, BG)
                         .shadow_md()
                         .border_color(rgb(0x45958f))
-                        .opacity(fade)
+                        .opacity(alpha)
                         .child(
-                            at(6., if wide { 8. } else { 12. }, bw - 12., bh - 42.)
-                                .overflow_hidden()
-                                .text_center()
-                                .text_size(px(11.))
-                                .line_height(px(15.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(text.to_string()),
+                            at(
+                                6. * k,
+                                if wide { 8. * k } else { 12. * k },
+                                bw - 12. * k,
+                                bh - 42. * k,
+                            )
+                            .overflow_hidden()
+                            .text_center()
+                            .text_size(px(11. * k))
+                            .line_height(px(15. * k))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(text.to_string()),
                         )
-                        .child(self.answer(i, rid, true, 8., bh - 38., bw / 2. - 12., cx))
+                        .child(self.answer(
+                            i,
+                            rid,
+                            true,
+                            8. * k,
+                            bh - 38. * k,
+                            bw / 2. - 12. * k,
+                            k,
+                            cx,
+                        ))
                         .child(self.answer(
                             i,
                             rid,
                             false,
-                            bw / 2. + 2.,
-                            bh - 38.,
-                            bw / 2. - 12.,
+                            bw / 2. + 2. * k,
+                            bh - 38. * k,
+                            bw / 2. - 12. * k,
+                            k,
                             cx,
                         ));
                     bubbles.push(bubble);
-                    bubbles.push(
-                        pointer(x, top + dy + if below { 0. } else { bh }, !below).opacity(fade),
-                    )
+                    bubbles
+                        .push(pointer(x, top + if below { 0. } else { bh }, !below).opacity(alpha))
                 }
             } else {
                 let (x, y, width, height) = if grid {
@@ -244,8 +287,8 @@ impl Ui {
                 let by = if grid { 98. } else { 15. };
                 if waiting {
                     row = row
-                        .child(self.answer(i, rid, true, width - 118., by, 48., cx))
-                        .child(self.answer(i, rid, false, width - 63., by, 50., cx))
+                        .child(self.answer(i, rid, true, width - 118., by, 48., 1., cx))
+                        .child(self.answer(i, rid, false, width - 63., by, 50., 1., cx))
                 } else if busy {
                     row = row.child(
                         at(width - 110., by + 10., 96., 6.)
@@ -280,11 +323,21 @@ impl Ui {
             }
         }
         if !radar {
-            return at(0., 0., w, h)
-                .child(at(0., 0., w, h).id("peers").overflow_y_scroll().child(list));
+            return at(0., 0., w, h).child(
+                at(0., 0., w, h)
+                    .id("peers")
+                    .track_scroll(&self.peers)
+                    .overflow_y_scroll()
+                    .child(list.on_scroll_wheel(cx.listener(Self::wheel_peer))),
+            );
         }
-        if rx > 0. {
-            d = d.child(arc(w / 2., h / 2., 33., rx))
+        if let Some((share, t)) = rx.filter(|_| {
+            !self
+                .state
+                .stored
+                .is_some_and(|at| at.elapsed().as_secs_f32() < 3.)
+        }) {
+            d = d.child(super::radar::ring(w / 2., h / 2., 32.5, share, t))
         }
         d.children(bubbles)
     }
