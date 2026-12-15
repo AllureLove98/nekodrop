@@ -5,6 +5,7 @@ use std::ops::Range;
 pub struct Edit {
     pub text: String,
     pub secret: bool,
+    pub limit: Option<usize>,
     pub focus: Option<FocusHandle>,
     selection: Range<usize>,
     marked: Option<Range<usize>>,
@@ -15,6 +16,7 @@ impl Edit {
         *self = Self {
             text: value,
             secret: false,
+            limit: None,
             focus: Some(cx.focus_handle()),
             selection: end..end,
             marked: None,
@@ -40,7 +42,11 @@ impl Edit {
             .unwrap_or(self.selection.clone());
         let b = self.bytes(r);
         let first = self.text[..b.start].encode_utf16().count();
-        let clean = value.replace(['\n', '\r'], "");
+        let mut clean = value.replace(['\n', '\r'], "");
+        if let Some(limit) = self.limit {
+            let retained = self.text.chars().count() - self.text[b.clone()].chars().count();
+            clean = clean.chars().take(limit.saturating_sub(retained)).collect();
+        }
         let end = first + clean.encode_utf16().count();
         self.text.replace_range(b, &clean);
         self.selection = end..end;

@@ -194,7 +194,20 @@ impl Ui {
                 }
                 list=list.child(card(108.,123.,"找不到手机？导出蓝牙诊断")).child(copy(31.,144.,480.,"OPPO / 一加 / 真我手机没有出现时，请确认已打开蓝牙和互传，并保持屏幕点亮。"))
  .child(card(241.,133.,"使用说明与兼容范围")).child(copy(31.,281.,484.,"· 接收：打开本开关并保持电脑蓝牙开启后，OPPO 系手机系统分享页即可直接看到这台电脑。\n· 发送：打开手机的互传，在 nekodrop 雷达或列表中点击手机即可发送。"))
- .child(card(830.,110.,"中继：按规则转发")).child(copy(31.,865.,450.,"现有转发规则由传输引擎执行。"))
+ .child(card(830.,110.,"中继：按规则转发")).child(copy(31.,865.,450.,"现有转发规则由传输引擎执行。"));
+                let mut top = 950.;
+                if let Some(plugins) = self.prefs.installed["plugins"].as_array() {
+                    for (i, p) in plugins
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p["category"] == "protocol")
+                    {
+                        let (card, height) = self.option_card(i, p, top, true, cx);
+                        list = list.child(card);
+                        top += height + 10.;
+                    }
+                }
+                list = list.h(px(top + 10.));
             }
             4 => return self.modules(cx),
             5 => return self.store(cx),

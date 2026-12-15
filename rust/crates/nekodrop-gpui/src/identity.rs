@@ -43,7 +43,7 @@ impl Ui {
                                 "appleid_status" => ui.prefs.identity = value,
                                 "xiaomi_lyra_status" => ui.prefs.xiaomi = value,
                                 _ => {
-                                    ui.prefs.installed = value;
+                                    ui.install_fields(value, cx);
                                     if ui.tab == 5 && ui.prefs.shop.catalog.is_null() {
                                         ui.fetch(cx)
                                     }

@@ -100,53 +100,21 @@ pub fn install_core_hooks() -> CorePlatformHooks {
 pub fn load_plugin_config_values(manifest: &PluginManifest) -> serde_json::Value {
     let stored = ModuleSettingsStore::new(ModuleSettingsStore::default_folder())
         .load(&manifest.id, &WinDpapiCipher);
+    plugin_config_values(manifest, &stored)
+}
+
+/// Used by the native worker launcher and isolated upgrade tests.
+pub fn plugin_config_values(
+    manifest: &PluginManifest,
+    stored: &std::collections::BTreeMap<String, String>,
+) -> serde_json::Value {
     let mut values = serde_json::Map::new();
     for s in &manifest.settings {
-        let raw = stored.get(&s.key).map(String::as_str);
-        if let Some(val) = setting_json_value(s, raw) {
+        if let Some(val) = s.resolved(stored.get(&s.key).map(String::as_str)) {
             values.insert(s.key.clone(), val);
         }
     }
     serde_json::Value::Object(values)
-}
-
-fn setting_json_value(
-    s: &nekodrop_contracts::plugin_manifest::PluginSetting,
-    stored: Option<&str>,
-) -> Option<serde_json::Value> {
-    if let Some(text) = stored {
-        match s.kind.as_str() {
-            "switch" => {
-                if let Ok(b) = text.parse::<bool>() {
-                    return Some(serde_json::Value::Bool(b));
-                }
-            }
-            "number" => {
-                if let Ok(d) = text.parse::<f64>() {
-                    if d.is_finite()
-                        && s.min.map_or(true, |m| d >= m)
-                        && s.max.map_or(true, |m| d <= m)
-                    {
-                        if let Some(n) = serde_json::Number::from_f64(d) {
-                            return Some(serde_json::Value::Number(n));
-                        }
-                    }
-                }
-            }
-            "choice" => {
-                if s.options.iter().any(|o| o.value == text) {
-                    return Some(serde_json::Value::String(text.to_string()));
-                }
-            }
-            "text" | "folder" | "secret" => {
-                if text.chars().count() <= s.max_length {
-                    return Some(serde_json::Value::String(text.to_string()));
-                }
-            }
-            _ => {}
-        }
-    }
-    s.default.clone()
 }
 
 #[cfg(test)]

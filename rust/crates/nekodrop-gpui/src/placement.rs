@@ -113,6 +113,9 @@ pub(crate) fn bezier(x: f32, (a, b, c, d): (f32, f32, f32, f32)) -> f32 {
 impl Ui {
     pub fn close_panel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.page != Main || self.still {
+            if self.page == Settings {
+                self.flush_fields(cx);
+            }
             w.remove_window();
             return;
         }

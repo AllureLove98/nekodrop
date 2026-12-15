@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 #[derive(Default, Clone)]
 pub struct Shop {
+    pub fields: module_fields::Fields,
     pub pending: Option<Vec<String>>,
     pub catalog: Value,
     pub source: Option<Entity<input::Edit>>,
@@ -348,6 +349,11 @@ impl Ui {
                     ));
             }
             y += h + 10.;
+            if text(v, "category") != "protocol" && !items(&v["settings"]).is_empty() {
+                let (card, height) = self.option_card(i, v, y, false, cx);
+                d = d.child(card);
+                y += height + 10.;
+            }
         }
         d.child(click(
             button(16., y, 154., 33., "从文件安装插件...", false),

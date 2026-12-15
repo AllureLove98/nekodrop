@@ -264,6 +264,8 @@ impl Ui {
                 950 + i,
                 cx,
                 move |s, _, cx| {
+                    s.flush_fields(cx);
+                    s.prefs.shop.fields.open = None;
                     s.tab = i;
                     if i == 5 && s.prefs.shop.catalog.is_null() {
                         s.fetch(cx)
@@ -393,7 +395,10 @@ impl Ui {
             button(422., 675., 58., 35., "取消", false),
             40,
             cx,
-            |_, w, _| w.remove_window(),
+            |s, w, cx| {
+                s.flush_fields(cx);
+                w.remove_window()
+            },
         ))
         .child(click(
             button(488., 675., 57., 35., "保存", true),
@@ -401,6 +406,7 @@ impl Ui {
             cx,
             |s, w, cx| {
                 if s.demo || s.live.is_some() && !s.options.is_empty() {
+                    s.flush_fields(cx);
                     s.save(w, cx);
                 }
             },

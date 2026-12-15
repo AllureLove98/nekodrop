@@ -16,6 +16,7 @@ mod transfers;
 #[rustfmt::skip]
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
+mod options;
 mod skins;
 
 pub(super) fn plugin_cli(args: &[String]) -> Result<i32, String> {
@@ -86,7 +87,7 @@ impl Desktop {
                 let modules = load_enabled_modules(&root.join("modules.json"));
                 let settings = self.core.settings().map_err(err)?;
                 Ok(
-                    json!({"plugins":self.installed()?,"sources":settings.store_sources,
+                    json!({"plugins":self.installed_with_options()?,"sources":settings.store_sources,
                     "modules":Modules::ALL.iter().filter(|m|modules.listed(m)).collect::<Vec<_>>()}),
                 )
             }
@@ -272,6 +273,15 @@ async fn run(
                 s.error.clear();
                 match cmd {
                     Action::Stop => break,
+                    // Serialize edits in the same order as focus changes. A close
+                    // after editing must not cancel a pending write.
+                    Action::Request("save_plugin_setting", args, tx) => {
+                        let result = d.save_option(&args);
+                        if let Err(e) = &result {
+                            s.error = e.clone();
+                        }
+                        let _ = tx.send(result);
+                    }
                     Action::Request(name, args, mut tx) => {
                         let desktop = d.clone();
                         requests.spawn(async move {

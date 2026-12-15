@@ -7,6 +7,7 @@ use nekodrop_core::{
 };
 use std::{f32::consts::TAU, time::Instant};
 mod identity;
+mod module_fields;
 mod pages;
 mod placement;
 mod radar;
@@ -371,6 +372,9 @@ impl Ui {
 }
 impl Render for Ui {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.page == Settings {
+            self.bind_fields(w, cx);
+        }
         self.glide.tick(&self.scroll, w);
         self.peer_glide.tick(&self.peers, w);
         if let Some(frames) = self.frames.as_mut() {
