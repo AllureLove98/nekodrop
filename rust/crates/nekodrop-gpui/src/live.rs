@@ -13,6 +13,17 @@ use tokio::sync::mpsc;
 #[allow(dead_code)]
 #[path="../../nekodrop-desktop/src/desktop/transfers.rs"]
 mod transfers;
+#[rustfmt::skip]
+#[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
+mod accounts;
+
+pub(super) fn plugin_cli(args: &[String]) -> Result<i32, String> {
+    catalog::cli(args)
+}
+mod catalog {
+    include!("../../nekodrop-desktop/src/desktop/store_shared.rs");
+}
+use nekodrop_core::modules::{Modules, load_enabled_modules};
 use nekodrop_core::updater;
 use nekodrop_win_platform::uac;
 use std::path::Path;
@@ -22,6 +33,8 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 struct Desktop {
+    accounts: accounts::Accounts,
+    catalog: Mutex<catalog::Catalog>,
     core: CoreRuntime,
     staged: Mutex<Vec<String>>,
 }
@@ -39,12 +52,88 @@ pub struct Snapshot {
     pub name: String,
     pub options: Vec<bool>,
     pub sort: bool,
+    pub contacts: bool,
+    pub view: usize,
+    pub hub: usize,
+    pub tray: usize,
+    pub client_info: String,
+    pub user_agent: String,
     pub wifi: Value,
     pub update_status: String,
     pub update_tag: Option<String>,
     pub saved: u64,
 }
+impl Desktop {
+    fn themes(&self) -> Vec<Value> {
+        let mut list = crate::commands::theme::builtins().to_vec();
+        if let Ok(files) = std::fs::read_dir(self.core.paths().settings.with_file_name("themes")) {
+            for file in files.flatten() {
+                let path = file.path();
+                if path.is_file()
+                    && path
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().contains(".nekotheme"))
+                {
+                    if let Ok(theme) = crate::commands::packs::validate(&path) {
+                        list.push(theme)
+                    }
+                }
+            }
+        }
+        list
+    }
+    async fn call(&self, name: &str, args: &Value) -> Reply {
+        match name {
+            "installed" => {
+                let root = self
+                    .core
+                    .paths()
+                    .plugins
+                    .parent()
+                    .ok_or("missing app folder")?;
+                let modules = load_enabled_modules(&root.join("modules.json"));
+                let settings = self.core.settings().map_err(err)?;
+                Ok(
+                    json!({"plugins":self.installed()?,"sources":settings.store_sources,
+                    "modules":Modules::ALL.iter().filter(|m|modules.listed(m)).collect::<Vec<_>>()}),
+                )
+            }
+            "save" => {
+                self.core.update_settings(args).map_err(err)?;
+                Ok(Value::Null)
+            }
+            "plugin_enabled" => {
+                let id = args["id"].as_str().ok_or("missing plugin")?;
+                if !self
+                    .installed()?
+                    .iter()
+                    .any(|p| p["id"] == id && p["error"].is_null())
+                {
+                    return Err("模块已移除或损坏".into());
+                }
+                let mut off = self.core.settings().map_err(err)?.plugins_off;
+                off.retain(|p| p != id);
+                if !args["enabled"].as_bool().ok_or("missing state")? {
+                    off.push(id.to_string())
+                }
+                self.core
+                    .update_settings(&json!({"PluginsOff":off}))
+                    .map_err(err)?;
+                self.core.reload_plugins();
+                Ok(Value::Null)
+            }
+            k if k.starts_with("appleid_")
+                || k.starts_with("mac_import_")
+                || k.starts_with("xiaomi_lyra_") =>
+            {
+                self.account_action(k, args).await
+            }
+            _ => self.store_action(name, args).await,
+        }
+    }
+}
 pub enum Action {
+    Request(&'static str, Value, tokio::sync::oneshot::Sender<Reply>),
     Transfer(&'static str, Value),
     Stage(Vec<String>),
     Clear,
@@ -62,6 +151,11 @@ pub struct Live {
     data: Arc<Mutex<Snapshot>>,
 }
 impl Live {
+    pub async fn request(&self, name: &'static str, args: Value) -> Reply {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.send(Action::Request(name, args, tx));
+        rx.await.map_err(|_| "后台任务已停止".to_owned())?
+    }
     pub fn send(&self, a: Action) {
         let _ = self.tx.send(a);
     }
@@ -101,10 +195,29 @@ async fn run(
     out: &Mutex<Snapshot>,
     mut events: tokio::sync::broadcast::Receiver<Value>,
 ) -> Result<(), String> {
-    let d = Desktop {
+    let mut previous = core.settings().map_err(err)?;
+    if previous
+        .plugin_settings
+        .as_ref()
+        .is_some_and(|m| !m.is_empty())
+    {
+        let store = nekodrop_core::modules::ModuleSettingsStore::new(
+            core.paths().settings.with_file_name("module-settings"),
+        );
+        if store.migrate_from_settings(
+            &mut previous,
+            nekodrop_win_platform::dpapi_cipher().as_ref(),
+        ) {
+            core.update_settings(&json!({"PluginSettings":null}))
+                .map_err(err)?;
+        }
+    }
+    let d = Arc::new(Desktop {
+        accounts: Default::default(),
+        catalog: Default::default(),
         core,
         staged: Mutex::default(),
-    };
+    });
 
     let mut tr = transfers::Transfers::default();
     let mut settings = d.core.settings().map_err(err)?;
@@ -119,6 +232,7 @@ async fn run(
         link.wake().await;
     }
     let mut s = Snapshot::default();
+    let mut requests = tokio::task::JoinSet::new();
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut dirty, mut history, mut counter) = (true, true, 0u64);
@@ -139,6 +253,7 @@ async fn run(
     }
     loop {
         let input = tokio::select! {
+                 Some(_)=requests.join_next(), if !requests.is_empty()=>continue,
                  cmd=rx.recv()=>Input::Command(cmd),
                  Some((msg,r))=updates.recv()=>Input::Updated(msg,r),
                  _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::Update(None)))},
@@ -161,6 +276,16 @@ async fn run(
                 s.error.clear();
                 match cmd {
                     Action::Stop => break,
+                    Action::Request(name, args, mut tx) => {
+                        let desktop = d.clone();
+                        requests.spawn(async move {
+                            tokio::select! {
+                                biased;
+                                _=tx.closed()=>{},
+                                result=desktop.call(name,&args)=>{let _=tx.send(result);}
+                            }
+                        });
+                    }
                     Action::Update(tag) => {
                         if updating {
                             continue;
@@ -279,7 +404,7 @@ async fn run(
                         }
                     }
                     Action::Settings(patch) => match d.core.update_settings(&patch) {
-                        Ok(()) => s.saved += 1,
+                        Ok(()) => {}
                         Err(e) => s.error = e.to_string(),
                     },
                 }
@@ -304,6 +429,7 @@ async fn run(
                         dirty = true;
                     }
                     "settings.changed" | "plugins.changed" => {
+                        s.saved += 1;
                         settings = d.core.settings().map_err(err)?;
                         tr.reconcile(&d.core, &settings);
                         radio.configure(&d.core, &settings, tr.is_looking());
@@ -370,6 +496,19 @@ async fn run(
                         .to_string_lossy()
                         .into_owned();
                     s.sort = settings.sort_received_files;
+                    s.contacts = settings.receive == "contacts";
+                    s.view = Modules::VIEWS
+                        .iter()
+                        .position(|&v| v == settings.device_view)
+                        .unwrap_or_default();
+                    s.hub = match settings.hub_icon.as_str() {
+                        "desktop" => 1,
+                        "laptop" => 2,
+                        _ => 0,
+                    };
+                    s.tray = usize::from(settings.tray_icon == "mono");
+                    s.client_info = settings.apple_id_client_info.clone();
+                    s.user_agent = settings.apple_id_user_agent.clone();
                     s.name = settings.device_name.clone();
                     s.options = vec![
                         settings.discoverable,
@@ -399,7 +538,12 @@ async fn run(
         link.set_panel_visible(false).await;
         link.client_quit(Duration::from_millis(750)).await;
     }
-    d.core.shutdown().await;
+    requests.shutdown().await;
+    Arc::try_unwrap(d)
+        .map_err(|_| "desktop request still alive")?
+        .core
+        .shutdown()
+        .await;
     Ok(())
 }
 
@@ -584,4 +728,39 @@ fn loopback() {
             s.history
         );
     })
+}
+
+// GUI fixture: only run in a child process with an explicit private profile. No service,
+// system tray, shell registration, or actual user credentials are involved.
+#[cfg(test)]
+#[test]
+#[ignore = "interactive window; requires NEKODROP_TEST_ROOT and isolated LOCALAPPDATA"]
+fn upgrade_settings_window(){
+    use nekodrop_core::persistence::AppPaths;
+    let root=std::path::PathBuf::from(std::env::var_os("NEKODROP_TEST_ROOT").expect("test root"));
+    let local=std::env::var_os("LOCALAPPDATA").unwrap();
+    assert_eq!(root.join("profile").as_os_str(),local);
+    assert!(root.join("test-fixture").is_file());
+    let paths=AppPaths::new(&root.join("profile/nekodrop"), &root.join("app"));
+    let (tx,rx)=mpsc::unbounded_channel();
+    let data=Arc::new(Mutex::new(Snapshot::default()));
+    let out=data.clone();
+    let thread=std::thread::spawn(move||{
+        tokio::runtime::Runtime::new().unwrap().block_on(async{
+            let core=CoreRuntime::new(paths,vec![]);
+            let events=core.subscribe();
+            run(core,rx,&out,events).await.unwrap()
+        })
+    });
+    let live=Live{tx,data};
+    let l=live.clone();
+    gpui::Application::new().run(move |cx|{
+        cx.on_window_closed(|cx|if cx.windows().is_empty(){cx.quit()}).detach();
+        let mut ui=super::Ui::new(&["qa".into(),"--settings".into()]);
+        ui.live=Some(l);
+        ui.open(super::Settings,cx);
+        cx.activate(true);
+    });
+    live.send(Action::Stop);
+    thread.join().unwrap();
 }

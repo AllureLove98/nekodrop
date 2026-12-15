@@ -6,9 +6,11 @@ use nekodrop_core::{
     persistence::{AppPaths, SettingsRepository},
 };
 use std::{f32::consts::TAU, time::Instant};
+mod identity;
 mod pages;
 mod placement;
 mod radar;
+mod shop;
 const BG: u32 = 0xf2f5f9;
 const PANEL: u32 = 0xf8f9fb;
 const CARD: u32 = 0xfdfdfd;
@@ -64,11 +66,11 @@ fn button(x: f32, y: f32, w: f32, h: f32, t: &'static str, primary: bool) -> Div
                 .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
         )
 }
-fn click(
+fn click<T: 'static>(
     d: Div,
     id: usize,
-    cx: &mut Context<Ui>,
-    f: impl Fn(&mut Ui, &mut Window, &mut Context<Ui>) + 'static,
+    cx: &mut Context<T>,
+    f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Stateful<Div> {
     d.id(("control", id))
         .cursor_pointer()
@@ -105,6 +107,7 @@ struct Ui {
     state: live::Snapshot,
     tracks: motion::Tracks,
     panel: placement::Panel,
+    prefs: identity::Profile,
     still: bool,
     options: Vec<bool>,
 
@@ -122,6 +125,7 @@ struct Ui {
     scroll: ScrollHandle,
     frames: Option<Vec<Instant>>,
     sort: bool,
+    contacts: bool,
     accent: usize,
     hub: usize,
     tray: usize,
@@ -137,6 +141,7 @@ impl Ui {
             state: Default::default(),
             tracks: Default::default(),
             panel: Default::default(),
+            prefs: Default::default(),
             still: has("--snapshot") || !motion::enabled(),
             options: if demo { vec![true; 13] } else { vec![] },
             page: if has("--history") {
@@ -169,6 +174,7 @@ impl Ui {
             scroll: ScrollHandle::new(),
             frames: (demo && has("--measure")).then(Vec::new),
             sort: false,
+            contacts: false,
             accent: 2,
             hub: 0,
             tray: 0,
@@ -334,6 +340,10 @@ impl Ui {
                             String::new()
                         },
                     );
+                    child.prefs = Default::default();
+                    if page == Settings {
+                        child.profile_init(cx);
+                    }
                     child.watch(cx);
                     if page == Main && !child.demo {
                         child.watch_focus(win, cx);

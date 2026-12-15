@@ -49,6 +49,14 @@ fn layout(
         bottom: top + h,
     }
 }
+pub fn handle(win: &Window) -> isize {
+    if let Ok(h) = HasWindowHandle::window_handle(win) {
+        if let RawWindowHandle::Win32(h) = h.as_raw() {
+            return h.hwnd.get();
+        }
+    }
+    0
+}
 pub fn place(win: &Window, rect: PixelRect) {
     if let Ok(handle) = HasWindowHandle::window_handle(win) {
         if let RawWindowHandle::Win32(h) = handle.as_raw() {
@@ -160,7 +168,7 @@ impl Ui {
 }
 #[cfg(test)]
 mod tests {
-    use super::{PixelRect,fluent,layout};
+    use super::{PixelRect, fluent, layout};
     #[test]
     fn dock_all_edges_negative_monitor_and_short_displays() {
         let a = PixelRect {

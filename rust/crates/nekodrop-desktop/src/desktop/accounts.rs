@@ -46,7 +46,7 @@ pub(super) fn apple() -> Value {
     let signed = AppleIdentity::present(&out);
     json!({"phase":if signed{"signed_in"}else{"signed_out"},"signedIn":signed,
         "email":AppleIdentity::account(&out),"name":AppleIdentity::source(&out),
-        "contactsCount":AppleIdentity::contact_count(&out),"error":"","busy":false,
+        "expires":AppleIdentity::certificate_until_epoch(&out),"contactsCount":AppleIdentity::contact_count(&out),"error":"","busy":false,
         "adiProvisioned":adi().is_ok_and(|path|path.exists())})
 }
 pub(super) fn xiaomi() -> Value {
@@ -60,6 +60,10 @@ fn required<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("{k} required"))
 }
 impl Desktop {
+    fn account_patch(&self, patch: &Value) -> Reply {
+        self.core.update_settings(patch).map_err(err)?;
+        Ok(json!({"saved":true}))
+    }
     fn helper(&self, mode: &str) -> Result<Command, String> {
         let exe = std::env::current_exe()
             .map_err(err)?
@@ -93,7 +97,7 @@ impl Desktop {
         }
         Ok(command)
     }
-    async fn apple_login(&self, app: &AppHandle, a: &Value, new: bool) -> Reply {
+    async fn apple_login(&self, a: &Value, new: bool) -> Reply {
         let mut session = self.accounts.apple.lock().await;
         let (mut login, input) = if new {
             session.take();
@@ -166,20 +170,24 @@ impl Desktop {
         if let Some(error) = result.failure {
             return Err(error);
         }
-        self.patch(app, &json!({"AppleIdOn":true}))?;
+        self.account_patch(&json!({"AppleIdOn":true}))?;
         let mut dto = apple();
         if result.pending {
             dto["phase"] = json!("signing_in");
         }
         Ok(dto)
     }
-    pub(super) async fn account_action(&self, app: &AppHandle, cmd: &str, a: &Value) -> Reply {
+    pub(super) async fn account_action(&self, cmd: &str, a: &Value) -> Reply {
         let out = AppleIdentity::default_out_dir();
         match cmd {
+            "appleid_cancel" => {
+                self.accounts.apple.lock().await.take();
+                Ok(Value::Null)
+            }
             "appleid_status" => Ok(apple()),
             "appleid_sign_in" | "appleid_submit_2fa" => tokio::time::timeout(
                 Duration::from_secs(600),
-                self.apple_login(app, a, cmd == "appleid_sign_in"),
+                self.apple_login(a, cmd == "appleid_sign_in"),
             )
             .await
             .map_err(|_| L::t("aid.ended"))?,
@@ -187,7 +195,7 @@ impl Desktop {
                 self.accounts.apple.lock().await.take();
                 let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA not set")?;
                 AppleIdSession::sign_out(&out, Path::new(&local));
-                self.patch(app, &json!({"AppleIdOn":false}))
+                self.account_patch(&json!({"AppleIdOn":false}))
             }
             "appleid_reset_adi" => {
                 AppleIdSession::move_stale_adi(&adi()?);
@@ -272,7 +280,7 @@ impl Desktop {
                         result.missing_file.unwrap_or_default()
                     ));
                 }
-                self.patch(app, &json!({"AppleIdOn":true}))
+                self.account_patch(&json!({"AppleIdOn":true}))
             }
             "xiaomi_lyra_start_qr_login" => {
                 let mut slot = self.accounts.xiaomi.lock().await;
@@ -298,7 +306,7 @@ impl Desktop {
                 }
                 if let Some(task) = slot.take() {
                     task.await.map_err(err)??;
-                    self.patch(app, &json!({"XiaomiShareOn":true}))?;
+                    self.account_patch(&json!({"XiaomiShareOn":true}))?;
                 }
                 Ok(xiaomi())
             }

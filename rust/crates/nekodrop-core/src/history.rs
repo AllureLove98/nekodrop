@@ -134,7 +134,7 @@ impl TransferHistory {
         let Ok(text) = fs::read_to_string(path) else {
             return Vec::new();
         };
-        let Ok(mut items) = serde_json::from_str::<Vec<TransferRecord>>(&text) else {
+        let Ok(mut items) = serde_json::from_str::<Vec<TransferRecord>>(text.trim_start_matches('\u{feff}')) else {
             return Vec::new();
         };
         items.truncate(Self::MAX_ENTRIES);

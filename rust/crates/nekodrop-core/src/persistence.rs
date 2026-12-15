@@ -67,7 +67,7 @@ impl SettingsRepository {
     // Keep C#-only and future fields intact. Never overwrite an unreadable document.
     pub fn document(&self) -> io::Result<Map<String, Value>> {
         match fs::read(&self.0) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => Ok(serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
             Err(e) => Err(e),
         }
@@ -161,5 +161,68 @@ impl SettingsRepository {
         let settings = Self::decode(&doc)?;
         save_json(&self.0, &doc)?;
         Ok(settings)
+    }
+}
+
+#[cfg(test)]
+mod upgrade_parity {
+    use super::*;
+    use crate::{appleid::AppleIdentity,history::TransferHistory,plugin_host::PluginHost,
+        modules::{ModuleSettingsStore,load_enabled_modules},platform_hooks::NoopDpapiCipher};
+    use serde_json::json;
+    #[test]
+    fn legacy_profile_survives_settings_save_and_restart(){
+        let temp=tempfile::tempdir().unwrap();
+        let data=temp.path().join("用户数据");
+        let app=temp.path().join("Program Files/nekodrop");
+        let paths=AppPaths::new(&data,&app);
+        let id="org.nekodrop.sample.folder-drop";
+        let plugin=paths.plugins.join(id);
+        fs::create_dir_all(&plugin).unwrap();
+        let identity=data.join("appleid/identity");
+        fs::create_dir_all(&identity).unwrap();
+        for name in ["certificate.der","key.pk8.der","validation_record.cms"]{
+            fs::write(identity.join(name),b"fixture-not-a-real-identity").unwrap();
+        }
+        fs::write(identity.join("account.txt"),"qa@example.invalid").unwrap();
+        let bom=|text:&str|format!("\u{feff}{text}");
+        fs::write(plugin.join("plugin.json"),bom(include_str!("../../../../docs/plugins/folder-drop/plugin.json"))).unwrap();
+        fs::write(app.join("modules.json"),bom(r#"{"modules":["grid","localsend"]}"#)).unwrap();
+        fs::write(&paths.history,bom(r#"[{"Peer":"历史设备","Name":"测试文件","Bytes":42}]"#)).unwrap();
+        let before=json!({"DeviceName":"旧设备","AppleIdOn":true,"Receive":"contacts","DeviceView":"grid",
+            "SaveFolder":"E:\\收件箱","PluginsOff":[id],"LegacyUnknown":{"v":7},
+            "PluginSettings":{(id):{"old":"原值","existing":"obsolete"}}});
+        fs::write(&paths.settings,bom(&before.to_string())).unwrap();
+        let store=ModuleSettingsStore::new(data.join("module-settings"));
+        fs::create_dir_all(store.folder()).unwrap();
+        let path=store.folder().join(format!("{id}.json"));
+        fs::write(&path,bom(r#"{"existing":"new","token":"dpapi:untouched"}"#)).unwrap();
+        let cipher=NoopDpapiCipher;
+        let repo=SettingsRepository(paths.settings.clone());
+        let mut settings=repo.load().unwrap();
+        assert_eq!(settings.device_name,"旧设备");
+        assert!(store.migrate_from_settings(&mut settings,&cipher));
+        repo.update(&json!({"PluginSettings":null,"DeviceNameFromPc":null,"DeviceName":"新设备"})).unwrap();
+        let after=SettingsRepository(paths.settings.clone()).load().unwrap();
+        assert_eq!(after.device_name,"新设备");
+        assert!(after.apple_id_on && after.receive=="contacts");
+        assert_eq!(after.device_view,"grid");
+        assert_eq!(after.save_folder,"E:\\收件箱");
+        assert_eq!(after.plugins_off,[id]);
+        assert_eq!(repo.document().unwrap()["LegacyUnknown"]["v"],7);
+        assert_eq!(TransferHistory::load(&paths.history)[0].peer,"历史设备");
+        assert_eq!(PluginHost::load(&paths.plugins).engines.len(),1);
+        assert_eq!(load_enabled_modules(&app.join("modules.json")).installed_views(),["grid"]);
+        assert_eq!(store.load(id,&cipher)["old"],"原值");
+        assert_eq!(store.load(id,&cipher)["existing"],"new");
+        assert!(fs::read_to_string(&path).unwrap().contains("dpapi:untouched"));
+        assert!(AppleIdentity::present(&data.join("appleid")));
+        assert_eq!(AppleIdentity::account(&data.join("appleid")),"qa@example.invalid");
+        fs::write(&path,b"{broken").unwrap();
+        assert!(store.save(id,"key","value",false,&cipher).is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"{broken");
+        let mut old:Settings=serde_json::from_value(before).unwrap();
+        assert!(!store.migrate_from_settings(&mut old,&cipher));
+        assert!(old.plugin_settings.is_some());
     }
 }

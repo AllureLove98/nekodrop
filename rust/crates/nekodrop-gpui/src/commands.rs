@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
+use nekodrop_core::l10n::L;
 #[cfg(debug_assertions)]
 use nekodrop_core::runtime::CoreRuntime;
-use nekodrop_core::{l10n::L, plugin_installer::PluginInstaller};
 use nekodrop_win_shell::clipboard;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -12,12 +12,12 @@ fn err(e: impl std::fmt::Display) -> String {
 #[rustfmt::skip]
 #[path="../../nekodrop-desktop/src/desktop/selftests.rs"]
 mod selftests;
-mod theme {
+pub(crate) mod theme {
     use super::Value;
     use std::sync::OnceLock;
     include!("../../nekodrop-desktop/src/desktop/theme_shared.rs");
 }
-mod packs {
+pub(crate) mod packs {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use std::{
@@ -28,25 +28,12 @@ mod packs {
     };
     include!("../../nekodrop-desktop/src/desktop/packs_shared.rs");
 }
-pub(super) fn cli(args: &[String]) -> Result<i32, String> {
-    let exe = std::env::current_exe().map_err(err)?;
-    let root = exe.parent().ok_or("missing installation path")?;
-    let (code, msg) = PluginInstaller::run_op(
-        args,
-        &root.join("plugins"),
-        root,
-        nekodrop_win_platform::plugin_platform_hooks().as_ref(),
-    );
-    println!("{msg}");
-    Ok(code)
-}
-
 pub fn handle(args: &mut Vec<String>) -> Result<bool, Box<dyn std::error::Error>> {
     if selftests::run(args)? {
         return Ok(true);
     }
     match args.first().map(String::as_str) {
-        Some("--plugin-op") => std::process::exit(cli(args)?),
+        Some("--plugin-op") => std::process::exit(super::live::plugin_cli(args)?),
         Some("--validate-theme") => {
             let p = packs::validate(std::path::Path::new(args.get(1).ok_or("missing path")?))?;
             println!("{} v{}", p["id"], p["schemaVersion"]);

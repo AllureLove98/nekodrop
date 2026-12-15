@@ -250,7 +250,7 @@ impl ModuleSettingsStore {
         let Ok(text) = fs::read_to_string(&path) else {
             return values;
         };
-        let Ok(stored) = serde_json::from_str::<BTreeMap<String, String>>(&text) else {
+        let Ok(stored) = serde_json::from_str::<BTreeMap<String, String>>(text.trim_start_matches('\u{feff}')) else {
             return values;
         };
         for (key, value) in stored {
@@ -276,10 +276,13 @@ impl ModuleSettingsStore {
     ) -> io::Result<()> {
         let _guard = self.gate.lock().unwrap_or_else(|e| e.into_inner());
         let path = self.file_of(id)?;
-        let mut stored: BTreeMap<String, String> = fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        // Never replace an unreadable settings file with a one-key document.
+        let mut stored: BTreeMap<String,String> = match fs::read_to_string(&path) {
+            Ok(text)=>serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|e|io::Error::new(io::ErrorKind::InvalidData,e))?,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>BTreeMap::new(),
+            Err(e)=>return Err(e),
+        };
         let encoded = if secret {
             let protected = cipher.protect(value).map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("dpapi protect: {e}"))
@@ -289,16 +292,7 @@ impl ModuleSettingsStore {
             value.to_string()
         };
         stored.insert(key.to_string(), encoded);
-        fs::create_dir_all(&self.folder)?;
-        let temp = PathBuf::from(format!("{}.tmp", path.display()));
-        let json = serde_json::to_string_pretty(&stored)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        fs::write(&temp, json.as_bytes())?;
-        if fs::rename(&temp, &path).is_err() {
-            let _ = fs::remove_file(&path);
-            fs::rename(&temp, &path)?;
-        }
-        Ok(())
+        crate::persistence::save_json(&path, &stored)
     }
 
     /// Deletes a module's persisted settings file.
@@ -318,17 +312,23 @@ impl ModuleSettingsStore {
         settings: &mut Settings,
         cipher: &dyn DpapiCipher,
     ) -> bool {
-        let Some(old) = settings.plugin_settings.take() else {
-            return false;
-        };
-        if old.is_empty() {
-            return false;
-        }
-        for (id, values) in old {
-            for (key, value) in values {
-                let _ = self.save(&id, &key, &value, false, cipher);
+        let Some(old) = settings.plugin_settings.as_ref() else {return false};
+        if old.is_empty() {return false;}
+        for (id,values) in old {
+            let Ok(path)=self.file_of(id) else{return false};
+            // Keep newer per-module values including opaque DPAPI payloads.
+            let current:BTreeMap<String,String>=match fs::read_to_string(&path) {
+                Ok(text)=>match serde_json::from_str(text.trim_start_matches('\u{feff}')){
+                    Ok(map)=>map,Err(_)=>return false,
+                },
+                Err(e) if e.kind()==io::ErrorKind::NotFound=>BTreeMap::new(),
+                Err(_)=>return false,
+            };
+            for (key,value) in values {
+                if !current.contains_key(key) && self.save(id,key,value,false,cipher).is_err(){return false}
             }
         }
+        settings.plugin_settings=None;
         true
     }
 }
@@ -443,7 +443,7 @@ pub fn load_enabled_modules(path: &Path) -> EnabledModules {
     let Ok(text) = fs::read_to_string(path) else {
         return EnabledModules::unmanaged();
     };
-    let Ok(root) = serde_json::from_str::<Value>(&text) else {
+    let Ok(root) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
         return EnabledModules::unmanaged();
     };
     let Some(obj) = root.as_object() else {

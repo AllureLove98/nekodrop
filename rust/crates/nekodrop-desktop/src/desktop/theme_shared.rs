@@ -1,4 +1,4 @@
-pub(super) fn builtins() -> &'static [Value] {
+pub(crate) fn builtins() -> &'static [Value] {
     static PACKS: OnceLock<Vec<Value>> = OnceLock::new();
     macro_rules! packs {
         ($($id:literal),*)=>{vec![$(serde_json::from_str(include_str!(concat!("../../../../../app/client/Themes/",$id,".nekotheme"))).expect($id)),*]}

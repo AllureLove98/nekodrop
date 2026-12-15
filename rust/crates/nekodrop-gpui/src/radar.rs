@@ -346,7 +346,12 @@ impl Ui {
                     .child(txt(23., 12., 32., title, 12., c)),
                 10 + i,
                 cx,
-                move |s, _, _| s.mode = i,
+                move |s, _, _| {
+                    s.mode = i;
+                    s.dispatch(live::Action::Settings(
+                        serde_json::json!({"DeviceView":(["radar","list","grid"][i])}),
+                    ));
+                },
             ))
         }
         body = body.child(

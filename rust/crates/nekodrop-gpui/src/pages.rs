@@ -250,8 +250,11 @@ impl Ui {
                 .when(i == self.tab, |s| s.font_weight(FontWeight::SEMIBOLD)),
                 950 + i,
                 cx,
-                move |s, _, _| {
+                move |s, _, cx| {
                     s.tab = i;
+                    if i == 5 && s.prefs.shop.catalog.is_null() {
+                        s.fetch(cx)
+                    }
                     s.scroll = ScrollHandle::new();
                     s.start = Instant::now()
                 },
@@ -417,6 +420,7 @@ impl Ui {
                 .border_t_1()
                 .border_color(rgb(EDGE)),
         )
+        .child(txt(16., 692., 398., self.prefs.message.clone(), 12., SUB))
         .child(click(
             button(422., 675., 58., 35., "取消", false),
             40,
@@ -427,10 +431,9 @@ impl Ui {
             button(488., 675., 57., 35., "保存", true),
             41,
             cx,
-            |s, w, _| {
+            |s, w, cx| {
                 if s.demo || s.live.is_some() && !s.options.is_empty() {
-                    s.save();
-                    w.remove_window()
+                    s.save(w, cx);
                 }
             },
         ))

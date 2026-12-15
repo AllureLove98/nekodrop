@@ -601,22 +601,57 @@ pub fn clamp_moving_rect(lparam: LPARAM) {
     }
 }
 
-/// Apply final physical coordinates after GPUI has restored its initial placement.
-pub fn place_client_window(raw: isize, rect: PixelRect) -> bool {
-    if raw == 0 {return false}
-    let hwnd=HWND(raw as *mut _);
-    // Moving across DPIs can synchronously resize to WM_DPICHANGED's suggested
-    // rectangle. Only correct that first placement, never a subsequent user move.
+/// GPUI's non-client frame can differ between displays. Align the content,
+/// not the invisible DWM resize border, to the WPF work-area coordinates.
+pub fn client_rect(raw: isize) -> Option<PixelRect> {
+    use windows::Win32::{Graphics::Gdi::ClientToScreen, UI::WindowsAndMessaging::GetClientRect};
+    let hwnd = HWND(raw as *mut _);
+    let mut rect = RECT::default();
+    let mut origin = POINT::default();
     unsafe {
-        for _ in 0..2 {
-            let mut current=RECT::default();
-            if GetWindowRect(hwnd,&mut current).is_ok()
-                && (current.left,current.top,current.right,current.bottom)==(rect.left,rect.top,rect.right,rect.bottom) { return true; }
-            if SetWindowPos(hwnd, HWND::default(), rect.left, rect.top,
-                rect.width(), rect.height(), SWP_NOACTIVATE | SWP_NOZORDER).is_err() {return false;}
+        GetClientRect(hwnd, &mut rect).ok()?;
+        if !ClientToScreen(hwnd, &mut origin).as_bool() { return None; }
+    }
+    Some(PixelRect { left: origin.x, top: origin.y, right: origin.x + rect.right, bottom: origin.y + rect.bottom })
+}
+
+pub fn place_client_window(raw: isize, target: PixelRect) -> bool {
+    if raw == 0 { return false; }
+    let hwnd = HWND(raw as *mut _);
+    // WM_DPICHANGED may apply a suggested size synchronously before the
+    // new monitor's actual non-client metrics are available.
+    for _ in 0..3 {
+        let Some(client) = client_rect(raw) else {return false};
+        if client == target {return true;}
+        let mut outer = RECT::default();
+        unsafe {
+            if GetWindowRect(hwnd, &mut outer).is_err() {return false;}
+            if SetWindowPos(hwnd, HWND::default(),
+                outer.left + target.left - client.left, outer.top + target.top - client.top,
+                target.width() + outer.right - outer.left - client.width(),
+                target.height() + outer.bottom - outer.top - client.height(),
+                SWP_NOACTIVATE | SWP_NOZORDER).is_err() {return false;}
         }
     }
-    true
+    client_rect(raw)==Some(target)
+}
+
+pub fn owned_dialog_rect(raw:isize,w:i32,h:i32)->Option<PixelRect>{
+    let hwnd=HWND(raw as *mut _);
+    let owner=client_rect(raw)?;
+    let area=monitor_work_area_for_hwnd(hwnd);
+    let scale=unsafe{GetDpiForWindow(hwnd)}.max(96) as f64/96.;
+    let width=((w as f64*scale).round() as i32).min(area.width());
+    let height=((h as f64*scale).round() as i32).min(area.height());
+    let left=(owner.left+(owner.width()-width)/2).clamp(area.left,area.right-width);
+    let top=(owner.top+(owner.height()-height)/2).clamp(area.top,area.bottom-height);
+    Some(PixelRect{left,top,right:left+width,bottom:top+height})
+}
+
+pub fn set_owner_enabled(raw:isize,enabled:bool){
+    if raw!=0 { unsafe {
+        let _=windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(HWND(raw as *mut _), enabled);
+    }}
 }
 
 pub fn client_is_foreground() -> bool {

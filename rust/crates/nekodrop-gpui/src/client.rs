@@ -28,6 +28,13 @@ impl Ui {
                     if weak
                         .update(cx, |ui, cx| {
                             ui.apply(state);
+                            if let (Some([a, b]), Some([info, agent])) =
+                                (&ui.prefs.headers, ui.prefs.initial_headers.take())
+                            {
+                                a.update(cx, |v, _| v.reset(info));
+                                b.update(cx, |v, _| v.reset(agent));
+                                ui.edit.init(cx, ui.name.clone());
+                            }
                             cx.notify()
                         })
                         .is_err()
@@ -40,9 +47,19 @@ impl Ui {
         .detach()
     }
     pub fn apply(&mut self, state: Snapshot) {
+        if self.page == Settings && self.state.version == 0 && state.version != 0 {
+            if let Some([a, b]) = &self.prefs.headers {
+                self.prefs.initial_headers =
+                    Some([state.client_info.clone(), state.user_agent.clone()]);
+                let _ = (a, b);
+            }
+        }
         if self.page != Settings || self.state.version == 0 {
             self.name = state.name.clone();
             self.sort = state.sort;
+            self.hub = state.hub;
+            self.tray = state.tray;
+            self.contacts = state.contacts;
             self.folder = state.folder.clone();
             self.options = state.options.clone();
         }
@@ -75,6 +92,9 @@ impl Ui {
                     },
                 })
                 .collect();
+        }
+        if self.page != Settings {
+            self.mode = state.view;
         }
         motion::sync(&mut self.tracks, &state.devices);
         self.state = state

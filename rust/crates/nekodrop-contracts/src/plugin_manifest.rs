@@ -668,7 +668,7 @@ impl PluginManifest {
     /// `"builtin": true`, use `@key` UI strings, have no entry, and use the
     /// `ui`/`account` kinds.
     pub fn parse(json: &str, builtin: bool) -> Result<Self, PluginManifestError> {
-        let root: Value = serde_json::from_str(json)?;
+        let root: Value = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
         let obj = root
             .as_object()
             .ok_or_else(|| bad("plugin.json must be an object"))?;

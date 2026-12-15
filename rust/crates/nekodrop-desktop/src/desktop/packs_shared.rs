@@ -347,6 +347,6 @@ fn parse(bytes: &[u8]) -> Reply {
     t["_css"] = json!(safe);
     Ok(t)
 }
-pub(super) fn validate(path: &Path) -> Reply {
+pub(crate) fn validate(path: &Path) -> Reply {
     parse(&read_limit(fs::File::open(path).map_err(err)?, PACK)?)
 }
