@@ -556,6 +556,11 @@ mod platform {
         const IOCTL_STORAGE_EJECT_MEDIA: u32 = 0x2D_4808;
         const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2D_1400;
 
+        // Only switch when a Realtek USB adapter is actually in driver-CD mode
+        // (0bda:1a2b); never eject an unrelated Realtek driver CD.
+        if !realtek_cd_mode_present() {
+            return false;
+        }
         let drives = unsafe { GetLogicalDrives() };
         for i in 0..26u32 {
             if drives & (1 << i) == 0 {
@@ -632,6 +637,48 @@ mod platform {
         }
         let end = buf[offset..].iter().position(|&b| b == 0).map(|p| offset + p).unwrap_or(buf.len());
         String::from_utf8_lossy(&buf[offset..end]).into_owned()
+    }
+
+    /// True when a Realtek USB adapter sits in driver-CD mode (USB\VID_0BDA&PID_1A2B).
+    /// Gates the eject so an unrelated Realtek driver CD is never touched.
+    fn realtek_cd_mode_present() -> bool {
+        let bus_w = to_wide("USB");
+        let set = unsafe {
+            SetupDiGetClassDevsW(
+                std::ptr::null(),
+                bus_w.as_ptr(),
+                std::ptr::null_mut(),
+                DIGCF_PRESENT | DIGCF_ALLCLASSES,
+            )
+        };
+        if set == 0 || set == INVALID_HANDLE_VALUE as isize {
+            return false;
+        }
+        let mut found = false;
+        let mut idx = 0u32;
+        loop {
+            let mut data = SP_DEVINFO_DATA {
+                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                ClassGuid: ZERO_GUID,
+                DevInst: 0,
+                Reserved: 0,
+            };
+            if unsafe { SetupDiEnumDeviceInfo(set, idx, &mut data) } == 0 {
+                break;
+            }
+            idx += 1;
+            if dev_instance_id(set, &mut data)
+                .to_ascii_uppercase()
+                .starts_with("USB\\VID_0BDA&PID_1A2B")
+            {
+                found = true;
+                break;
+            }
+        }
+        unsafe {
+            SetupDiDestroyDeviceInfoList(set);
+        }
+        found
     }
 
     fn guid_eq(a: GUID, b: GUID) -> bool {
