@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: GPL-2.0-only
+use super::*;
+use live::{Action, Snapshot};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+impl Ui {
+    pub fn dispatch(&self, a: Action) {
+        if let Some(l) = &self.live {
+            l.send(a)
+        }
+    }
+    pub fn watch(&mut self, cx: &mut Context<Self>) {
+        let Some(l) = self.live.clone() else { return };
+        if self.page == Wifi {
+            l.send(Action::Service(json!({"do":"wifi-scan"})))
+        }
+        let mut version = self.state.version;
+        cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+                if weak.upgrade().is_none() {
+                    break;
+                }
+                if let Some(state) = l.changed(version) {
+                    version = state.version;
+                    if weak
+                        .update(cx, |ui, cx| {
+                            ui.apply(state);
+                            cx.notify()
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        })
+        .detach()
+    }
+    pub fn apply(&mut self, state: Snapshot) {
+        if self.page != Settings || self.state.version == 0 {
+            self.name = state.name.clone();
+            self.sort = state.sort;
+            self.folder = state.folder.clone();
+            self.options = state.options.clone();
+        }
+        if !Arc::ptr_eq(&self.state.history, &state.history) {
+            self.records = state
+                .history
+                .iter()
+                .map(|r| Record {
+                    id: r.id.clone(),
+                    peer: r.peer.clone(),
+                    name: r.name.clone(),
+                    detail: format!(
+                        "{} {} · {}{}",
+                        if r.is_sent() { "发送到" } else { "来自" },
+                        r.peer,
+                        nekodrop_core::history::TransferRecord::format_bytes(r.bytes),
+                        if r.failed() {
+                            " · 传输未完成"
+                        } else {
+                            ""
+                        }
+                    ),
+                    sent: r.is_sent(),
+                    failed: r.failed(),
+                    link: r.is_link(),
+                    path: if r.is_link() {
+                        r.url.clone()
+                    } else {
+                        r.primary_path().into()
+                    },
+                })
+                .collect();
+        }
+        motion::sync(&mut self.tracks, &state.devices);
+        self.state = state
+    }
+    pub fn stage_files(&self, files: Vec<String>) {
+        self.dispatch(Action::Stage(files))
+    }
+    pub fn paste(&self) {
+        if self.live.is_some() {
+            self.stage_files(nekodrop_win_shell::clipboard::extract_clipboard_payload())
+        }
+    }
+    pub fn pick(&self, id: Option<String>) {
+        let Some(l) = self.live.clone() else { return };
+        std::thread::spawn(move || {
+            if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                let files = paths
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                if let Some(id) = id {
+                    l.send(Action::Transfer(
+                        "send_to_devices",
+                        json!({"deviceIds":[id],"files":files}),
+                    ))
+                } else {
+                    l.send(Action::Stage(files))
+                }
+            }
+        });
+    }
+    pub fn paths(drop: &ExternalPaths) -> Vec<String> {
+        drop.paths()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+    pub fn device(&self, d: Div, i: usize, peer: &Value, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = peer["id"].as_str().unwrap_or("").to_owned();
+        let target = id.clone();
+        let busy = peer["canCancel"] == true;
+        let available = peer["forAsk"] != true && peer["stale"] != true;
+        click(d, 5000 + i, cx, move |s, _, _| {
+            if busy {
+                s.dispatch(Action::Transfer(
+                    "arm_or_cancel_transfer",
+                    json!({"deviceId":id}),
+                ))
+            } else if available {
+                if s.state.files.is_empty() {
+                    s.pick(Some(id.clone()))
+                } else {
+                    s.dispatch(Action::Transfer(
+                        "send_to_devices",
+                        json!({"deviceIds":[id]}),
+                    ))
+                }
+            }
+        })
+        .on_drop(cx.listener(move |s, drop: &ExternalPaths, _, cx| {
+            cx.stop_propagation();
+            if available && !busy {
+                s.dispatch(Action::Transfer(
+                    "send_to_devices",
+                    json!({"deviceIds":[target],"files":Self::paths(drop)}),
+                ))
+            }
+        }))
+    }
+    pub fn answer(
+        &self,
+        i: usize,
+        id: &str,
+        accept: bool,
+        x: f32,
+        y: f32,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let req = id.to_string();
+        click(
+            button(
+                x,
+                y,
+                width,
+                25.,
+                if accept { "接受" } else { "拒绝" },
+                accept,
+            ),
+            6000 + i * 2 + accept as usize,
+            cx,
+            move |s, _, _| {
+                if s.demo {
+                    s.fixture(if accept { 1 } else { 2 });
+                    return;
+                }
+                s.dispatch(Action::Transfer(
+                    "answer_request",
+                    json!({"requestId":req,"accept":accept}),
+                ))
+            },
+        )
+    }
+    pub fn payload(&self) -> String {
+        let Some(first) = self.state.files.first() else {
+            return "拖放文件到这里".into();
+        };
+        let name = std::path::Path::new(first)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        if self.state.files.len() == 1 {
+            name.into_owned()
+        } else {
+            format!("{name} 等 {} 项", self.state.files.len())
+        }
+    }
+    pub fn note(&self, root: Div, width: f32, cx: &mut Context<Self>) -> Div {
+        if self.state.error.is_empty() {
+            return root;
+        }
+        root.child(click(
+            panel(12., 41., width - 24., 36., 7., 0xffeeee)
+                .child(txt(
+                    10.,
+                    17.,
+                    width - 60.,
+                    self.state.error.clone(),
+                    12.,
+                    RED,
+                ))
+                .child(icon(width - 40., 17., "\u{e711}", 10., RED)),
+            901,
+            cx,
+            |s, _, _| s.dispatch(Action::Dismiss),
+        ))
+    }
+}

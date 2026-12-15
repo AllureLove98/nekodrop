@@ -48,13 +48,30 @@ impl NativeHost {
         initial: ShellUiSnapshot,
         emit: impl Fn(ShellEvent) + Send + Sync + 'static,
     ) -> Result<Self, String> {
+        Self::start_with_menu(settings, initial, emit, false)
+    }
+    /// Use the operating system menu for GPUI; keep the existing desktop unchanged.
+    pub fn start_with_menu(
+        settings: Settings,
+        initial: ShellUiSnapshot,
+        emit: impl Fn(ShellEvent) + Send + Sync + 'static,
+        system_menu: bool,
+    ) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         let (probe, measure) = mpsc::channel();
         let (ready, start) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("nekodrop-shell".into())
             .spawn(move || {
-                if let Err(e) = run(settings, initial, Arc::new(emit), rx, measure, &ready) {
+                if let Err(e) = run(
+                    settings,
+                    initial,
+                    Arc::new(emit),
+                    rx,
+                    measure,
+                    &ready,
+                    system_menu,
+                ) {
                     let _ = ready.try_send(Err(e.to_string()));
                     eprintln!("native shell: {e}");
                 }
@@ -787,6 +804,7 @@ fn run(
     rx: mpsc::Receiver<(Settings, ShellUiSnapshot)>,
     measure: mpsc::Receiver<Sample>,
     ready: &mpsc::SyncSender<Result<isize, String>>,
+    system_menu: bool,
 ) -> windows::core::Result<()> {
     unsafe {
         OleInitialize(None)?;
@@ -831,11 +849,13 @@ fn run(
         let mut moving = None::<(i32, i32)>;
         let mut menu_cache = None;
         let mut pill_cache = None;
-        let _ = FirstFrame::get(
-            &mut menu_cache,
-            &Popup::new(hwnd, Panel::Menu, &settings, &snapshot),
-            &env,
-        );
+        if !system_menu {
+            let _ = FirstFrame::get(
+                &mut menu_cache,
+                &Popup::new(hwnd, Panel::Menu, &settings, &snapshot),
+                &env,
+            );
+        }
         let _ = FirstFrame::get(
             &mut pill_cache,
             &Popup::new(hwnd, Panel::Pill, &settings, &snapshot),
@@ -887,6 +907,12 @@ fn run(
                         Some(TrayClick::Left) => {
                             hide = true;
                             emit(ShellEvent::TrayLeftClick);
+                        }
+                        Some(TrayClick::Right) if system_menu => {
+                            hide = true;
+                            if let Some(e) = native_menu(hwnd, &snapshot) {
+                                emit(e);
+                            }
                         }
                         Some(TrayClick::Right) => show = Some(Panel::Menu),
                         _ => {}
@@ -1089,6 +1115,9 @@ fn run(
                                 (Panel::Expand, &mut expand_cache),
                                 (Panel::Staged, &mut staged_cache),
                             ] {
+                                if system_menu && kind == Panel::Menu {
+                                    continue;
+                                }
                                 let _ = FirstFrame::get(
                                     slot,
                                     &Popup::new(hwnd, kind, &settings, &snapshot),
@@ -1309,4 +1338,55 @@ pub fn snapshot(
         rt.EndDraw(None, None)?;
     }
     env.encode_wic_png(&bmp)
+}
+
+fn native_menu(hwnd: HWND, snapshot: &ShellUiSnapshot) -> Option<ShellEvent> {
+    let t = &snapshot.strings;
+    unsafe {
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt).ok()?;
+        let menu = CreatePopupMenu().ok()?;
+        let entries = [
+            (&t.tray_open, false),
+            (&t.tray_receive, snapshot.allow_discoverable),
+            (&t.tray_auto_accept, snapshot.auto_accept_mode != "off"),
+            (&t.mode_concurrent_short, snapshot.mode == "concurrent"),
+            (&t.mode_ondemand_short, snapshot.mode == "ondemand"),
+            (&t.mode_off_short, snapshot.mode == "off"),
+            (&t.wifi_tray, false),
+            (&t.tray_settings, false),
+            (&t.tray_quit, false),
+        ];
+        for (i, (label, checked)) in entries.iter().enumerate() {
+            if matches!(i, 3 | 6 | 8) {
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            }
+            let flags = if *checked { MF_CHECKED } else { MF_STRING };
+            let _ = AppendMenuW(menu, flags, i + 1, &HSTRING::from(label.as_str()));
+        }
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenuEx(
+            menu,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            pt.x,
+            pt.y,
+            hwnd,
+            None,
+        )
+        .0;
+        let _ = DestroyMenu(menu);
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+        Some(match cmd {
+            1 => ShellEvent::TrayOpenMain,
+            2 => ShellEvent::TrayToggleDiscoverable(!snapshot.allow_discoverable),
+            3 => ShellEvent::TrayToggleAutoAccept,
+            4..=6 => ShellEvent::TraySelectMode(
+                ["concurrent", "ondemand", "off"][(cmd - 4) as usize].into(),
+            ),
+            7 => ShellEvent::TrayOpenWifi,
+            8 => ShellEvent::TrayOpenSettings("general".into()),
+            9 => ShellEvent::TrayQuit,
+            _ => return None,
+        })
+    }
 }

@@ -7,3 +7,15 @@ license.workspace = true
 [dependencies]
 gpui = {version = "0.2.2", default-features = false}
 nekodrop-core.workspace = true
+
+nekodrop-win-shell.workspace = true
+nekodrop-win-platform.workspace = true
+nekodrop-media.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+rfd = "0.15"
+
+[dev-dependencies]
+tempfile.workspace = true
+nekodrop-localsend = {path="../nekodrop-localsend"}

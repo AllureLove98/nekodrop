@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
-const DEVICES: [(&str, &str); 4] = [
-    ("iPhone", "\u{e8ea}"),
-    ("MacBook Air", "\u{e770}"),
-    ("iPad Pro", "\u{e70a}"),
-    ("iPhone 15 Pro Max", "\u{e8ea}"),
-];
-fn disc(x: f32, y: f32, r: f32, c: u32) -> Div {
+pub(super) fn disc(x: f32, y: f32, r: f32, c: u32) -> Div {
     at(x - r, y - r, r * 2., r * 2.).rounded_full().bg(rgb(c))
 }
 // Keep the same asymmetric vertical allowance as RadarGeometry.For.
@@ -16,7 +10,7 @@ fn orbit(w: f32, h: f32) -> f32 {
         .min((h / 2. - 82.) / 0.93)
         .max(121.)
 }
-fn node(i: usize, n: usize, r: f32) -> (f32, f32) {
+pub(super) fn node(i: usize, n: usize, r: f32) -> (f32, f32) {
     let a = TAU * ((i as f32 + if n % 2 == 0 { 0.5 } else { 0. }) / n as f32 - 0.25);
     (r * a.cos(), r * a.sin())
 }
@@ -26,7 +20,7 @@ pub(super) fn mark(x: f32, y: f32) -> Div {
         .child(stroke(8., 8., 4.32, 5. / 6., 1. / 3., 1.28))
         .child(disc(8., 8., 1.92, TEAL))
 }
-fn arc(x: f32, y: f32, r: f32, p: f32) -> Div {
+pub(super) fn arc(x: f32, y: f32, r: f32, p: f32) -> Div {
     stroke(x, y, r, p, -0.25, 3.)
         .child(disc(r, 0., 1.5, TEAL))
         .child(disc(
@@ -59,7 +53,7 @@ fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32) -> Div {
         .size_full(),
     )
 }
-fn pointer(x: f32, base: f32, below: bool) -> Div {
+pub(super) fn pointer(x: f32, base: f32, below: bool) -> Div {
     at(x - 7., base - 7., 14., 14.).child(
         canvas(
             |_, _, _| (),
@@ -88,35 +82,39 @@ fn pointer(x: f32, base: f32, below: bool) -> Div {
     )
 }
 impl Ui {
-    fn status(&self, i: usize) -> (&'static str, u32) {
-        match i {
-            0 => match self.response {
-                1 => ("接收中 60% · 46.2 MB/s", TEAL),
-                2 => ("已拒绝", SUB),
-                3 => ("已接收", GREEN),
-                _ => ("", SUB),
-            },
-            1 => ("发送中 42% · 48.5 MB/s", TEAL),
-            2 => ("已发送", GREEN),
-            _ => ("对方已拒绝", SUB),
-        }
-    }
-    fn reply(&mut self, v: usize) {
-        self.response = v;
-        self.start = Instant::now()
+    // Snapshot fixtures use exactly the same renderer as live protocol events.
+    pub fn fixture(&mut self, response: usize) {
+        use serde_json::json;
+        self.response = response;
+        self.start = Instant::now();
+        self.state.version = 1;
+        self.state.online = !self.offline;
+        self.state.devices = if self.offline {
+            Vec::new()
+        } else {
+            vec![
+                json!({"id":"phone","name":"iPhone","deviceKind":"phone","state":if response==3{"sent"}else{""},"status":match response{2=>"已拒绝",3=>"已接收",_=>""},"ask":if response<2{json!({"id":"demo","wants":"想发送 3 张照片","receiving":response==1,"progress":0.6,"status":"接收中 60% · 46.2 MB/s"})}else{serde_json::Value::Null}}),
+                json!({"id":"mac","name":"MacBook Air","deviceKind":"laptop","busy":true,"progress":0.42,"status":"发送中 42% · 48.5 MB/s"}),
+                json!({"id":"pad","name":"iPad Pro","deviceKind":"tablet","state":"sent","status":"已发送"}),
+                json!({"id":"pro","name":"iPhone 15 Pro Max","state":"declined","status":"对方已拒绝"}),
+            ]
+        };
+        motion::sync(&mut self.tracks, &self.state.devices)
     }
     fn stage(&self, width: f32, h: f32, win: &Window, cx: &mut Context<Self>) -> Div {
         let mut d = div().relative().w(px(width)).h(px(h));
-        let (x, y) = (width / 2., h / 2. - if self.demo { 0. } else { 37. });
+        let (x, y) = (
+            width / 2.,
+            h / 2.
+                - if self.demo || !self.state.devices.is_empty() {
+                    0.
+                } else {
+                    37.
+                },
+        );
         let r = orbit(width, h);
         let t = self.start.elapsed().as_secs_f32();
-        let device_x = if width > 384. && self.page == Main {
-            x - 4.
-        } else {
-            x
-        };
-        let fade = if self.frozen { 1. } else { (t / 0.2).min(1.) };
-        if self.mode == 0 {
+        if self.mode == 0 && self.state.devices.len() <= 8 {
             for radius in [r, r * 0.62] {
                 d = d.child(
                     at(x - radius, y - radius, 2. * radius, 2. * radius)
@@ -125,9 +123,18 @@ impl Ui {
                         .border_color(rgb(0xe6e8eb)),
                 )
             }
-            let phase = if self.frozen { 0.8 } else { (t / 2.4).fract() };
+            let phase = if self.still {
+                0.8
+            } else {
+                let u = (t / 2.4).fract();
+                u * (2. - u)
+            };
             let ripple = 46. + phase * (r * 1.05 - 46.);
-            if !self.frozen && self.demo && !self.offline && win.is_window_active() {
+            if !self.still
+                && (self.demo || self.state.online)
+                && !self.offline
+                && win.is_window_active()
+            {
                 win.request_animation_frame()
             }
             d = d
@@ -146,191 +153,8 @@ impl Ui {
                 )
                 .child(icon(x, y, "\u{e770}", 20., TEAL))
                 .child(center(x, y + 46., 100., "本机", 11., SUB));
-            if self.response == 1 {
-                let share = if self.frozen {
-                    0.6
-                } else {
-                    (t / 0.25).min(1.) * 0.6 + (t - 0.25).max(0.) / 2.75 * 0.4
-                };
-                d = d.child(arc(x, y, 33., share))
-            }
         }
-        if !self.demo || self.offline {
-            return d.child(strong(center(
-                x,
-                h - 43.,
-                width,
-                if self.offline {
-                    "已关闭"
-                } else {
-                    "未连接传输服务"
-                },
-                13.,
-                INK,
-            )));
-        }
-        for (i, (name, glyph)) in DEVICES.iter().copied().enumerate() {
-            let (status, c) = self.status(i);
-            let progress;
-            let status = if i == 0 && self.response == 1 && !self.frozen {
-                progress = format!(
-                    "接收中 {:.0}% · 46.2 MB/s",
-                    (t - 0.25).max(0.) / 2.75 * 40. + 60.
-                );
-                SharedString::from(progress)
-            } else {
-                SharedString::from(status)
-            };
-            if self.mode == 0 {
-                let (dx, dy) = node(i, 4, r);
-                let (a, b) = (device_x + dx, y + dy);
-                if i == 0 && self.response == 0 {
-                    d = d.child(disc(
-                        a,
-                        b,
-                        32.5 * if self.frozen {
-                            1.
-                        } else {
-                            1.02 - 0.08 * (TAU * t / 2.4).cos()
-                        },
-                        0xe0eceb,
-                    ))
-                }
-                d = d.child(
-                    disc(a, b, 25., 0xffffff)
-                        .border_1()
-                        .border_color(rgb(0xd1d1d1)),
-                );
-                if i == 1 {
-                    d = d
-                        .child(disc(a, b, 23.5, 0xededed))
-                        .child(disc(a, b, 20., 0xffffff))
-                        .child(arc(a, b, 22.5, 0.42))
-                } else if i > 1 {
-                    d = d.child(
-                        at(a - 23.5, b - 23.5, 47., 47.)
-                            .rounded_full()
-                            .border(px(2.))
-                            .border_color(rgb(if i == 2 { GREEN } else { 0x707070 })),
-                    )
-                }
-                d = d
-                    .child(icon(
-                        a,
-                        b,
-                        if i == 2 { "\u{e73e}" } else { glyph },
-                        if i == 2 { 21. } else { 18. },
-                        if i == 2 { GREEN } else { INK },
-                    ))
-                    .child(strong(center(a, b + 37., 132., name, 12., INK)))
-                    .child(center(a, b + 54., 132., status, 11., c));
-            } else {
-                let grid = self.mode == 2;
-                let (a, b, ww, hh) = if grid {
-                    (
-                        10. + (i % 2) as f32 * width / 2.,
-                        10. + (i / 2) as f32 * 150.,
-                        width / 2. - 16.,
-                        142.,
-                    )
-                } else {
-                    (10., 10. + 66. * i as f32, width - 20., 58.)
-                };
-                let ask = i == 0 && self.response == 0;
-                let mut row = panel(a, b, ww, hh, 8., if ask { 0xe0eceb } else { CARD })
-                    .border_color(rgb(if ask { TEAL } else { EDGE }));
-                let l = if grid { ww / 2. } else { 30. };
-                row = row
-                    .child(disc(l, 29., 18., TINT))
-                    .child(icon(l, 29., glyph, 14., TEAL));
-                if grid {
-                    row = row
-                        .child(strong(center(l, 63., ww, name, 13., INK)))
-                        .child(center(l, 82., ww, status, 11., c))
-                } else {
-                    row = row
-                        .child(strong(txt(60., 20., 176., name, 13., INK)))
-                        .child(txt(
-                            60.,
-                            38.,
-                            176.,
-                            if ask { "可发送".into() } else { status },
-                            12.,
-                            c,
-                        ))
-                }
-                let by = if grid { 98. } else { 13. };
-                if ask {
-                    row = row
-                        .child(click(
-                            button(ww - 117., by, 48., 30., "接受", true),
-                            60,
-                            cx,
-                            |s, _, _| s.reply(1),
-                        ))
-                        .child(click(
-                            button(ww - 63., by, 50., 30., "拒绝", false),
-                            61,
-                            cx,
-                            |s, _, _| s.reply(2),
-                        ))
-                }
-                if i == 1 {
-                    row = row.child(
-                        at(ww - 110., by + 12., 96., 6.)
-                            .bg(rgb(0xeaeaea))
-                            .rounded_full()
-                            .child(at(0., 0., 40., 6.).rounded_full().bg(rgb(TEAL))),
-                    )
-                }
-                if i == 2 {
-                    row = row.child(strong(txt(ww - 63., by + 15., 60., "✓ 已发送", 12., GREEN)))
-                }
-                if i == 3 {
-                    row = row.child(click(
-                        button(ww - 63., by, 50., 30., "发送", false),
-                        62,
-                        cx,
-                        |s, _, cx| s.open(Send, cx),
-                    ))
-                }
-                d = d.child(row)
-            }
-        }
-        if self.mode == 0 && self.response == 0 {
-            let (dx, dy) = node(0, 4, r);
-            let (a, b) = (device_x + dx, y + dy);
-            let top = if self.page == Send { b - 103. } else { b + 69. };
-            d = d
-                .child(
-                    panel(a - 70., top, 140., 70., 10., BG)
-                        .border_color(rgb(0x45958f))
-                        .shadow_md()
-                        .opacity(fade)
-                        .child(strong(center(69., 19., 136., "想发送 3 张照片", 11., INK)))
-                        .child(click(
-                            button(8., 32., 58., 25., "接受", true),
-                            60,
-                            cx,
-                            |s, _, _| s.reply(1),
-                        ))
-                        .child(click(
-                            button(72., 32., 58., 25., "拒绝", false),
-                            61,
-                            cx,
-                            |s, _, _| s.reply(2),
-                        )),
-                )
-                .child(
-                    pointer(
-                        a,
-                        if self.page == Send { top + 70. } else { top },
-                        self.page == Send,
-                    )
-                    .opacity(fade),
-                )
-        }
-        d
+        self.nearby(d, width, h, r, win, cx)
     }
     pub(super) fn main_view(
         &self,
@@ -354,6 +178,12 @@ impl Ui {
         } else {
             40.
         };
+        if self.live.is_some() {
+            root =
+                root.child(at(0., 0., width, height).id("drop").on_drop(
+                    cx.listener(|s, e: &ExternalPaths, _, _| s.stage_files(Self::paths(e))),
+                ))
+        }
         if send {
             root = root
                 .child(panel(16., 54., 408., 46., 8., CARD))
@@ -362,7 +192,11 @@ impl Ui {
                     53.,
                     77.,
                     235.,
-                    "IMG_2048.HEIC 等 2 项",
+                    if self.demo {
+                        "IMG_2048.HEIC 等 2 项".to_owned()
+                    } else {
+                        self.payload()
+                    },
                     13.,
                     INK,
                 )))
@@ -370,14 +204,45 @@ impl Ui {
                     at(301., 68., 22., 19.)
                         .rounded_full()
                         .bg(rgb(TINT))
-                        .child(center(11., 9., 22., "2", 11., TEAL)),
+                        .child(center(
+                            11.,
+                            9.,
+                            22.,
+                            if self.demo {
+                                "2".into()
+                            } else {
+                                self.state.files.len().to_string()
+                            },
+                            11.,
+                            TEAL,
+                        )),
                 )
-                .child(txt(335., 77., 97., "粘贴      清空", 12., SUB))
+                .child(click(
+                    txt(335., 77., 42., "粘贴", 12., SUB),
+                    905,
+                    cx,
+                    |s, _, _| s.paste(),
+                ))
+                .child(click(
+                    txt(378., 77., 42., "清空", 12., SUB),
+                    906,
+                    cx,
+                    |s, _, _| s.dispatch(live::Action::Clear),
+                ))
         } else {
             root = root
                 .child(click(
                     panel(102., 5., 126., 28., 13., CARD)
-                        .child(disc(12., 13., 3.5, if self.offline { SUB } else { GREEN }))
+                        .child(disc(
+                            12.,
+                            13.,
+                            3.5,
+                            if self.offline || !self.demo && !self.state.online {
+                                SUB
+                            } else {
+                                GREEN
+                            },
+                        ))
                         .child(txt(
                             20.,
                             13.,
@@ -387,7 +252,15 @@ impl Ui {
                             } else if self.demo {
                                 "已就绪，可收发"
                             } else {
-                                "历史记录预览"
+                                if self.live.is_none() {
+                                    "历史记录预览"
+                                } else if self.state.online {
+                                    "已就绪，可收发"
+                                } else if self.state.version == 0 {
+                                    "正在启动…"
+                                } else {
+                                    "等待连接"
+                                }
                             },
                             12.,
                             INK,
@@ -395,9 +268,12 @@ impl Ui {
                         .child(icon(112., 14., "\u{e70d}", 7., SUB)),
                     2,
                     cx,
-                    |s, _, _| {
+                    |s, _, cx| {
                         if s.demo {
-                            s.offline = !s.offline
+                            s.offline = !s.offline;
+                            s.fixture(0)
+                        } else {
+                            s.open(Settings, cx)
                         }
                     },
                 ))
@@ -509,6 +385,11 @@ impl Ui {
         body = body
             .child(
                 panel(16., 444., width - 32., 52., 10., CARD)
+                    .id("stage-drop")
+                    .on_drop(cx.listener(|s, e: &ExternalPaths, _, cx| {
+                        cx.stop_propagation();
+                        s.stage_files(Self::paths(e))
+                    }))
                     .border_dashed()
                     .border_color(rgb(0xd4d4d4)),
             )
@@ -517,11 +398,25 @@ impl Ui {
                 50.,
                 462.,
                 202.,
-                "拖放文件到这里，或直接拖到上方设",
+                if self.state.files.is_empty() {
+                    "拖放文件到这里，或直接拖到上方设".into()
+                } else {
+                    self.payload()
+                },
                 12.,
                 SUB,
             ))
-            .child(txt(50., 478., 70., "备上", 12., SUB))
+            .when(self.state.files.is_empty(), |e| {
+                e.child(txt(50., 478., 70., "备上", 12., SUB))
+            })
+            .when(!self.state.files.is_empty(), |e| {
+                e.child(click(
+                    txt(50., 478., 176., "点击设备发送 · 清空", 12., TEAL),
+                    908,
+                    cx,
+                    |s, _, _| s.dispatch(live::Action::Clear),
+                ))
+            })
             .child(click(
                 button(width - 160., 456., 82., 28., "+ 添加文件", false),
                 15,
@@ -529,10 +424,17 @@ impl Ui {
                 |s, _, cx| {
                     if s.demo {
                         s.open(Send, cx)
+                    } else {
+                        s.pick(None)
                     }
                 },
             ))
-            .child(button(width - 74., 456., 46., 28., "粘贴", false))
+            .child(click(
+                button(width - 74., 456., 46., 28., "粘贴", false),
+                907,
+                cx,
+                |s, _, _| s.paste(),
+            ))
             .child(panel(16., 510., 134., 30., 8., CARD))
             .child(click(
                 txt(width - 65., 525., 60., "全部历史", 12., TEAL),

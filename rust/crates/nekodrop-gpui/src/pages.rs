@@ -35,6 +35,7 @@ impl Ui {
             c,
         ));
         if full {
+            let id = r.id.clone();
             row = row
                 .child(strong(txt(
                     39.,
@@ -52,7 +53,18 @@ impl Ui {
                     11.,
                     if r.failed { RED } else { SUB },
                 ))
-                .child(icon(width - 26., 27., "\u{e711}", 8., SUB))
+                .child(click(
+                    icon(width - 26., 27., "\u{e711}", 8., SUB),
+                    3000 + i,
+                    cx,
+                    move |s, _, _| {
+                        if s.demo {
+                            s.records.retain(|r| r.id != id)
+                        } else {
+                            s.dispatch(live::Action::Delete(Some(id.clone())))
+                        }
+                    },
+                ))
         } else {
             row = row.child(
                 at(34., 0., width - 114., h)
@@ -102,11 +114,24 @@ impl Ui {
                     move |_, _, cx| {
                         if TransferHistory::is_web_url(&path) {
                             cx.open_url(&path)
+                        } else if std::path::Path::new(&path).is_file() {
+                            cx.reveal_path(path.as_ref())
                         }
                     },
                 ));
             if r.sent && full {
-                row = row.child(button(width - 85., 13., 44., 28., "再发", false))
+                let path = r.path.clone();
+                row = row.child(click(
+                    button(width - 85., 13., 44., 28., "再发", false),
+                    4000 + i,
+                    cx,
+                    move |s, _, cx| {
+                        if !path.is_empty() {
+                            s.stage_files(vec![path.clone()])
+                        }
+                        s.open(Send, cx)
+                    },
+                ))
             }
         }
         row
@@ -114,8 +139,7 @@ impl Ui {
     pub(super) fn history(&self, mut d: Div, cx: &mut Context<Self>) -> Div {
         d = d
             .child(panel(16., 55., 126., 30., 8., CARD))
-            .child(panel(152., 50., 352., 40., 7., BG).border_color(rgb(0xcecece)))
-            .child(txt(164., 70., 322., "搜索文件名、设备或链接...", 12., SUB))
+            .child(self.field(152., 50., 352., 40., "搜索文件名、设备或链接...", cx))
             .child(at(0., 99., 520., 1.).bg(rgb(EDGE)));
         for (i, t) in ["全部", "收到", "发出"].into_iter().enumerate() {
             d = d.child(click(
@@ -137,9 +161,16 @@ impl Ui {
                 move |s, _, _| s.tab = i,
             ))
         }
+        let query = self.edit.text.trim().to_lowercase();
         let rows = self
             .records
             .iter()
+            .filter(|r| {
+                query.is_empty()
+                    || [&r.name, &r.peer, &r.path]
+                        .iter()
+                        .any(|s| s.to_lowercase().contains(&query))
+            })
             .filter(|r| self.tab == 0 || r.sent == (self.tab == 2))
             .collect::<Vec<_>>();
         let mut list = div()
@@ -169,10 +200,29 @@ impl Ui {
             12.,
             SUB,
         ))
-        .child(txt(448., 598., 65., "清空历史", 12., SUB))
+        .child(click(
+            txt(448., 598., 65., "清空历史", 12., SUB),
+            902,
+            cx,
+            |s, _, _| {
+                if rfd::MessageDialog::new()
+                    .set_title("NekoDrop")
+                    .set_description("清空全部传输记录？不会删除文件。")
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    == rfd::MessageDialogResult::Yes
+                {
+                    if s.demo {
+                        s.records.clear()
+                    } else {
+                        s.dispatch(live::Action::Delete(None))
+                    }
+                }
+            },
+        ))
     }
     pub(super) fn settings(&self, mut d: Div, cx: &mut Context<Self>) -> Div {
-        for (x, t) in [
+        let tabs = [
             (16., "常规"),
             (58., "网络与接收"),
             (139., "账号"),
@@ -181,15 +231,32 @@ impl Ui {
             (304., "商店"),
             (346., "网卡与高级"),
             (427., "关于与更新"),
-        ] {
-            d = d.child(
-                txt(x, 59., 86., t, 13., if x == 16. { INK } else { SUB })
-                    .when(x == 16., |s| s.font_weight(FontWeight::SEMIBOLD)),
-            )
+        ];
+        d = d.child(at(0., 79., 560., 1.).bg(rgb(EDGE)));
+        for (i, (x, t)) in tabs.into_iter().enumerate() {
+            let width = t.chars().count() as f32 * 13.;
+            if i == self.tab {
+                d = d.child(at(x, 77., width, 2.).bg(rgb(TEAL)))
+            }
+            d = d.child(click(
+                txt(
+                    x,
+                    59.,
+                    width + 7.,
+                    t,
+                    13.,
+                    if i == self.tab { INK } else { SUB },
+                )
+                .when(i == self.tab, |s| s.font_weight(FontWeight::SEMIBOLD)),
+                950 + i,
+                cx,
+                move |s, _, _| {
+                    s.tab = i;
+                    s.scroll = ScrollHandle::new();
+                    s.start = Instant::now()
+                },
+            ))
         }
-        d = d
-            .child(at(0., 79., 560., 1.).bg(rgb(EDGE)))
-            .child(at(16., 77., 26., 2.).bg(rgb(TEAL)));
         let mut cards = div().relative().w_full().h(px(680.));
         for (y, h, t) in [
             (16., 109., "本机显示名称"),
@@ -220,10 +287,18 @@ impl Ui {
                 12.,
                 SUB,
             ))
-            .child(panel(31., 74., 490., 36., 6., CARD))
-            .child(txt(46., 93., 450., self.name.clone(), 13., INK))
+            .child(self.field(31., 74., 490., 36., "本机显示名称", cx))
             .child(txt(31., 178., 380., self.folder.clone(), 12., SUB))
-            .child(button(466., 152., 55., 30., "更改...", false))
+            .child(click(
+                button(466., 152., 55., 30., "更改...", false),
+                931,
+                cx,
+                |s, _, _| {
+                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                        s.folder = p.to_string_lossy().into_owned()
+                    }
+                },
+            ))
             .child(click(toggle(483., 225., self.sort), 50, cx, |s, _, _| {
                 s.sort = !s.sort
             }))
@@ -314,6 +389,9 @@ impl Ui {
                 move |s, _, _| if i < 3 { s.hub = i } else { s.tray = i - 3 },
             ))
         }
+        if self.tab != 0 {
+            cards = self.section(cx)
+        }
         d.child(
             at(0., 80., 560., 584.)
                 .id("cards")
@@ -325,7 +403,8 @@ impl Ui {
         .child(
             at(
                 553.,
-                80. - f32::from(self.scroll.offset().y) * 292. / 96.,
+                80. - f32::from(self.scroll.offset().y) * 292.
+                    / f32::from(self.scroll.max_offset().height).max(1.),
                 5.,
                 292.,
             )
@@ -349,7 +428,8 @@ impl Ui {
             41,
             cx,
             |s, w, _| {
-                if s.demo {
+                if s.demo || s.live.is_some() && !s.options.is_empty() {
+                    s.save();
                     w.remove_window()
                 }
             },
@@ -439,7 +519,7 @@ impl Ui {
         d
     }
 }
-fn toggle(x: f32, y: f32, on: bool) -> Div {
+pub(super) fn toggle(x: f32, y: f32, on: bool) -> Div {
     panel(x, y, 38., 20., 10., if on { TEAL } else { CARD }).child(
         at(if on { 20. } else { 3. }, 3., 12., 12.)
             .rounded_full()

@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-2.0-only
+use super::*;
+use std::ops::Range;
+#[derive(Default, Clone)]
+pub struct Edit {
+    pub text: String,
+    pub focus: Option<FocusHandle>,
+    selection: Range<usize>,
+    marked: Option<Range<usize>>,
+}
+impl Edit {
+    pub fn init(&mut self, cx: &App, value: String) {
+        let end = value.encode_utf16().count();
+        *self = Self {
+            text: value,
+            focus: Some(cx.focus_handle()),
+            selection: end..end,
+            marked: None,
+        }
+    }
+    fn bytes(&self, range: Range<usize>) -> Range<usize> {
+        let pos = |target| {
+            let mut u = 0;
+            for (i, c) in self.text.char_indices() {
+                if u >= target {
+                    return i;
+                }
+                u += c.len_utf16()
+            }
+            self.text.len()
+        };
+        let start = pos(range.start);
+        start..pos(range.end).max(start)
+    }
+    fn replace(&mut self, range: Option<Range<usize>>, value: &str) -> Range<usize> {
+        let r = range
+            .or(self.marked.take())
+            .unwrap_or(self.selection.clone());
+        let b = self.bytes(r);
+        let first = self.text[..b.start].encode_utf16().count();
+        let clean = value.replace(['\n', '\r'], "");
+        let end = first + clean.encode_utf16().count();
+        self.text.replace_range(b, &clean);
+        self.selection = end..end;
+        first..end
+    }
+}
+impl Ui {
+    pub fn field(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        hint: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let focus = self.edit.focus.clone().unwrap();
+        let input = cx.entity();
+        let on = self.edit.selection.start != self.edit.selection.end;
+        let value = if self.edit.text.is_empty() {
+            hint.to_owned()
+        } else {
+            self.edit.text.clone()
+        };
+        let placeholder = self.edit.text.is_empty();
+        let f = focus.clone();
+        panel(x, y, w, h, 7., if self.page == History { BG } else { CARD })
+            .border_color(rgb(0xcecece))
+            .id("edit")
+            .track_focus(&focus)
+            .cursor_text()
+            .focus(|s| s.border_color(rgb(TEAL)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |s, _, win, cx| {
+                    win.focus(&f);
+                    let end = s.edit.text.encode_utf16().count();
+                    s.edit.selection = 0..end;
+                    cx.notify()
+                }),
+            )
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, win, cx| {
+                let edit = &mut s.edit;
+                let key = e.keystroke.key.as_str();
+                let end = edit.text.encode_utf16().count();
+                let selected = edit.bytes(edit.selection.clone());
+                match (e.keystroke.modifiers.control, key) {
+                    (true, "a") => edit.selection = 0..end,
+                    (true, "v") => {
+                        if let Some(v) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                            edit.replace(None, &v);
+                        }
+                    }
+                    (true, "c") => cx.write_to_clipboard(ClipboardItem::new_string(
+                        edit.text[selected].to_owned(),
+                    )),
+                    (_, "escape" | "enter") => {
+                        win.blur();
+                    }
+                    (_, "backspace" | "delete") => {
+                        if selected.is_empty() {
+                            if key == "delete" {
+                                edit.selection.end = (edit.selection.end + 1).min(end)
+                            } else if let Some(c) = edit.text[..selected.start].chars().next_back()
+                            {
+                                edit.selection.start -= c.len_utf16()
+                            }
+                        }
+                        edit.replace(None, "");
+                    }
+                    (_, "left" | "right" | "home" | "end") => {
+                        let p = match key {
+                            "home" => 0,
+                            "end" => end,
+                            "left" => edit.selection.start.saturating_sub(
+                                edit.text[..selected.start]
+                                    .chars()
+                                    .next_back()
+                                    .map_or(0, char::len_utf16),
+                            ),
+                            _ => {
+                                edit.selection.end
+                                    + edit.text[selected.end..]
+                                        .chars()
+                                        .next()
+                                        .map_or(0, char::len_utf16)
+                            }
+                        };
+                        edit.selection = p..p;
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(
+                at(12., 0., w - 22., h - 2.)
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(
+                        label(
+                            value,
+                            if self.page == History { 12. } else { 13. },
+                            if placeholder { SUB } else { INK },
+                        )
+                        .when(on, |s| s.bg(rgb(TINT))),
+                    ),
+            )
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, win, cx| {
+                        win.handle_input(&focus, ElementInputHandler::new(bounds, input), cx)
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+    }
+}
+impl EntityInputHandler for Ui {
+    fn text_for_range(
+        &mut self,
+        r: Range<usize>,
+        actual: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let b = self.edit.bytes(r);
+        let v = &self.edit.text;
+        *actual = Some(v[..b.start].encode_utf16().count()..v[..b.end].encode_utf16().count());
+        Some(v[b].to_owned())
+    }
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.edit.selection.clone(),
+            reversed: false,
+        })
+    }
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.edit.marked.clone()
+    }
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.edit.marked = None
+    }
+    fn replace_text_in_range(
+        &mut self,
+        r: Option<Range<usize>>,
+        v: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit.replace(r, v);
+        cx.notify()
+    }
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        r: Option<Range<usize>>,
+        v: &str,
+        selection: Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mark = self.edit.replace(r, v);
+        if let Some(sel) = selection {
+            self.edit.selection =
+                (mark.start + sel.start).min(mark.end)..(mark.start + sel.end).min(mark.end)
+        }
+        if !mark.is_empty() {
+            self.edit.marked = Some(mark)
+        }
+        cx.notify()
+    }
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        b: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(b)
+    }
+    fn character_index_for_point(
+        &mut self,
+        _: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        Some(self.edit.selection.end)
+    }
+}

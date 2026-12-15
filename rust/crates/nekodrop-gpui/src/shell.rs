@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-2.0-only
+use super::*;
+use live::{Action, Snapshot};
+use nekodrop_core::{l10n::L, settings::Settings};
+use nekodrop_win_shell::{
+    contract::{ShellEvent as E, ShellLocalizedStrings, ShellPeerCard, ShellUiSnapshot},
+    host::NativeHost,
+};
+use serde_json::json;
+use std::{sync::mpsc, time::Duration};
+
+// GPUI on Windows posts WM_QUIT when its last HWND disappears.
+struct Anchor;
+impl Render for Anchor {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
+    ShellUiSnapshot {
+        strings: ShellLocalizedStrings::from_core_l10n(),
+        air_state: state.wifi["radio"]
+            .as_str()
+            .unwrap_or("service_stopped")
+            .into(),
+        tray_icon_mode: s.tray_icon.clone(),
+        allow_discoverable: s.discoverable,
+        mode: state.wifi["mode"].as_str().unwrap_or("off").into(),
+        auto_accept_mode: s.auto_accept_mode.clone(),
+        finder_look: s.finder_look,
+        drag_float_enabled: s.drag_float_window,
+        drag_float_pinned: s.drag_float_pinned,
+        drag_float_anchor: s.drag_float_anchor,
+        drag_float_dock: s.drag_float_dock.clone(),
+        drag_float_x: s.drag_float_x,
+        drag_float_y: s.drag_float_y,
+        staged: state.files.clone(),
+        devices: state
+            .devices
+            .iter()
+            .filter(|p| p["forAsk"] != true && p["stale"] != true)
+            .map(|p| {
+                let get = |k: &str| p[k].as_str().unwrap_or_default().to_owned();
+                ShellPeerCard {
+                    id: get("id"),
+                    name: get("name"),
+                    model: get("model"),
+                    protocol: get("protocol"),
+                    protocol_label: get("protocolLabel"),
+                    status: get("status"),
+                    state: get("state"),
+                    is_default: p["isDefault"] == true,
+                    busy: p["busy"] == true,
+                    progress: p["progress"].as_f64().unwrap_or_default(),
+                    ..Default::default()
+                }
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+pub fn start(
+    base: &Ui,
+    cx: &mut App,
+    tx: mpsc::Sender<E>,
+    rx: mpsc::Receiver<E>,
+) -> Result<(), String> {
+    let Some(l) = base.live.clone() else {
+        return Ok(());
+    };
+    let path = AppPaths::discover().map_err(|e| e.to_string())?.settings;
+    let repo = SettingsRepository(path);
+    let settings = repo.load().map_err(|e| e.to_string())?;
+    L::use_lang(&settings.language);
+    let host = NativeHost::start_with_menu(
+        settings.clone(),
+        snapshot(&settings, &base.state),
+        move |e| {
+            let _ = tx.send(e);
+        },
+        true,
+    )?;
+    let bounds = Bounds::centered(None, size(px(4.), px(4.)), cx);
+    if let Err(e) = cx.open_window(
+        WindowOptions {
+            show: false,
+            focus: false,
+            kind: WindowKind::PopUp,
+            titlebar: None,
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        },
+        |_, cx| cx.new(|_| Anchor),
+    ) {
+        host.stop();
+        return Err(e.to_string());
+    }
+    let ui = base.clone();
+    cx.spawn(async move |cx| drive(cx, ui, l, settings, repo, host, rx).await)
+        .detach();
+    Ok(())
+}
+async fn drive(
+    cx: &mut AsyncApp,
+    mut ui: Ui,
+    l: live::Live,
+    mut settings: Settings,
+    repo: SettingsRepository,
+    host: NativeHost,
+    rx: mpsc::Receiver<E>,
+) {
+    let mut visible = true;
+    let mut looking = false;
+    let mut last_request = String::new();
+    loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+        let mut open = None;
+        if let Some(state) = l.changed(ui.state.version) {
+            if state.saved != ui.state.saved {
+                if let Ok(s) = repo.load() {
+                    settings = s
+                }
+            }
+            let pending = state
+                .devices
+                .iter()
+                .find_map(|v| {
+                    if v["ask"]["receiving"] == true {
+                        None
+                    } else {
+                        v["ask"]["id"].as_str()
+                    }
+                })
+                .unwrap_or_default();
+            if !pending.is_empty() && pending != last_request {
+                open = Some(Main)
+            }
+            last_request = pending.into();
+            host.update(settings.clone(), snapshot(&settings, &state));
+            ui.apply(state);
+        }
+        while let Ok(e) = rx.try_recv() {
+            match e{
+ E::TrayQuit=>{host.stop();let _=cx.update(|cx|cx.quit());return}
+ E::TrayLeftClick|E::TrayOpenMain=>open=Some(Main),
+ E::TrayOpenWifi=>open=Some(Wifi),E::TrayOpenSettings(_)=>open=Some(Page::Settings),
+ E::TrayToggleDiscoverable(on)=>l.send(Action::Settings(json!({"Discoverable":on}))),
+ E::TrayToggleAutoAccept=>{
+ let enable=settings.auto_accept_mode=="off";
+ if !enable||rfd::MessageDialog::new().set_title("NekoDrop").set_description("允许自动接收所有人发送的文件？").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{
+ l.send(Action::Settings(json!({"AutoAcceptMode":if enable{"everyone"}else{"off"},"Ask":!enable})))}
+ }
+ E::TraySelectMode(mode)=>l.send(Action::Service(json!({"do":"mode","mode":mode}))),
+ E::DragFloatLookingChanged(on)=>{looking=on;l.send(Action::Look(visible||looking,visible))}
+ E::DragFloatClear=>l.send(Action::Clear),
+ E::DragFloatPinChanged(on)=>l.send(Action::Settings(json!({"DragFloatPinned":on}))),
+ E::DragFloatPlacementChanged{dock,anchor,x,y}=>l.send(Action::Settings(json!({"DragFloatDock":dock,"DragFloatAnchor":anchor,"DragFloatX":x,"DragFloatY":y}))),
+ E::DragFloatCancelDevice(id)=>l.send(Action::Transfer("arm_or_cancel_transfer",json!({"deviceId":id}))),
+ E::DragFloatSend{items,target_ids}=>{
+ if target_ids.is_empty(){if !items.is_empty(){ui.stage_files(items)}open=Some(Send)}
+ else{l.send(Action::Transfer("send_to_devices",json!({"deviceIds":target_ids,"files":if items.is_empty(){serde_json::Value::Null}else{json!(items)}})))}
+ }
+ E::DragFloatAddFiles=>ui.pick(None),
+ E::HotkeyTriggered{selected_files}=>{
+ if !selected_files.is_empty(){ui.stage_files(selected_files.iter().map(|p|p.to_string_lossy().into_owned()).collect())}
+ open=Some(Send)
+ }
+ E::SecondInstanceArgs(args)=>{
+ let files=args.into_iter().filter(|p|std::path::Path::new(p).is_file()).collect::<Vec<_>>();
+ if files.is_empty(){open=Some(Main)}else{ui.stage_files(files);open=Some(Send)}
+ }
+ _=>{}
+ }
+        }
+        if cx
+            .update(|cx| {
+                if let Some(page) = open {
+                    ui.open(page, cx);
+                    cx.activate(true)
+                }
+                let now = cx
+                    .windows()
+                    .iter()
+                    .filter_map(|h| h.downcast::<Ui>())
+                    .any(|h| h.read(cx).is_ok_and(|u| matches!(u.page, Main | Send)));
+                if now != visible {
+                    visible = now;
+                    l.send(Action::Look(visible || looking, visible))
+                }
+            })
+            .is_err()
+        {
+            host.stop();
+            break;
+        }
+    }
+}

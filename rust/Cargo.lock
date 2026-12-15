@@ -4315,6 +4315,15 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "nekodrop-core",
+ "nekodrop-localsend",
+ "nekodrop-media",
+ "nekodrop-win-platform",
+ "nekodrop-win-shell",
+ "rfd",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

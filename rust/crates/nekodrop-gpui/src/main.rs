@@ -88,6 +88,7 @@ enum Page {
 use Page::*;
 #[derive(Clone)]
 struct Record {
+    id: String,
     peer: String,
     name: String,
     detail: String,
@@ -98,6 +99,13 @@ struct Record {
 }
 #[derive(Clone)]
 struct Ui {
+    edit: input::Edit,
+    live: Option<live::Live>,
+    state: live::Snapshot,
+    tracks: motion::Tracks,
+    still: bool,
+    options: Vec<bool>,
+
     page: Page,
     demo: bool,
     frozen: bool,
@@ -120,8 +128,14 @@ struct Ui {
 impl Ui {
     fn new(args: &[String]) -> Self {
         let has = |s: &str| args.iter().any(|v| v == s);
-        let demo = !has("--local");
+        let demo = has("--demo") || has("--snapshot") || has("--measure");
         let mut ui = Self {
+            edit: Default::default(),
+            live: None,
+            state: Default::default(),
+            tracks: Default::default(),
+            still: has("--snapshot") || !motion::enabled(),
+            options: if demo { vec![true; 13] } else { vec![] },
             page: if has("--history") {
                 History
             } else if has("--settings") {
@@ -158,6 +172,7 @@ impl Ui {
             offline: false,
         };
         if demo {
+            ui.fixture(ui.response);
             ui.folder = r"E:\nekodrop".into();
             ui.name = "DESKTOP-Q2D2CN4".into();
             for (peer, name, detail, sent, failed, link) in [
@@ -195,6 +210,7 @@ impl Ui {
                 ),
             ] {
                 ui.records.push(Record {
+                    id: name.into(),
                     peer: peer.into(),
                     name: name.into(),
                     detail: detail.into(),
@@ -213,6 +229,7 @@ impl Ui {
             ui.records = TransferHistory::load(&paths.history)
                 .into_iter()
                 .map(|r| Record {
+                    id: r.id.clone(),
                     peer: r.peer.clone(),
                     name: r.name.clone(),
                     detail: format!(
@@ -235,6 +252,15 @@ impl Ui {
         ui
     }
     fn open(&self, page: Page, cx: &mut App) {
+        if let Some(existing) = cx
+            .windows()
+            .iter()
+            .filter_map(|h| h.downcast::<Ui>())
+            .find(|h| h.read(cx).is_ok_and(|u| u.page == page))
+        {
+            let _ = existing.update(cx, |_, w, _| w.activate_window());
+            return;
+        }
         let mut child = self.clone();
         child.page = page;
         child.scroll = ScrollHandle::new();
@@ -266,9 +292,20 @@ impl Ui {
                 win.set_window_title(if child.demo {
                     "NekoDrop GPUI · 演示预览"
                 } else {
-                    "NekoDrop GPUI · 本地只读预览"
+                    "NekoDrop GPUI"
                 });
-                cx.new(|_| child)
+                cx.new(|cx| {
+                    child.edit.init(
+                        cx,
+                        if page == Settings {
+                            child.name.clone()
+                        } else {
+                            String::new()
+                        },
+                    );
+                    child.watch(cx);
+                    child
+                })
             },
         )
         .unwrap();
@@ -302,10 +339,18 @@ impl Render for Ui {
         }
         if self.demo && self.response == 1 && !self.frozen {
             if self.start.elapsed().as_secs_f32() >= 3. {
-                self.response = 3;
+                self.fixture(3);
             } else {
                 w.request_animation_frame()
             }
+        }
+        if self.demo && self.response == 1 && !self.frozen && !self.state.devices.is_empty() {
+            let pct =
+                0.6 + 0.4 * ((self.start.elapsed().as_secs_f32() - 0.25) / 2.75).clamp(0., 1.);
+            self.state.devices[0]["ask"]["progress"] = serde_json::json!(pct);
+            self.state.devices[0]["ask"]["status"] =
+                serde_json::json!(format!("接收中 {:.0}% · 46.2 MB/s", pct * 100.));
+            motion::sync(&mut self.tracks, &self.state.devices);
         }
         let size = w.viewport_size();
         let width = f32::from(size.width);
@@ -347,16 +392,54 @@ impl Render for Ui {
                 cx,
                 |_, w, _| w.remove_window(),
             ));
-        match self.page {
+        let content = match self.page {
             Main | Send => self.main_view(root, height, w, cx),
             History => self.history(root, cx),
             Settings => self.settings(root, cx),
+            Wifi if self.live.is_some() => self.wireless(root, cx),
             Wifi => self.wifi(root),
-        }
+        };
+        self.note(content, width, cx)
     }
 }
 fn main() {
     let args = std::env::args().collect::<Vec<_>>();
+    let mut ui = Ui::new(&args);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut engine = None;
+    let mut guard = None;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if !ui.demo && !args.iter().any(|a| a == "--local") {
+        use nekodrop_win_shell::single_instance::*;
+        match acquire_or_forward(&args[1..]) {
+            Ok(SingleInstanceOutcome::Primary(g)) => guard = Some(g),
+            Ok(SingleInstanceOutcome::ForwardedToExisting) => return,
+            Err(e) => {
+                rfd::MessageDialog::new()
+                    .set_title("NekoDrop")
+                    .set_description(format!("无法启动收发，请先退出正在运行的客户端。{e}"))
+                    .show();
+                return;
+            }
+        }
+        let (l, thread) = live::Live::start();
+        let launch = tx.clone();
+        spawn_arg_pipe_listener(default_pipe_name(), stop.clone(), move |args| {
+            let _ = launch.send(nekodrop_win_shell::contract::ShellEvent::SecondInstanceArgs(args));
+        });
+        ui.live = Some(l.clone());
+        let files = args
+            .iter()
+            .skip(1)
+            .filter(|s| std::path::Path::new(s).is_file())
+            .cloned()
+            .collect::<Vec<_>>();
+        if !files.is_empty() {
+            ui.stage_files(files);
+            ui.page = Send
+        }
+        engine = Some((l, thread))
+    }
     Application::new().run(move |cx| {
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -364,8 +447,27 @@ fn main() {
             }
         })
         .detach();
-        let ui = Ui::new(&args);
+
+        if let Err(e) = shell::start(&ui, cx, tx, rx) {
+            ui.state.error = e
+        }
         ui.open(ui.page, cx);
         cx.activate(true);
-    })
+    });
+    stop.store(true, std::sync::atomic::Ordering::Release);
+    if let Some((l, thread)) = engine {
+        l.send(live::Action::Stop);
+        let _ = thread.join();
+    }
+    drop(guard);
 }
+
+mod client;
+mod input;
+mod live;
+mod motion;
+mod nearby;
+mod preferences;
+mod radio;
+mod shell;
+mod wireless;
