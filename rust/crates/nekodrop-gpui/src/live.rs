@@ -13,6 +13,10 @@ use tokio::sync::mpsc;
 #[allow(dead_code)]
 #[path="../../nekodrop-desktop/src/desktop/transfers.rs"]
 mod transfers;
+use nekodrop_core::updater;
+use nekodrop_win_platform::uac;
+use std::path::Path;
+include!("../../nekodrop-desktop/src/desktop/launch_update.rs");
 type Reply = Result<Value, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -36,6 +40,8 @@ pub struct Snapshot {
     pub options: Vec<bool>,
     pub sort: bool,
     pub wifi: Value,
+    pub update_status: String,
+    pub update_tag: Option<String>,
     pub saved: u64,
 }
 pub enum Action {
@@ -45,6 +51,7 @@ pub enum Action {
     Delete(Option<String>),
     Settings(Value),
     Service(Value),
+    Update(Option<String>),
     Dismiss,
     Look(bool, bool),
     Stop,
@@ -115,7 +122,16 @@ async fn run(
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut dirty, mut history, mut counter) = (true, true, 0u64);
+    let (results, mut updates) = mpsc::unbounded_channel::<(String, Option<updater::Release>)>();
+    let mut pending: Option<updater::Release> = None;
+    let mut updating = false;
+    let mut timer = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(60),
+        Duration::from_secs(6 * 3600),
+    );
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     enum Input {
+        Updated(String, Option<updater::Release>),
         Command(Option<Action>),
         Frame(Result<Value, tokio::sync::broadcast::error::RecvError>),
         Tick,
@@ -124,11 +140,20 @@ async fn run(
     loop {
         let input = tokio::select! {
                  cmd=rx.recv()=>Input::Command(cmd),
+                 Some((msg,r))=updates.recv()=>Input::Updated(msg,r),
+                 _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::Update(None)))},
                  ev=events.recv()=>Input::Frame(ev),
                  _=tick.tick()=>Input::Tick,
         Some(sig)=radio.events.recv()=>Input::Radio(sig),
                };
         match input {
+            Input::Updated(msg, r) => {
+                updating = false;
+                s.update_status = msg;
+                s.update_tag = r.as_ref().map(|r| r.tag.clone());
+                pending = r;
+                dirty = true;
+            }
             Input::Radio(sig) => radio.handle(sig, &d.core, tr.is_looking()).await,
             Input::Command(cmd) => {
                 let Some(cmd) = cmd else { break };
@@ -136,6 +161,70 @@ async fn run(
                 s.error.clear();
                 match cmd {
                     Action::Stop => break,
+                    Action::Update(tag) => {
+                        if updating {
+                            continue;
+                        }
+                        let tx = results.clone();
+                        if let Some(tag) = tag {
+                            let Some(r) = pending.take().filter(|r| {
+                                r.tag == tag && (!r.preview || settings.preview_updates)
+                            }) else {
+                                s.update_tag = None;
+                                s.update_status = "更新通道已变更，请重新检查".into();
+                                continue;
+                            };
+                            s.update_status = "正在下载并校验安装包…".into();
+                            let folder = d.core.paths().settings.with_file_name("updates");
+                            let source = settings.update_source.clone();
+                            let delete = settings.delete_installer_after_install;
+                            let show = settings.update_launch == "window";
+                            tokio::spawn(async move {
+                                let result = async {
+                                    let path = updater::download_verified_installer(
+                                        &r, &source, &folder, None,
+                                    )
+                                    .await?;
+                                    if !updater::verify_file_sha256(&path, &r.sha256)
+                                        .map_err(err)?
+                                    {
+                                        return Err("安装包校验失败".to_string());
+                                    }
+                                    launch_update(&path, delete, show)
+                                }
+                                .await;
+                                let _ = tx.send(match result {
+                                    Ok(()) => ("安装程序已启动".into(), None),
+                                    Err(e) => (format!("更新失败：{e}"), Some(r)),
+                                });
+                            });
+                        } else {
+                            s.update_status = "正在检查更新…".into();
+                            let preview = settings.preview_updates;
+                            tokio::spawn(async move {
+                                let result = updater::check_updates(
+                                    preview,
+                                    &updater::default_update_cache_path(),
+                                )
+                                .await;
+                                let response = match (result.status, result.release) {
+                                    (updater::CheckStatus::Available, Some(r)) => {
+                                        (format!("发现新版本 {}", r.tag), Some(r))
+                                    }
+                                    (updater::CheckStatus::UpToDate, _) => {
+                                        ("已是最新版本".into(), None)
+                                    }
+                                    (updater::CheckStatus::RateLimited, _) => {
+                                        ("请求频繁，请稍后重试".into(), None)
+                                    }
+                                    _ => ("检查更新失败，请稍后重试".into(), None),
+                                };
+                                let _ = tx.send(response);
+                            });
+                        }
+                        updating = true;
+                        s.update_tag = None;
+                    }
                     Action::Delete(key) => {
                         let mut rows = d.core.history();
                         if let Some(id) = key {

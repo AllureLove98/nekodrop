@@ -4291,6 +4291,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekodrop-engine"
+version = "0.1.0"
+dependencies = [
+ "nekodrop-airdrop",
+ "nekodrop-cli",
+ "nekodrop-core",
+ "nekodrop-flclash-link",
+ "nekodrop-localsend",
+ "nekodrop-mta",
+ "nekodrop-quickshare",
+ "nekodrop-service",
+ "nekodrop-xiaomi",
+]
+
+[[package]]
 name = "nekodrop-flclash-link"
 version = "0.1.0"
 dependencies = [
@@ -4310,13 +4325,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekodrop-flclash-shim"
+version = "0.1.0"
+
+[[package]]
 name = "nekodrop-gpui"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gpui",
+ "nekodrop-contracts",
  "nekodrop-core",
  "nekodrop-localsend",
  "nekodrop-media",
+ "nekodrop-transfer",
  "nekodrop-win-platform",
  "nekodrop-win-shell",
  "rfd",
@@ -4324,6 +4346,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows-sys 0.59.0",
+ "zip",
 ]
 
 [[package]]

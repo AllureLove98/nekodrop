@@ -11,7 +11,7 @@
 # -Offline skips the downloads (TAP-Windows) and uses what
 # build\downloads already holds.
 # -ClientBackend wpf is only for Phase 4 rollback. Never publish its output as Rust.
-param([switch]$Offline, [string]$TapVersion = '9.24.7-I601',
+param([switch]$Offline, [switch]$BundleFirmware, [string]$TapVersion = '9.24.7-I601',
       [ValidateSet('rust','wpf')][string]$ClientBackend = 'rust')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\toolchain.ps1"
@@ -38,7 +38,9 @@ New-Item -ItemType Directory -Force $stage, $downloads | Out-Null
 & "$PSScriptRoot\build-radio.ps1" | Out-Null
 New-Item -ItemType Directory -Force "$stage\radio\firmware" | Out-Null
 Copy-Item "$repo\build\iwxradio\winawdl_radio.exe" "$stage\radio\nekodrop-radio.exe"
-Copy-Item "$repo\build\iwxradio\firmware\*" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$repo\build\iwxradio\firmware\*" "$stage\radio\firmware\"
+}
 
 'radio (Realtek RTL8852BE/RTL8852CE)'
 & "$PSScriptRoot\build-radio-rtl.ps1"
@@ -50,23 +52,33 @@ Copy-Item $rtlRadio "$stage\radio\nekodrop-radio-rtl.exe"
 & "$PSScriptRoot\build-radio-rtw89.ps1" | Out-Null
 $rtw89Build = "$repo\build\rtw89radio"
 Copy-Item "$rtw89Build\nekodrop-radio-rtw89.exe" "$stage\radio\"
-Copy-Item "$rtw89Build\firmware\rtw8922a_fw*.bin" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$rtw89Build\firmware\rtw8922a_fw*.bin" "$stage\radio\firmware\"
+}
 
 'radio (MediaTek MT7902)'
 & "$PSScriptRoot\build-radio-mt.ps1" | Out-Null
 $mtBuild = "$repo\build\mtradio"
 Copy-Item "$mtBuild\nekodrop-radio-mt.exe" "$stage\radio\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7902_1.bin", "$mtBuild\firmware\WIFI_MT7902_patch_mcu_1_1_hdr.bin" "$stage\radio\firmware\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7925_1_1.bin", "$mtBuild\firmware\WIFI_MT7925_PATCH_MCU_1_1_hdr.bin" "$stage\radio\firmware\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT6639_2_1.bin", "$mtBuild\firmware\WIFI_MT6639_PATCH_MCU_2_1_hdr.bin" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7902_1.bin", "$mtBuild\firmware\WIFI_MT7902_patch_mcu_1_1_hdr.bin" "$stage\radio\firmware\"
+}
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7925_1_1.bin", "$mtBuild\firmware\WIFI_MT7925_PATCH_MCU_1_1_hdr.bin" "$stage\radio\firmware\"
+}
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT6639_2_1.bin", "$mtBuild\firmware\WIFI_MT6639_PATCH_MCU_2_1_hdr.bin" "$stage\radio\firmware\"
+}
 
 'radio (MediaTek MT7922/MT7921/MT7920)'
 & "$PSScriptRoot\build-radio-mtk.ps1" | Out-Null
 $mtkBuild = "$repo\build\mtkradio"
 Copy-Item "$mtkBuild\nekodrop-radio-mtk.exe" "$stage\radio\"
-Copy-Item "$mtkBuild\firmware\WIFI_MT7922_patch_mcu_1_1_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7922_1.bin",
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtkBuild\firmware\WIFI_MT7922_patch_mcu_1_1_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7922_1.bin",
           "$mtkBuild\firmware\WIFI_MT7961_patch_mcu_1a_2_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7961_1a.bin",
           "$mtkBuild\firmware\WIFI_MT7961_patch_mcu_1_2_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7961_1.bin" "$stage\radio\firmware\"
+}
 
 'awdl'
 & "$PSScriptRoot\build-awdl.ps1" -MinGW "$repo\third_party\winlibs\mingw64\bin" | Out-Null
@@ -146,7 +158,7 @@ if ($wpf) {
     if (!(Test-Path -LiteralPath "$stage\$component" -PathType Leaf)) { throw "Missing WPF rollback component: $component" }
   }
 } else {
-  'WebView2 front end'
+  'Typecheck and build reference UI for workspace tests (not packaged)'
   Push-Location "$repo\ui"
   try {
     if (-not $Offline) {
@@ -159,18 +171,6 @@ if ($wpf) {
     if ($LASTEXITCODE) { throw 'UI production build failed' }
   } finally { Pop-Location }
 
-  # Stage the signed Evergreen bootstrapper beside the payload, not in the app.
-  $wv = Join-Path $downloads 'MicrosoftEdgeWebview2Setup.exe'
-  if (-not $Offline -and -not (Test-Path -LiteralPath $wv)) {
-    Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $wv -UseBasicParsing
-  }
-  if (Test-Path -LiteralPath $wv) {
-    $sig = Get-AuthenticodeSignature -LiteralPath $wv
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(,|$)') {
-      throw 'WebView2 bootstrapper signature verification failed'
-    }
-  } elseif (-not $Offline) { throw 'Missing WebView2 bootstrapper' }
-
 }
 'Rust service and protocol workers'
 $cargo = (Get-Command cargo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
@@ -180,9 +180,14 @@ Push-Location "$repo\rust"
 try {
   $buildArgs = @('build','--release','--locked','--workspace')
   if ($wpf) { $buildArgs += @('--exclude','nekodrop-desktop','--exclude','nekodrop-plugin-host') }
+  else {
+    $buildArgs = @('build','--release','--locked','-p','nekodrop-gpui','-p','nekodrop-engine',
+                   '-p','nekodrop-plugin-host','-p','nekodrop-huaweishare','-p','nekodrop-flclash-shim')
+  }
   & $cargo @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'Rust backend workspace build failed' }
 } finally { Pop-Location }
+if ($wpf) {
 Copy-Item "$repo\rust\target\release\nekodrop-airdrop.exe" "$stage\nekodrop-airdrop.exe" -Force
 Copy-Item "$repo\rust\target\release\nekodrop-flclash-link.exe" "$stage\nekodrop-flclash-link.exe" -Force
 Copy-Item "$repo\rust\target\release\nekodrop-cli.exe" "$stage\nekodrop-cli.exe" -Force
@@ -203,10 +208,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-service-rs self-test failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli self-test failed' }
 & "$stage\nekodrop-cli.exe" verify-manifests "$repo"
 if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli manifest verification failed' }
-if (!$wpf) {
-  foreach ($binary in 'nekodrop.exe','nekodrop-plugin-host.exe') {
-    Copy-Item -LiteralPath "$repo\rust\target\release\$binary" -Destination $stage -Force
+} else {
+  $release = Join-Path $repo 'rust\target\release'
+  foreach ($binary in 'nekodrop-engine.exe','nekodrop-plugin-host.exe','nekodrop-huaweishare.exe') {
+    Copy-Item -LiteralPath "$release\$binary" -Destination $stage -Force
   }
+  Copy-Item "$release\nekodrop-gpui.exe" "$stage\nekodrop.exe" -Force
+  Copy-Item "$release\nekodrop-flclash-shim.exe" "$stage\nekodrop-flclash-link.exe" -Force
+  foreach ($binary in 'nekodrop-engine.exe','nekodrop-huaweishare.exe') {
+    & "$stage\$binary" --selftest
+    if ($LASTEXITCODE) { throw "$binary self-test failed" }
+  }
+  & "$stage\nekodrop-engine.exe" cli verify-manifests "$repo"
+  if ($LASTEXITCODE) { throw 'Manifest verification failed' }
   foreach ($managed in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','nekodrop.dll','nekodrop-plugin-host.dll') {
     if (Test-Path -LiteralPath "$stage\$managed") { throw "Managed desktop artifact in staging: $managed" }
   }

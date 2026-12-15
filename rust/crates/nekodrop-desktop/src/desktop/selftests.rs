@@ -50,7 +50,11 @@ macro_rules! check {
 }
 fn worker(protocol: &str) -> Test {
     let path = std::env::current_exe()?.with_file_name(format!("nekodrop-{protocol}.exe"));
-    let status = Command::new(path).arg("--selftest").status()?;
+    let engine=path.with_file_name("nekodrop-engine.exe");
+    let mut cmd=if !path.is_file() && engine.is_file() && matches!(protocol,"airdrop"|"localsend"|"mta"|"xiaomi"|"quickshare"){
+        let mut cmd=Command::new(engine);cmd.arg(protocol);cmd
+    }else{Command::new(path)};
+    let status=cmd.arg("--selftest").status()?;
     check!(status.success());
     Ok(())
 }
@@ -235,7 +239,7 @@ pub(super) fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
                     == [(0, "猫.txt".to_string())]
             );
         }
-        "preview-size" => tauri::async_runtime::block_on(async {
+        "preview-size" => tokio::runtime::Runtime::new()?.block_on(async {
             use nekodrop_media::preview::read_bounded_stream;
             let mut a = &b"1234"[..];
             let mut b = &b"12345"[..];

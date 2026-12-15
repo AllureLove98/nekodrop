@@ -72,6 +72,15 @@ pub fn start(
     let repo = SettingsRepository(path);
     let settings = repo.load().map_err(|e| e.to_string())?;
     L::use_lang(&settings.language);
+    use nekodrop_win_shell::shell_reg;
+    shell_reg::set_identity();
+    if std::env::current_exe().is_ok_and(|exe| {
+        exe.with_file_name("nekodrop-engine.exe").is_file()
+            || exe.with_file_name("nekodrop-service-rs.exe").is_file()
+    }) {
+        shell_reg::register_shell(settings.start_with_windows, L::code(), &L::t("verb"));
+        shell_reg::register_identity();
+    }
     let host = NativeHost::start_with_menu(
         settings.clone(),
         snapshot(&settings, &base.state),

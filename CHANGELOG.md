@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+## v3.2.5-alpha (Alpha / 测试版)
+
+**GPUI 原生 Windows 客户端，供手动测试。** 沿用原安装位置，覆盖安装会替换现有客户端和服务，并非并排安装。日常使用建议继续用稳定版。
+
+- 主界面、发送、历史记录、设置和托盘接入 Rust 收发控制器。雷达与页面切换采用非线性动效，不需要 WebView2。
+- 在主线 v3.2.3 上移植 v3.2.1-alpha 的统一引擎与按需固件，保留后续网卡、AWDL IPv6、小米互传和文件处理修复。华为分享和插件宿主仍为独立进程。
+- 首装可能需要联网。先校验本机缓存，缺少固件时按网卡下载并核对 SHA-256，完成后才停止旧服务。更新检查沿用主线通道，安装需用户确认。
+- **已知限制**：主要适配中文浅色界面，Apple ID 登录/导入、Finder、商店、主题与部分高级设置尚未完整迁移。未覆盖所有实体网卡与跨设备互传场景。
+
+**Windows GPUI testing build.** Replaces the existing installation. Combines the mainline fixes through v3.2.3 with the unified Rust engine and hardware-specific, SHA-256-verified firmware from v3.2.1-alpha. Internet access may be required during setup. Chinese light UI first; Apple ID onboarding, Finder, store, themes and advanced controls are incomplete. Not recommended for production.
+
+---
+
 ## v3.2.4-alpha (Alpha / 测试版)
 
 **仅供自愿测试，不是稳定版。** 这是 Rust 桌面迁移分支的首个 Alpha。安装器沿用现有应用 ID，会替换已安装客户端、服务和相关组件，不支持并排安装。需要 Windows 10 19041+ x64 或 Windows 11 及 WebView2 Evergreen。请保留重要数据，生产环境建议留在稳定版。

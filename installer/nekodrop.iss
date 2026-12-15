@@ -3,7 +3,7 @@
 ; needed), the user-mode radios, awdld + Wintun, the native Rust AirDrop engine
 ; (nekodrop-airdrop.exe), native Rust protocol workers, the register-proxy
 ; driver, TAP-Windows, firewall rules and the service.
-#define AppVersion "3.2.4-alpha"
+#define AppVersion "3.2.5-alpha"
 
 [Setup]
 AppId={{6C1F2E7A-4B8E-4E57-9C61-5E2B1D0A9F31}
@@ -43,8 +43,6 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 
 [CustomMessages]
-WebViewMissing=Microsoft Edge WebView2 Runtime is required. Install the Evergreen Standalone Installer (x64) from https://developer.microsoft.com/microsoft-edge/webview2/ and rerun Setup.
-zh.WebViewMissing=需要 Microsoft Edge WebView2 运行时。离线环境请先安装 Evergreen 独立安装程序（x64），再重试。下载地址：https://developer.microsoft.com/microsoft-edge/webview2/
 ServiceDisabled=nekodrop was updated. AirDrop is paused because its Windows service is disabled.%n%nTo use it again, set nekodrop AirDrop to Automatic and start it in Windows Services.
 zh.ServiceDisabled=nekodrop 已更新。Windows 服务仍处于禁用状态，AirDrop 暂停使用。%n%n如需恢复，请在 Windows「服务」中把 nekodrop AirDrop 的启动类型改为「自动」并启动。
 zht.ServiceDisabled=nekodrop 已更新。Windows 服務仍處於停用狀態，AirDrop 暫停使用。%n%n如需恢復，請在 Windows「服務」中把 nekodrop AirDrop 的啟動類型改為「自動」並啟動。
@@ -103,10 +101,6 @@ Name: "desktop"; Description: "{cm:Desktop}"; Flags: unchecked
 #ifdef WpfRollback
 Source: "..\build\stage-wpf\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
 #else
-#if FileExists(SourcePath + "\..\build\downloads\MicrosoftEdgeWebview2Setup.exe")
-#define BundleWebViewBootstrapper
-Source: "..\build\downloads\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
-#endif
 Source: "..\build\stage\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
 #endif
 
@@ -147,33 +141,6 @@ var
   InstallFailed: Boolean;
   ServiceDisabled: Boolean;
 
-#ifndef WpfRollback
-// https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
-function HasWebView2: Boolean;
-var
-  Key, Version: String;
-begin
-  Key := 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-  Result := RegQueryStringValue(HKLM32, Key, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
-  if not Result then
-    Result := RegQueryStringValue(HKCU, Key, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code: Integer;
-begin
-  Result := '';
-  if HasWebView2 then Exit;
-#ifdef BundleWebViewBootstrapper
-  ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
-  if Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
-    Log(Format('WebView2 setup exit: %d', [Code]));
-#endif
-  if not HasWebView2 then Result := CustomMessage('WebViewMissing');
-end;
-
-#endif
 function CommandLineHas(const Switch: String): Boolean;
 var
   I: Integer;

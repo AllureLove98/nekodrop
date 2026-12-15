@@ -186,6 +186,8 @@ jobs:
     outputs:
       signed: ${{ steps.signed.outputs.signed }}
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
       SIGNPATH_API_TOKEN: ${{ github.ref != 'refs/heads/feat/rust-frontend-migration' && secrets.SIGNPATH_API_TOKEN || '' }}
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID || '131ebbd3-886c-49e7-b0de-b8ab275c29f1' }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG || 'nekodrop' }}

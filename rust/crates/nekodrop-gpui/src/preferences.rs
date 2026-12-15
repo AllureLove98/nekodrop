@@ -104,8 +104,9 @@ impl Ui {
  .child(card(260.,130.,"实验性功能")).child(copy(31.,300.,470.,"网卡高级设置需要 Windows 服务。"))
  }
  7=>{
- list=list.child(card(16.,344.,"nekodrop 3.2.4-alpha")).child(txt(31.,61.,310.,"Windows 10 / 11 x64",12.,SUB))
- .child(click(button(435.,35.,94.,30.,"立即检查更新",false),930,cx,|_,_,cx|cx.open_url("https://github.com/zheznanohana/nekodrop/releases")))
+ let release=self.state.update_tag.clone();
+ list=list.child(card(16.,344.,"nekodrop 3.2.5-alpha")).child(txt(31.,61.,393.,if self.state.update_status.is_empty(){"Windows 10 / 11 x64".to_owned()}else{self.state.update_status.clone()},12.,SUB))
+ .child(click(button(435.,35.,94.,30.,if release.is_some(){"下载并安装"}else{"立即检查更新"},release.is_some()),930,cx,move|ui,_,_|ui.dispatch(live::Action::Update(release.clone()))))
  .child(at(31.,80.,490.,1.).bg(rgb(EDGE))).child(txt(31.,102.,420.,"自动检查更新",13.,INK)).child(self.switch(7,92.,cx))
  .child(txt(31.,134.,420.,"包括预览版",13.,INK)).child(self.switch(8,133.,cx)).child(copy(31.,145.,430.,"只提示，不会自行安装。安装前会核对 GitHub 公布的 SHA-256。"))
  .child(txt(31.,181.,420.,"更新下载源",13.,INK)).child(copy(31.,194.,410.,"自动先试 GitHub，失败再依次试镜像源。")).child(at(31.,236.,490.,1.).bg(rgb(EDGE)))

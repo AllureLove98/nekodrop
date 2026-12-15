@@ -403,7 +403,21 @@ impl Render for Ui {
     }
 }
 fn main() {
-    let args = std::env::args().collect::<Vec<_>>();
+    let mut launch = std::env::args().skip(1).collect::<Vec<_>>();
+    match commands::handle(&mut launch) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(e) => {
+            eprintln!("NekoDrop: {e}");
+            std::process::exit(1)
+        }
+    }
+    if launch.is_empty() {
+        launch.extend(nekodrop_win_shell::shell_reg::shared_files())
+    }
+    let background = launch.iter().any(|a| a == "--background");
+    let mut args = vec![String::from("nekodrop")];
+    args.extend(launch);
     let mut ui = Ui::new(&args);
     let (tx, rx) = std::sync::mpsc::channel();
     let mut engine = None;
@@ -451,8 +465,10 @@ fn main() {
         if let Err(e) = shell::start(&ui, cx, tx, rx) {
             ui.state.error = e
         }
-        ui.open(ui.page, cx);
-        cx.activate(true);
+        if !background || cx.windows().is_empty() {
+            ui.open(ui.page, cx);
+            cx.activate(true);
+        }
     });
     stop.store(true, std::sync::atomic::Ordering::Release);
     if let Some((l, thread)) = engine {
@@ -463,6 +479,7 @@ fn main() {
 }
 
 mod client;
+mod commands;
 mod input;
 mod live;
 mod motion;

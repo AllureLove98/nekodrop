@@ -1,12 +1,11 @@
-# NekoDrop GPUI · Windows visual preview
+# NekoDrop GPUI · Windows Alpha
 
-Isolated development target, not the installed client. From rust/:
+The Rust installer stages nekodrop-gpui.exe as nekodrop.exe next to the
+multi-call engine, native plugin host, Huawei Share worker and Clash shim.
+Normal startup uses the live desktop runtime. --background starts in the tray.
+For an isolated visual preview without the service, from rust/:
 
     cargo run --locked -p nekodrop-gpui -- --demo
-
-No arguments selects the same in-memory fixtures. The demo never connects to
-the transfer service or saves settings. --local instead reads existing
-settings and history via nekodrop-core; it is not a live transfer client.
 
 * --snapshot freezes animation for visual comparison and expands the main
   window to the reference height. --receiving uses the compact window.
@@ -16,7 +15,7 @@ settings and history via nekodrop-core; it is not a live transfer client.
   twelve intervals. Use stdout redirection on Windows. Not a GPU present test.
 
 Reference: app/client/Radar.cs, RadarView.xaml and WPF snapshot states.
-This preview covers the light Chinese layout, not full settings, drag/drop,
-network operations, tray, updates or IPC. Some controls are visual only.
-No Tauri or WebView is used for drawing. GPUI and the existing core still
-include transitive dependencies outside the proposed lightweight budget.
+The Chinese light layout is the primary target. Apple ID onboarding, Finder,
+theme/store management and some advanced settings are not yet fully ported.
+The update channel uses the shared core and the verified installer launcher.
+No Tauri or WebView is used for drawing.

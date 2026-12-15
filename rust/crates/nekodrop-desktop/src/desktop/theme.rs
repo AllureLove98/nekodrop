@@ -1,25 +1,7 @@
 use super::*;
 use nekodrop_win_shell::chrome::apps_use_dark_theme;
 use std::sync::OnceLock;
-pub(super) fn builtins() -> &'static [Value] {
-    static PACKS: OnceLock<Vec<Value>> = OnceLock::new();
-    macro_rules! packs {
-        ($($id:literal),*)=>{vec![$(serde_json::from_str(include_str!(concat!("../../../../../app/client/Themes/",$id,".nekotheme"))).expect($id)),*]}
-    }
-    PACKS.get_or_init(|| {
-        packs!(
-            "system",
-            "blue",
-            "indigo",
-            "rose",
-            "teal",
-            "colourful",
-            "comic",
-            "ink",
-            "macos"
-        )
-    })
-}
+include!("theme_shared.rs");
 fn dark(t: &Value) -> bool {
     match t["mode"].as_str() {
         Some("light") => false,

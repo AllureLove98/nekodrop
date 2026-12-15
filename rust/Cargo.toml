@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/nekodrop-engine",
+    "crates/nekodrop-flclash-shim",
     "crates/nekodrop-gpui",
     "crates/nekodrop-mta",
     "crates/nekodrop-xiaomi",
