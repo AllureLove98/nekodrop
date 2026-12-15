@@ -1,0 +1,9 @@
+[package]
+name = "nekodrop-gpui"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+gpui = {version = "0.2.2", default-features = false}
+nekodrop-core.workspace = true
