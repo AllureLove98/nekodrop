@@ -8,6 +8,12 @@
 
 ## Unreleased
 
+## v3.2.3 (Preview / 预览版)
+
+- **AX210 同时上网时，上传和局域网串流快多了**（[#510](https://github.com/zheznanohana/nekodrop/pull/510)、[#88](https://github.com/zheznanohana/nekodrop/issues/88)，感谢 @luna-kaze）：以前发往路由器的数据只能一帧一帧地发，上传只有 11–13 Mbps，串流会卡。现在交给网卡固件聚合发送，实测约 39 Mbps。只影响独立的 AX210。 / **AX210 uploads and LAN streaming are much faster in Concurrent mode** (#510, #88, thanks @luna-kaze): frames to the router went out one at a time, capping uploads at 11–13 Mbps and stuttering streams. The card's firmware now aggregates them; about 39 Mbps was measured. Only the discrete AX210 is affected.
+- **小米互传：同一小米账号的手机发来的文件会按「自动同意接收」直接保存**（[#511](https://github.com/zheznanohana/nekodrop/issues/511)，感谢 @AsheIcey5 的日志）：新的小米互传引擎漏掉了「已通过账号认证」的标记，所以设成「全部」后大多仍要手动点接收。 / **Xiaomi Share: files from a phone on your Xiaomi account follow auto-accept** (#511, thanks @AsheIcey5 for the logs): the new Xiaomi engine dropped the "account verified" mark, so most transfers still asked even with auto-accept set to everyone.
+- **HEIC 转 JPG 不会再覆盖已有的文件**（[#512](https://github.com/zheznanohana/nekodrop/pull/512)，感谢 @charleszhang309）：两张同名照片同时转换时，后一张可能覆盖前一张。 / **HEIC to JPG conversion no longer overwrites existing files** (#512, thanks @charleszhang309): two photos with the same name converted at once could overwrite each other.
+- **链接预览图超过 2 MB 时不再整张下载**（[#514](https://github.com/zheznanohana/nekodrop/pull/514)，感谢 @charleszhang309）。 / **Link preview images over 2 MB are no longer downloaded in full** (#514, thanks @charleszhang309).
 - **联发科 MT7920 可以同时上网和用 AirDrop 了，发送也更快**（[#505](https://github.com/zheznanohana/nekodrop/pull/505)，感谢 @projecthorizon993）：以前这张卡只能按需接管，传文件时会断网。现在可以选「同时上网和 AirDrop」，Wi-Fi 需要是 5 GHz。发给 iPhone 的速度从约 1 MB/s 提高到 7–15 MB/s。 / **MediaTek MT7920 can use Wi-Fi and AirDrop together, and sends faster** (#505, thanks @projecthorizon993): this card used to run on demand only, so the internet dropped while sharing. You can now choose "Wi-Fi and AirDrop together"; the Wi-Fi must be 5 GHz. Sending to an iPhone went from about 1 MB/s to 7–15 MB/s.
 
 ## v3.2.2 (Preview / 预览版)

@@ -29,6 +29,8 @@ Thanks to everyone who contributed code, documentation, and detailed hardware te
 - [@Kaleidoscope-C](https://github.com/Kaleidoscope-C): Intel Wi-Fi 7 BE211 (`8086:E440`, Panther Lake) support with A-MPDU sending on the MLD path, 18+ MB/s measured with an iPhone 16 Pro ([#477](../../../pull/477)).
 - [@Valtarean](https://github.com/Valtarean): MediaTek MT7920 (`14C3:7920`) on-demand support, tested both ways with an iPhone 16 Pro ([#490](../../../pull/490)).
 - [@projecthorizon993](https://github.com/projecthorizon993): MediaTek MT7920 5 GHz Concurrent mode and faster sending ([#505](../../../pull/505)).
+- [@luna-kaze](https://github.com/luna-kaze): faster AX210 uploads in Concurrent mode by letting the firmware negotiate TX Block Ack ([#510](../../../pull/510)).
+- [@charleszhang309](https://github.com/charleszhang309): safer HEIC conversion and bounded link-preview downloads ([#512](../../../pull/512), [#514](../../../pull/514)).
 - [@GUOLTAI](https://github.com/GUOLTAI): a thorough investigation of Apple ID -22410 that found a stale ADI left by an old iTunes as the cause ([#244](../../../issues/244)), and a quick warning to everyone not to run the commands in a malicious comment.
 - [@leod86](https://github.com/leod86): experimental Intel AX211 on Meteor Lake (`8086:7E40`, Ma + GF) support and real-hardware two-way verification ([#246](../../../pull/246)).
 - [@jebhi](https://github.com/jebhi): automatically copying received AirDrop plain text and Apple Notes to the clipboard ([#248](../../../pull/248)).
