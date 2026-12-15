@@ -126,6 +126,7 @@ impl HardwareBackend for MockHardwareBackend {
         self.record("radio-state");
         self.record("windows-mac");
         Native {
+            current_denied: false,
             current: self.state().current.clone(),
             saved: vec![SavedProfile {
                 ssid: "Home".into(),

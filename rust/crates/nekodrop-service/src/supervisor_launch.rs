@@ -94,6 +94,9 @@ impl Supervisor {
                 }
                 if concurrent {
                     s.rt.known.import_profiles(data.saved);
+                    if data.current_denied {
+                        s.note("Wi-Fi: Windows denied access to the current network (5); enable Location services in Settings > Privacy & security > Location");
+                    }
                     if wired {
                         s.note("Wi-Fi: a wired connection is up; not joining a saved network on its own");
                     } else if !s.rt.user_off && !s.rt.manual {
@@ -144,10 +147,10 @@ impl Supervisor {
                             .iter()
                             .any(|k| k.auto_connect && k.has_key())
                         {
-                            s.note("Wi-Fi: Windows Wi-Fi is not connected; scanning saved networks");
+                            s.note("Wi-Fi: no current network available; scanning saved networks");
                             s.rt.pending_scan = Some(String::new())
                         } else {
-                            s.note("Wi-Fi: Windows Wi-Fi is not connected; AirDrop runs without it");
+                            s.note("Wi-Fi: no current network available; AirDrop runs without it");
                         }
                     }
                 }

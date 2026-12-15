@@ -73,6 +73,7 @@ pub enum Gateway {
     Alive(std::net::Ipv4Addr),
 }
 pub struct Native {
+    pub current_denied: bool,
     pub current: Option<WlanNetwork>,
     pub saved: Vec<SavedProfile>,
     pub mac: Option<String>,
