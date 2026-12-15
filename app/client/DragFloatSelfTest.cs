@@ -259,6 +259,10 @@ static class DragFloatSelfTest
         Check(twins.Poll([liveAir], protoSettings, t0).Count == 0 && twins.IsWaiting, "wait for fresh discovery");
         liveAir.ClearStale();
         Check(twins.Poll([liveAir], protoSettings, t0).Count == 1, "a fresh selection can dispatch again");
+        twins.Start([targets[0]], t0);
+        busyTwin.MarkStale();
+        Check(twins.Poll([busyTwin, liveAir], protoSettings, t0).Single() == liveAir,
+            "a stale address cannot block a fresh receiver");
         var ready0 = auto.Poll([liveAir], protoSettings, t0);
         Check(ready0.Count == 1 && ready0[0].Id == "air-1", "online default device dispatches immediately");
         Check(auto.IsWaiting && auto.Pending.Count == 1 && auto.Pending[0].Key == "ls:1", "offline enabled default device enters wait queue");

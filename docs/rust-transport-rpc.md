@@ -56,6 +56,13 @@ as discovery before the engine sends file metadata, a preview or a URL.
 A mismatch fails with `receiver_changed`. Restart discovery and ask the user
 to select again. Never substitute a display name or a saved network address.
 
+A new port at the same address retires the old handle before a fresh
+`/Discover`. If two addresses present the same leaf certificate, the latest
+mDNS announcement wins. A `peer_gone` with `superseded: true` lets a client
+remove the old idle row immediately. Use the new event for future selections.
+A pending send can follow a new endpoint with the original certificate before
+acceptance. No name-based retry is performed.
+
 Legacy callers can still pass `data.id`, which selects the current peer at
 dispatch time. Older workers omit `targetId`. If preserving a prior selection
 is required, stop when it is missing. The handle protects continuity after

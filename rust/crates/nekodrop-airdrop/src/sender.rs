@@ -438,7 +438,7 @@ pub async fn receiver_identity(
 }
 
 pub struct SendWatch {
-    receiver: CertificateDer<'static>,
+    pub(crate) receiver: CertificateDer<'static>,
     events: Arc<Events>,
     pub key: String,
     pub total: u64,

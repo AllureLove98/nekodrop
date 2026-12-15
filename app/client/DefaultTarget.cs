@@ -199,7 +199,7 @@ internal sealed class DefaultAutoDispatch
         var ready = new List<Device>();
         if (!_sessionActive) return ready;
 
-        var live = liveDevices.Where(d => !d.ForAsk).ToList();
+        var live = liveDevices.Where(d => !d.ForAsk && !d.Stale).ToList();
         _pending.Clear();
         _disabled.Clear();
 
