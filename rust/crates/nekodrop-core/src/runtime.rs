@@ -61,16 +61,36 @@ pub struct CoreRuntime {
     tasks: Tasks,
     service: Option<ServiceLink>,
     listener: Option<JoinHandle<()>>,
+    event_listener: Option<JoinHandle<()>>,
 }
 
 impl CoreRuntime {
     /// Production startup runs inside Tokio. Offline initialization needs no service.
     pub fn open() -> io::Result<Self> {
+        Self::open_desktop(false)
+    }
+
+    /// Starts an in-process `CoreRuntime` for desktop or headless use.
+    /// When `announce` is `true`, `ServiceLink` sends `{"do":"client-open"}` on connect.
+    pub fn open_desktop(announce: bool) -> io::Result<Self> {
         let mut runtime = Self::new(AppPaths::discover()?, Vec::new());
-        let service = ServiceLink::observe_default();
+        let service = if announce {
+            ServiceLink::connect_default()
+        } else {
+            ServiceLink::observe_default()
+        };
         runtime.listen(service.subscribe_state());
+        runtime.listen_service_events(service.subscribe_events());
         runtime.service = Some(service);
         Ok(runtime)
+    }
+
+    pub fn service_link(&self) -> Option<&ServiceLink> {
+        self.service.as_ref()
+    }
+
+    pub fn paths(&self) -> &AppPaths {
+        &self.paths
     }
 
     pub fn new(paths: AppPaths, specs: Vec<ProtocolSpec>) -> Self {
@@ -95,7 +115,30 @@ impl CoreRuntime {
             tasks: Tasks::default(),
             service: None,
             listener: None,
+            event_listener: None,
         }
+    }
+
+    fn listen_service_events(&mut self, mut rx: broadcast::Receiver<Value>) {
+        let events = self.events.clone();
+        self.event_listener = Some(tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(frame) => {
+                        let ev_name = frame
+                            .get("event")
+                            .and_then(Value::as_str)
+                            .unwrap_or("event");
+                        let _ = events.send(json!({
+                            "event": format!("service.{ev_name}"),
+                            "data": frame,
+                        }));
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }));
     }
 
     fn listen(&mut self, mut states: watch::Receiver<Option<Value>>) {
@@ -416,6 +459,10 @@ impl CoreRuntime {
             listener.abort();
             let _ = listener.await;
         }
+        if let Some(ev_listener) = self.event_listener.take() {
+            ev_listener.abort();
+            let _ = ev_listener.await;
+        }
         self.hosts.lock().unwrap().protocols.shutdown();
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
         for task in tasks {
@@ -431,6 +478,9 @@ impl Drop for CoreRuntime {
     fn drop(&mut self) {
         if let Some(listener) = &self.listener {
             listener.abort();
+        }
+        if let Some(ev_listener) = &self.event_listener {
+            ev_listener.abort();
         }
         let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         hosts.protocols.shutdown();

@@ -1,8 +1,13 @@
 # Architecture overview
 
+## Desktop migration branch
+
+The installed client is the Rust binary in `rust/crates/nekodrop-desktop`. It embeds CoreRuntime rather than launching the CLI. A dedicated Win32 STA in `nekodrop-win-shell` owns the tray, shortcuts and drag panels. Tauri 2 creates WebView2 windows on demand from the embedded `ui/dist` bundle. Hidden windows are destroyed after 45 seconds unless reopened or warm standby is enabled. The system service still owns the adapter. The .NET SDK is for third-party developers, not a desktop dependency.
+
+
 English · [简体中文](ARCHITECTURE.zh-CN.md) · [Back to README](readme/README.en.md) · [How it works](HOW-IT-WORKS.md)
 
-This is the **current architecture** of nekodrop `v3.1.11`. The Windows client handles interaction, Rust engines transfer files, and a separate Rust service manages the network adapter. Built-in protocols use neither Python nor a fallback engine.
+This is the **current architecture** of nekodrop `v3.2.3`. The Windows client handles interaction, Rust engines transfer files, and a separate Rust service manages the network adapter. Built-in protocols use neither Python nor a fallback engine.
 
 ```mermaid
 flowchart TB
@@ -22,7 +27,7 @@ flowchart TB
         Sources["Sources you add<br/>Any module or catalog repository (not reviewed)"]
     end
 
-    subgraph Client["User Session · nekodrop.exe (C# WPF)"]
+    subgraph Client["User Session · nekodrop.exe (Rust · Tauri 2)"]
         direction TB
         UI["User Interface<br/>Radar / List / Grid · Tray · Explorer Menu · Finder Window · Toasts"]
         Modules["Module Layer (one plugin.json format)<br/>Settings → Plugins: nekodrop's own modules on/off (modules.json)<br/>Settings → Store: install · update · from file · submit"]
@@ -38,7 +43,7 @@ flowchart TB
                 HwEng["Huawei Share (Rust)<br/>CoAP · DFile"]
             end
             MiEng["Xiaomi Share (Rust)<br/>Account Lyra both ways · QR fallback"]
-            Plugins["Third-Party Modules (PluginHost)<br/>Own process · JSON lines<br/>Enforced permissions · Own settings"]
+            Plugins["Third-Party Modules (nekodrop-plugin-host.exe)<br/>Own process · JSON lines<br/>Enforced permissions · Own settings"]
         end
         UI --- Modules
         UI --- Relay
@@ -108,7 +113,7 @@ The five radio backends are alternatives. The service selects one for the chipse
 
 ## How do plugins fit in?
 
-Built-in modules and third-party plugins share the `plugin.json` format. `PluginHost` starts third-party plugins in separate processes, exchanges JSON Lines messages, and enforces manifest permissions. The client verifies the signed [official store](https://github.com/zheznanohana/nekodrop-store) index and flags unreviewed sources. See the [module guide](MODULE-GUIDE.md) and [plugin specification](PLUGINS.md).
+Built-in modules and third-party plugins share the `plugin.json` format. `nekodrop-plugin-host.exe` starts third-party plugins in separate processes, exchanges JSON Lines messages, and enforces manifest permissions. The client verifies the signed [official store](https://github.com/zheznanohana/nekodrop-store) index and flags unreviewed sources. See the [module guide](MODULE-GUIDE.md) and [plugin specification](PLUGINS.md).
 
 ## Implementation and testing
 

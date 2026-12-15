@@ -1,0 +1,1020 @@
+use super::*;
+use nekodrop_core::{
+    default_target::{DefaultDevices, DefaultTarget},
+    device_roster::{DeviceRoster, PeerDevice, TransferRequest},
+    history::{TransferHistory, TransferRecord},
+    settings::Settings,
+    xiaomi_pairing::XiaomiSharePairing,
+};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+use uuid::Uuid;
+
+// One meter per transfer; use monotonic time and the original WPF smoothing.
+#[derive(Default)]
+struct Meter {
+    previous: Option<(Instant, u64)>,
+    rate: Option<f64>,
+    done: u64,
+}
+impl Meter {
+    fn update(&mut self, bytes: u64, now: Instant) {
+        if bytes < self.done {
+            *self = Self::default();
+        }
+        self.done = bytes;
+        let (last, base) = *self.previous.get_or_insert((now, bytes));
+        let dt = now.saturating_duration_since(last).as_secs_f64();
+        if dt >= 0.25 && bytes > base {
+            let current = (bytes - base) as f64 / dt;
+            self.rate = Some(self.rate.map_or(current, |old| old * 0.65 + current * 0.35));
+            self.previous = Some((now, bytes));
+        }
+    }
+    fn label(&self, mut base: String, enabled: bool) -> String {
+        if enabled {
+            if let Some(bps) = self.rate.filter(|v| *v >= 1024.) {
+                let (divisor, unit) = if bps >= 1048576. {
+                    (1048576., "MB/s")
+                } else {
+                    (1024., "KB/s")
+                };
+                base.push_str(&format!(" · {:.1} {unit}", bps / divisor));
+            }
+        }
+        base
+    }
+}
+fn percent(key: &str, progress: f64) -> String {
+    L::t(key).replace("{0:P0}", &format!("{:.0}%", progress * 100.))
+}
+fn outgoing_records(
+    peer: &str,
+    files: Vec<String>,
+    status: &str,
+    error: &str,
+    transferred: u64,
+) -> Vec<TransferRecord> {
+    use nekodrop_core::media_and_folders::SendRules;
+    let make = || TransferRecord {
+        direction: "sent".into(),
+        peer: peer.to_owned(),
+        status: status.to_owned(),
+        error: error.to_owned(),
+        ..Default::default()
+    };
+    if files.iter().all(|v| TransferHistory::is_web_url(v)) {
+        return files
+            .into_iter()
+            .map(|url| TransferRecord {
+                name: TransferHistory::short_url_label(&url),
+                url,
+                ..make()
+            })
+            .collect();
+    }
+    let first = SendRules::name(&files[0]);
+    let name = if files.len() == 1 {
+        first
+    } else {
+        L::f("send.summary", &[&first, &files.len(), &(files.len() - 1)])
+    };
+    let bytes = files
+        .iter()
+        .filter_map(|path| std::fs::metadata(path).ok())
+        .filter(|m| m.is_file())
+        .fold(0u64, |sum, m| sum.saturating_add(m.len()));
+    vec![TransferRecord {
+        name,
+        paths: files,
+        bytes: if bytes == 0 { transferred } else { bytes },
+        ..make()
+    }]
+}
+
+struct Outgoing {
+    device: String,
+    items: Vec<String>,
+    progress: f64,
+    armed: Option<Instant>,
+    meter: Meter,
+}
+struct Incoming {
+    protocol: String,
+    what: String,
+    total: u64,
+    progress: f64,
+    meter: Meter,
+    receiving: bool,
+    token: String,
+}
+#[derive(Default)]
+pub(super) struct Transfers {
+    peers: Vec<PeerDevice>,
+    stale: HashMap<String, Instant>,
+    outgoing: HashMap<String, Outgoing>,
+    outcomes: HashMap<String, String>,
+    incoming: HashMap<String, Incoming>,
+    workers: HashSet<String>,
+    looking: Option<Instant>,
+    pairing: XiaomiSharePairing,
+    pub pulse: u64,
+    pub batch: u64,
+    last_batch: Option<Instant>,
+    defaults: Option<nekodrop_core::default_target::DefaultAutoDispatch>,
+    pub auto_status: Value,
+}
+fn field<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or_default()
+}
+fn family(protocol: &str) -> &str {
+    match protocol {
+        "mta" => "mta2",
+        "huaweishare" => "huawei",
+        p => p,
+    }
+}
+fn worker(protocol: &str) -> &str {
+    match protocol {
+        "mta2" => "mta",
+        "huawei" => "huaweishare",
+        p => p,
+    }
+}
+
+fn describe(msg: &Value) -> String {
+    let n = msg["files"].as_array().map_or(0, Vec::len);
+    let links = msg["links"].as_u64().unwrap_or_default();
+    if links > 0 {
+        L::f("what.links", &[&links])
+    } else if n > 0 {
+        L::f("what.files", &[&n])
+    } else {
+        L::t("what.some")
+    }
+}
+fn record(core: &CoreRuntime, item: TransferRecord) -> Result<(), String> {
+    let mut items = core.history();
+    items.insert(0, item);
+    core.save_history(&items).map_err(err)
+}
+impl Transfers {
+    pub fn cancel_defaults(&mut self) {
+        self.batch = self.batch.wrapping_add(1);
+        self.defaults = None;
+        self.auto_status = Value::Null;
+    }
+    pub fn merge_batch(&mut self, staged: &mut Vec<String>, paths: Vec<String>) {
+        self.cancel_defaults();
+        if !self
+            .last_batch
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
+            staged.clear();
+        }
+        self.last_batch = Some(Instant::now());
+        for item in paths {
+            if !staged.contains(&item) {
+                staged.push(item);
+            }
+        }
+    }
+    pub fn poll_defaults(&mut self, d: &Desktop, batch: u64) -> bool {
+        if self.batch != batch {
+            return false;
+        }
+        let Ok(s) = d.core.settings() else {
+            return false;
+        };
+        let targets = DefaultDevices::load(&s.default_devices);
+        let files = d.staged.lock().unwrap().clone();
+        if targets.is_empty() || files.is_empty() {
+            self.cancel_defaults();
+            return false;
+        }
+        let now = Instant::now();
+        let session = self.defaults.get_or_insert_with(|| {
+            let mut a = nekodrop_core::default_target::DefaultAutoDispatch::new();
+            a.start(&targets, now, None);
+            a
+        });
+        if session.targets() != targets.as_slice() {
+            self.cancel_defaults();
+            return false;
+        }
+        let peers = self
+            .peers
+            .iter()
+            .filter(|p| !self.stale.contains_key(&p.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        let ready = session.poll(&peers, &s, now);
+        let waiting = session.is_waiting();
+        let pending = session
+            .pending()
+            .iter()
+            .map(|d| d.name.clone())
+            .collect::<Vec<_>>();
+        let reasons = session
+            .disabled()
+            .iter()
+            .map(|t| DefaultDevices::protocol_blocked_reason(t, &s))
+            .collect::<Vec<_>>();
+        self.auto_status = if waiting || session.timed_out() || !reasons.is_empty() {
+            json!({"phase":if waiting{"waiting"}else if session.timed_out(){"timeout"}else{"blocked"},"pendingNames":pending,"pendingCount":pending.len(),"seconds":session.remaining_seconds(now),"dispatchedCount":session.dispatched_device_ids().len(),"reasons":reasons})
+        } else {
+            Value::Null
+        };
+        if !ready.is_empty() {
+            if let Err(e) = self.send(&d.core, files, ready.into_iter().map(|p| p.id).collect()) {
+                eprintln!("default dispatch: {e}");
+            }
+        }
+        waiting
+    }
+
+    pub fn reconcile(&mut self, core: &CoreRuntime, s: &Settings) {
+        let mut wanted = HashSet::new();
+        for (name, on) in [
+            ("airdrop", s.discoverable),
+            ("mta", s.mta_on),
+            ("localsend", s.local_send_on),
+            ("quickshare", s.quick_share_on),
+            ("huaweishare", s.huawei_share_on),
+            ("xiaomi", s.xiaomi_share_on),
+            ("xiaomi-lyra", s.xiaomi_share_on),
+        ] {
+            if on {
+                wanted.insert(name.to_string());
+            }
+        }
+        if let Some(plugins) = core.plugins(None)["plugins"].as_array() {
+            for item in plugins {
+                let id = field(item, "id");
+                if !s.plugins_off.iter().any(|x| x == id) {
+                    wanted.insert(format!("plugin:{id}"));
+                }
+            }
+        }
+        self.workers.retain(|p| {
+            if wanted.contains(p) {
+                return true;
+            }
+            let _ = core.protocol("protocol.stop", &json!({"protocol":p}));
+            self.peers.retain(|d| worker(&d.protocol) != p);
+            false
+        });
+        for name in wanted {
+            if self.workers.contains(&name) {
+                continue;
+            }
+            match core.protocol(
+                "protocol.start",
+                &json!({"protocol":name,"folder":s.effective_save_folder()}),
+            ) {
+                Ok(_) => {
+                    if self.looking.is_some() {
+                        let _ = core.protocol("protocol.look", &json!({"protocol":name,"on":true}));
+                    }
+                    self.workers.insert(name);
+                }
+                Err(e) => eprintln!("{name}: {e}"),
+            }
+        }
+    }
+    pub fn look(&mut self, core: &CoreRuntime, on: bool) {
+        if self.looking.is_some() == on {
+            return;
+        }
+        self.looking = on.then(Instant::now);
+        for protocol in &self.workers {
+            let _ = core.protocol("protocol.look", &json!({"protocol":protocol,"on":on}));
+        }
+    }
+    pub fn idle(&self) -> bool {
+        self.looking.is_none() && self.incoming.is_empty() && self.outgoing.is_empty()
+    }
+    pub fn is_looking(&self) -> bool {
+        self.looking.is_some()
+    }
+    pub fn sweep(&mut self) -> bool {
+        let secs = match self.looking {
+            None => 600,
+            Some(at) if at.elapsed().as_secs() < 20 => 20,
+            _ => 5,
+        };
+        let before = self.peers.len();
+        self.peers.retain(|p| {
+            p.busy
+                || p.ask.is_some()
+                || !self
+                    .stale
+                    .get(&p.id)
+                    .is_some_and(|t| t.elapsed().as_secs() >= secs)
+        });
+        self.stale
+            .retain(|id, _| self.peers.iter().any(|p| &p.id == id));
+        self.outcomes
+            .retain(|id, _| self.peers.iter().any(|p| p.id == *id));
+        let mut changed = self.peers.len() != before;
+        for send in self.outgoing.values_mut() {
+            if send.armed.is_some_and(|t| t.elapsed().as_secs() >= 3) {
+                send.armed = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+    pub fn targets(&self, s: &Settings) -> Vec<Value> {
+        DefaultDevices::load(&s.default_devices)
+            .iter()
+            .map(|t| {
+                json!({"id":t.key,"name":t.name,"protocol":t.protocol,
+            "present":self.peers.iter().any(|d|t.matches(d)&&!self.stale.contains_key(&d.id))})
+            })
+            .collect()
+    }
+    pub fn devices(&self, s: &Settings) -> Vec<Value> {
+        let defaults = DefaultDevices::load(&s.default_devices);
+        self.peers.iter().map(|p|{
+            let send=self.outgoing.values().find(|v|v.device==p.id);
+            let pct=send.map_or(if p.state=="sent"{1.}else{0.},|v|v.progress);
+            let ask=p.ask.as_ref().and_then(|a|{
+                let info=self.incoming.get(&a.id)?;
+                Some(json!({"id":a.id,"sender":a.sender,"model":a.model,"what":info.what,
+                    "wants":L::f("ask.wants",&[&info.what]),"peerId":a.peer_id,"peerAddress":a.peer_address,
+                    "status":if info.receiving {
+                        let text=if info.total>0{percent("req.receivingPct",info.progress)}else{L::t("req.receiving")};
+                        info.meter.label(text,s.show_transfer_speed)
+                    }else{L::t("req.waiting")},"progress":info.progress,
+                    "receiving":info.receiving,"receiveProgressKnown":info.total>0,"totalBytes":info.total}))
+            });
+            let model=p.model.to_lowercase();
+            let kind=if model.contains("pad")||model.contains("tablet"){"tablet"}else if model.contains("book")||model.contains("laptop"){"laptop"}
+                else if model.contains("desktop")||model.contains("windows")||model.contains("imac"){"desktop"}else{"phone"};
+            let status=match p.state.as_str(){
+                "sending"|"finishing"=>send.map_or_else(||percent("send.sending",pct),|v|v.meter.label(percent("send.sending",pct),s.show_transfer_speed&&p.state=="sending")),
+                "asking"|"sent"|"declined"|"cancelled"=>L::t(&format!("send.{}",p.state)),
+                "failed"|"partial"=>self.outcomes.get(&p.id).cloned().unwrap_or_else(||L::t("send.failedTitle")),
+                _=>String::new()
+            };
+            json!({"id":p.id,"name":p.name,"model":p.model,"protocol":p.protocol,"address":p.address,
+                "protocolLabel":DefaultTarget::protocol_label(&p.protocol),"isMta":p.protocol=="mta2","unsupported":false,
+                "deviceKind":kind,"artIconUrl":null,"status":status,"progress":pct,"busy":p.busy,
+                "stale":self.stale.contains_key(&p.id),"confirmCancel":send.is_some_and(|v|v.armed.is_some()),
+                "isDefault":DefaultDevices::contains(&defaults,p),"canCancel":p.busy,"state":p.state,"ask":ask,"forAsk":p.for_ask})
+        }).collect()
+    }
+    pub fn pending_token(&self, token: &str) -> Option<String> {
+        self.incoming
+            .iter()
+            .find(|(_, req)| req.token == token && !req.receiving)
+            .map(|(id, _)| id.clone())
+    }
+    fn clear_request(&mut self, id: &str) {
+        self.incoming.remove(id);
+        for p in &mut self.peers {
+            if p.ask.as_ref().is_some_and(|a| a.id == id) {
+                p.ask = None;
+            }
+        }
+        self.peers.retain(|p| !p.for_ask || p.ask.is_some());
+    }
+    pub fn event(&mut self, core: &CoreRuntime, frame: &Value) -> Result<bool, String> {
+        let protocol = field(frame, "protocol");
+        let msg = &frame["data"];
+        let id = field(msg, "id");
+        let event = field(msg, "event");
+        if id.is_empty() && event != "pairing_ready" {
+            return Ok(false);
+        }
+        match event {
+            "peer" => {
+                self.stale.remove(id);
+                let index = self
+                    .peers
+                    .iter()
+                    .position(|p| p.id == id)
+                    .unwrap_or_else(|| {
+                        self.peers
+                            .push(PeerDevice::new(id, field(msg, "name"), family(protocol)));
+                        self.peers.len() - 1
+                    });
+                let p = &mut self.peers[index];
+                if worker(&p.protocol) != protocol {
+                    return Ok(false);
+                }
+                p.name = field(msg, "name").into();
+                p.model = field(msg, "model").into();
+                p.address = field(msg, "address").into();
+                DeviceRoster::adopt(&mut self.peers, index);
+            }
+            "peer_gone" => {
+                if self
+                    .peers
+                    .iter()
+                    .any(|p| p.id == id && worker(&p.protocol) == protocol)
+                {
+                    self.stale.insert(id.into(), Instant::now());
+                }
+            }
+            "pairing_ready" if protocol == "xiaomi" => {
+                self.pairing.ready(
+                    field(msg, "address"),
+                    msg["port"]
+                        .as_u64()
+                        .and_then(|v| v.try_into().ok())
+                        .unwrap_or_default(),
+                );
+            }
+            "asked" => {
+                let sender = msg["sender"].as_str().unwrap_or("NekoDrop");
+                let model = field(msg, "model");
+                let mut what = describe(msg);
+                if protocol == "quickshare" {
+                    let pin = field(msg, "pin");
+                    if pin.len() != 4 || !pin.bytes().all(|c| c.is_ascii_digit()) {
+                        core.protocol(
+                            "transfer.answer",
+                            &json!({"protocol":protocol,"id":id,"accept":false}),
+                        )?;
+                        return Ok(false);
+                    }
+                    what.push_str(" · ");
+                    what.push_str(&L::f("qs.pin", &[&pin]));
+                }
+                let s = core.settings().map_err(err)?;
+                let key = format!("{sender}|{model}");
+                let trusted = protocol == "xiaomi-lyra" && msg["trusted"] == true;
+                let remembered = protocol == "airdrop" && s.always_accept.contains(&key);
+                let waits = msg["waits"] != false;
+                let auto = if protocol == "localsend" {
+                    s.auto_accept_mode == "everyone"
+                } else {
+                    (protocol == "airdrop" || trusted)
+                        && (!waits
+                            || s.auto_accept_mode == "everyone"
+                            || (s.auto_accept_mode == "contacts"
+                                && (msg["contact"] == true || trusted))
+                            || remembered)
+                };
+                if waits && auto {
+                    core.protocol(
+                        "transfer.answer",
+                        &json!({"protocol":protocol,"id":id,"accept":true}),
+                    )?;
+                }
+                let token = Uuid::new_v4().to_string();
+                if waits && !auto {
+                    use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
+                    let _ = show_toast(&ToastPayload::Ask {
+                        id: token.clone(),
+                        sender: sender.into(),
+                        what: what.clone(),
+                        protocol: protocol.into(),
+                        hero_image_path: None,
+                        allow_always: protocol == "airdrop",
+                        title_text: if protocol == "airdrop" {
+                            L::f("ask.title", &[&sender])
+                        } else {
+                            L::f("ask.via", &[&sender, &protocol])
+                        },
+                        accept_label: L::t("accept"),
+                        always_accept_label: L::t("accept.always"),
+                        decline_label: L::t("decline"),
+                    });
+                }
+                self.incoming.insert(
+                    id.into(),
+                    Incoming {
+                        protocol: protocol.into(),
+                        what,
+                        total: msg["total"].as_u64().unwrap_or_default(),
+                        progress: 0.,
+                        meter: Meter::default(),
+                        receiving: auto || !waits,
+                        token,
+                    },
+                );
+                DeviceRoster::attach_with_protocol(
+                    &mut self.peers,
+                    family(protocol),
+                    TransferRequest {
+                        id: id.into(),
+                        sender: sender.into(),
+                        model: model.into(),
+                        peer_id: msg["peer"].as_str().map(str::to_owned),
+                        peer_address: msg["address"].as_str().map(str::to_owned),
+                    },
+                );
+                return Ok(waits && !auto);
+            }
+            "incoming" | "answered" => {
+                if let Some(req) = self.incoming.get_mut(id).filter(|r| r.protocol == protocol) {
+                    req.receiving = true;
+                    if let Some(done) = msg["done"].as_u64() {
+                        req.meter.update(done, Instant::now());
+                    }
+                    if let Some(bytes) = msg["total"].as_u64() {
+                        req.total = bytes;
+                    }
+                    if req.total > 0 {
+                        req.progress = (req.meter.done as f64 / req.total as f64).min(1.);
+                    }
+                }
+            }
+            "stored" | "lost" => {
+                let Some(req) = self.incoming.get(id).filter(|r| r.protocol == protocol) else {
+                    return Ok(false);
+                };
+                let sender = self
+                    .peers
+                    .iter()
+                    .filter_map(|p| p.ask.as_ref())
+                    .find(|a| a.id == id)
+                    .map(|r| r.sender.clone())
+                    .unwrap_or_default();
+                if event == "stored" {
+                    let mut paths = Vec::new();
+                    let settings = core.settings().map_err(err)?;
+                    let folder = msg["folder"]
+                        .as_str()
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| settings.effective_save_folder());
+                    for name in msg["names"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                    {
+                        if Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name) {
+                            paths.push(folder.join(name).to_string_lossy().into_owned());
+                        }
+                    }
+                    let url = msg["urls"]
+                        .as_array()
+                        .and_then(|v| v.first())
+                        .and_then(Value::as_str)
+                        .filter(|v| TransferHistory::is_web_url(v))
+                        .unwrap_or_default();
+                    let mut relay = None;
+                    if settings.relay_on && !protocol.starts_with("plugin:") {
+                        use nekodrop_core::relay::Relay;
+                        let rules = Relay::working(&Relay::load(&settings.relay_rules), &settings);
+                        let source = self
+                            .peers
+                            .iter()
+                            .filter_map(|p| p.ask.as_ref())
+                            .find(|a| a.id == id)
+                            .and_then(|a| a.peer_id.as_deref());
+                        if let Some(target) =
+                            Relay::target_for(&rules, family(protocol), source, &sender)
+                        {
+                            relay = self
+                                .peers
+                                .iter()
+                                .find(|d| {
+                                    target.is_device(d)
+                                        && !d.for_ask
+                                        && !self.stale.contains_key(&d.id)
+                                })
+                                .map(|d| d.id.clone());
+                        }
+                    }
+                    // Never move, convert or forward files outside the configured receive directory.
+                    let trusted_dir = folder.canonicalize().is_ok_and(|path| {
+                        Some(path) == settings.effective_save_folder().canonicalize().ok()
+                    });
+                    if trusted_dir && !protocol.starts_with("plugin:") {
+                        let language = if settings.sort_folder_language == "auto" {
+                            L::code()
+                        } else {
+                            &settings.sort_folder_language
+                        };
+                        for file in &mut paths {
+                            let source = PathBuf::from(&file);
+                            if !source.is_file() || source.is_symlink() {
+                                continue;
+                            }
+                            let converted = if settings.auto_convert_heic
+                                && source
+                                    .extension()
+                                    .is_some_and(|s| s.eq_ignore_ascii_case("heic"))
+                            {
+                                nekodrop_media::heic::try_convert_heic_to_jpg(&source).ok()
+                            } else {
+                                None
+                            };
+                            let mut group = vec![source.clone()];
+                            if let Some(path) = converted {
+                                group.push(path);
+                            }
+                            if settings.sort_received_files && relay.is_none() && url.is_empty() {
+                                nekodrop_core::receive_sort::organize(
+                                    &folder, &source, &mut group, false, None, language,
+                                );
+                            }
+                            if let Some(path) = group.last() {
+                                *file = path.to_string_lossy().into_owned();
+                            }
+                        }
+                    }
+                    if settings.auto_copy_received_text && !url.is_empty() {
+                        let _ = clipboard::set_clipboard_text(url);
+                    }
+                    let forward = if trusted_dir {
+                        paths
+                            .iter()
+                            .filter(|p| Path::new(p).is_file() && !Path::new(p).is_symlink())
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![]
+                    };
+                    let name = paths
+                        .first()
+                        .and_then(|p| Path::new(p).file_name())
+                        .and_then(|p| p.to_str())
+                        .unwrap_or(&req.what)
+                        .to_string();
+                    let item = TransferRecord {
+                        peer: sender,
+                        name,
+                        paths,
+                        url: url.into(),
+                        bytes: req.total,
+                        ..Default::default()
+                    };
+                    record(core, item.clone())?;
+                    use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
+                    let _ = show_toast(&ToastPayload::Received {
+                        id: item.id.clone(),
+                        title: L::f(
+                            if item.is_link() {
+                                "done.receivedLink"
+                            } else {
+                                "done.received"
+                            },
+                            &[&item.peer],
+                        ),
+                        body: if item.is_link() {
+                            item.url.clone()
+                        } else {
+                            item.name.clone()
+                        },
+                        folder: folder.clone(),
+                        record_id: Some(item.id),
+                        hero_image_path: None,
+                        is_link: !url.is_empty(),
+                        batch_id: None,
+                        subtitle: None,
+                        open_link_label: L::t("toast.openLink"),
+                        copy_link_label: L::t("toast.copyLink"),
+                        copy_label: L::t("toast.copy"),
+                        open_folder_label: L::t("main.openFolder"),
+                    });
+                    self.pulse += 1;
+                    if let Some(target) = relay {
+                        let items = if !url.is_empty() {
+                            vec![url.to_owned()]
+                        } else {
+                            forward
+                        };
+                        if !items.is_empty() {
+                            if let Err(e) = self.send(core, items, vec![target]) {
+                                eprintln!("relay: {e}");
+                            }
+                        }
+                    }
+                }
+                self.clear_request(id);
+            }
+            "send" => {
+                let Some(send) = self.outgoing.get_mut(id) else {
+                    return Ok(false);
+                };
+                let Some(p) = self
+                    .peers
+                    .iter_mut()
+                    .find(|p| p.id == send.device && worker(&p.protocol) == protocol)
+                else {
+                    return Ok(false);
+                };
+                let state = field(msg, "state");
+                if let Some(done) = msg["done"].as_u64().or_else(|| msg["sent"].as_u64()) {
+                    if state == "sending" {
+                        send.meter.update(done, Instant::now());
+                    } else {
+                        send.meter.done = done;
+                    }
+                    if let Some(total) = msg["total"].as_u64().filter(|n| *n > 0) {
+                        send.progress = (done as f64 / total as f64).min(1.);
+                    }
+                }
+                p.state = if state == "done" { "sent" } else { state }.into();
+                if matches!(
+                    p.state.as_str(),
+                    "sent" | "declined" | "failed" | "cancelled"
+                ) {
+                    p.busy = false;
+                    let send = self.outgoing.remove(id).expect("active transfer");
+                    let count = send.items.len();
+                    let indices = if p.state == "sent" && msg["allFilesSent"] == false {
+                        msg["sentItems"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_u64).collect::<HashSet<_>>())
+                    } else {
+                        None
+                    };
+                    let mut ok = Vec::new();
+                    let mut missed = Vec::new();
+                    for (index, file) in send.items.into_iter().enumerate() {
+                        if indices
+                            .as_ref()
+                            .is_some_and(|items| !items.contains(&(index as u64)))
+                        {
+                            missed.push(file)
+                        } else {
+                            ok.push(file)
+                        }
+                    }
+                    let mut batch = Vec::new();
+                    if !missed.is_empty() {
+                        self.outcomes
+                            .insert(p.id.clone(), L::f("send.partial", &[&ok.len(), &count]));
+                        p.state = "partial".into();
+                        batch.extend(outgoing_records(&p.name, ok, "done", "", send.meter.done));
+                        batch.extend(outgoing_records(
+                            &p.name,
+                            missed,
+                            "failed",
+                            &L::t("send.notDelivered"),
+                            0,
+                        ));
+                    } else {
+                        let reason = field(msg, "reason");
+                        if p.state == "failed" {
+                            let key =
+                                nekodrop_core::media_and_folders::SendRules::failure_status_key(
+                                    reason,
+                                );
+                            let text = if key == "send.genericFailure" {
+                                if reason.is_empty() {
+                                    L::t("send.failedTitle")
+                                } else {
+                                    L::t("send.failed") + reason
+                                }
+                            } else {
+                                L::t("send.failed") + &L::t(key)
+                            };
+                            self.outcomes.insert(p.id.clone(), text);
+                        }
+                        let status = if p.state == "sent" { "done" } else { &p.state };
+                        batch.extend(outgoing_records(
+                            &p.name,
+                            ok,
+                            status,
+                            reason,
+                            send.meter.done,
+                        ));
+                    }
+                    batch.extend(core.history());
+                    core.save_history(&batch).map_err(err)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(false)
+    }
+    fn send(
+        &mut self,
+        core: &CoreRuntime,
+        files: Vec<String>,
+        devices: Vec<String>,
+    ) -> Result<(), String> {
+        if files.is_empty() {
+            return Err("empty payload".into());
+        }
+        let urls = files.iter().all(|item| TransferHistory::is_web_url(item));
+        if devices.is_empty() {
+            return Err("no recipients".into());
+        }
+        let mut errors = vec![];
+        for key in devices {
+            let Some(p) = self
+                .peers
+                .iter_mut()
+                .find(|p| p.id == key && !p.busy && !p.for_ask)
+            else {
+                errors.push(key);
+                continue;
+            };
+            let id = Uuid::new_v4().to_string();
+            let payload = if urls { "urls" } else { "files" };
+            match core.protocol(
+                "transfer.send",
+                &json!({"protocol":worker(&p.protocol),"id":id,"peer":p.id,(payload):files}),
+            ) {
+                Ok(_) => {
+                    p.busy = true;
+                    self.outcomes.remove(&key);
+                    p.state = "asking".into();
+                    self.outgoing.insert(
+                        id,
+                        Outgoing {
+                            device: key,
+                            items: files.clone(),
+                            progress: 0.,
+                            armed: None,
+                            meter: Meter::default(),
+                        },
+                    );
+                }
+                Err(e) => {
+                    p.state = "failed".into();
+                    self.outcomes
+                        .insert(key, L::t("send.failed") + &e.to_string());
+                    errors.push(format!("{}: {e}", p.name));
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
+        }
+        Ok(())
+    }
+    pub fn command(&mut self, d: &Desktop, cmd: &str, a: &Value) -> Reply {
+        let core = &d.core;
+        let device = field(a, "deviceId");
+        match cmd {
+            "dismiss_default_dispatch" => self.cancel_defaults(),
+            "send_to_devices" => {
+                self.cancel_defaults();
+                let files: Vec<String> = if a["files"].is_null() {
+                    d.staged.lock().unwrap().clone()
+                } else {
+                    serde_json::from_value(a["files"].clone()).map_err(err)?
+                };
+                let devices = serde_json::from_value(a["deviceIds"].clone()).map_err(err)?;
+                self.send(core, files, devices)?;
+            }
+            "arm_or_cancel_transfer" => {
+                if let Some((id, send)) = self.outgoing.iter_mut().find(|(_, s)| s.device == device)
+                {
+                    if send.armed.is_some_and(|at| at.elapsed().as_secs() < 3) {
+                        let p = self
+                            .peers
+                            .iter()
+                            .find(|p| p.id == device)
+                            .ok_or("unknown device")?;
+                        core.protocol(
+                            "transfer.cancel",
+                            &json!({"protocol":worker(&p.protocol),"id":id}),
+                        )?;
+                        send.armed = None;
+                    } else {
+                        send.armed = Some(Instant::now());
+                    }
+                }
+            }
+            "disarm_all_cancels" => {
+                for send in self.outgoing.values_mut() {
+                    send.armed = None;
+                }
+            }
+            "answer_request" => {
+                let id = field(a, "requestId");
+                let request = self.incoming.get_mut(id).ok_or("offer expired")?;
+                let accept = a["accept"] == true;
+                core.protocol(
+                    "transfer.answer",
+                    &json!({"protocol":request.protocol,"id":id,"accept":accept}),
+                )?;
+                if accept {
+                    request.receiving = true;
+                    if request.protocol == "airdrop" && a["alwaysAccept"] == true {
+                        if let Some(ask) = self
+                            .peers
+                            .iter()
+                            .filter_map(|p| p.ask.as_ref())
+                            .find(|r| r.id == id)
+                        {
+                            let mut names = core.settings().map_err(err)?.always_accept;
+                            let key = format!("{}|{}", ask.sender, ask.model);
+                            if !names.contains(&key) {
+                                names.push(key);
+                                core.update_settings(&json!({"AlwaysAccept":names}))
+                                    .map_err(err)?;
+                            }
+                        }
+                    }
+                } else {
+                    self.clear_request(id);
+                }
+            }
+            "toggle_default_device" => {
+                let p = self
+                    .peers
+                    .iter()
+                    .find(|p| p.id == device)
+                    .ok_or("unknown device")?;
+                let mut defaults =
+                    DefaultDevices::load(&core.settings().map_err(err)?.default_devices);
+                let added = DefaultDevices::toggle(&mut defaults, p);
+                core.update_settings(&json!({"DefaultDevices":DefaultDevices::save(&defaults)}))
+                    .map_err(err)?;
+                return Ok(json!(added));
+            }
+            "set_default_targets" => {
+                let targets = a["targets"]
+                    .as_array()
+                    .ok_or("targets required")?
+                    .iter()
+                    .map(|v| {
+                        DefaultTarget::new(field(v, "protocol"), field(v, "id"), field(v, "name"))
+                    })
+                    .collect::<Vec<_>>();
+                core.update_settings(&json!({"DefaultDevices":DefaultDevices::save(&targets)}))
+                    .map_err(err)?;
+            }
+            "xiaomi_pairing_info" => {
+                if self.pairing.pairing().is_none() {
+                    core.protocol(
+                        "protocol.start",
+                        &json!({"protocol":"xiaomi","qrPreview":true}),
+                    )?;
+                    return Ok(json!({"ip":"","port":0,"ssid":"","ready":false,"qrDataUrl":""}));
+                }
+                self.pairing
+                    .use_name(core.settings().map_err(err)?.device_name);
+                // Only auto-detect on initial load. An empty input is intentional.
+                let ssid = a["ssid"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| XiaomiSharePairing::read_network_hint().ssid);
+                let key = if ssid.is_empty() {
+                    ""
+                } else {
+                    field(a, "networkKey")
+                };
+                let payload = self.pairing.pairing_payload(&ssid, key)?;
+                let info = self.pairing.pairing().ok_or("not ready")?;
+                return Ok(
+                    json!({"ip":info.address,"port":info.port,"ssid":ssid,"ready":true,
+                    "qrDataUrl":nekodrop_media::qr::generate_png_data_url(&payload).map_err(err)?}),
+                );
+            }
+            _ => return Err(format!("unknown desktop command: {cmd}")),
+        }
+        Ok(Value::Null)
+    }
+}
+
+#[cfg(test)]
+mod transfer_parity {
+    use super::*;
+    #[test]
+    fn rate_and_partial_completion() {
+        let mut meter = Meter::default();
+        let t = Instant::now();
+        meter.update(0, t);
+        meter.update(1024, t + std::time::Duration::from_millis(100));
+        assert_eq!(meter.label("42%".into(), true), "42%");
+        meter.update(262144, t + std::time::Duration::from_millis(250));
+        assert_eq!(meter.label("42%".into(), true), "42% · 1.0 MB/s");
+        assert_eq!(meter.label("42%".into(), false), "42%");
+        let tmp = tempfile::tempdir().unwrap();
+        let core = CoreRuntime::new(
+            nekodrop_core::persistence::AppPaths::new(tmp.path(), tmp.path()),
+            vec![],
+        );
+        let mut x = Transfers::default();
+        let mut peer = PeerDevice::new("test", "Phone", "airdrop");
+        peer.busy = true;
+        x.peers.push(peer);
+        x.outgoing.insert(
+            "job".into(),
+            Outgoing {
+                device: "test".into(),
+                items: vec!["a.txt".into(), "b.txt".into()],
+                progress: 0.,
+                armed: None,
+                meter: Meter::default(),
+            },
+        );
+        x.event(&core,&json!({"protocol":"airdrop","data":{"event":"send","id":"job","state":"done","allFilesSent":false,"sentItems":[1]}})).unwrap();
+        assert!(x.outgoing.is_empty() && !x.peers[0].busy);
+        assert_eq!(x.peers[0].state, "partial");
+        let history = core.history();
+        assert_eq!(history.len(), 2);
+        assert!(history
+            .iter()
+            .any(|r| r.status == "done" && r.paths == ["b.txt"]));
+        assert!(history
+            .iter()
+            .any(|r| r.status == "failed" && r.paths == ["a.txt"]));
+    }
+}

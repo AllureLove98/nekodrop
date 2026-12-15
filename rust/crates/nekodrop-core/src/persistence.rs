@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Paths shared with the desktop client and atomic per-user JSON storage.
-use crate::settings::Settings;
+use crate::media_and_folders::ReceiveFolders;
+use crate::settings::{Settings, KNOWN_SETTINGS_KEYS};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
@@ -64,7 +65,7 @@ pub struct SettingsRepository(pub PathBuf);
 
 impl SettingsRepository {
     // Keep C#-only and future fields intact. Never overwrite an unreadable document.
-    pub(crate) fn document(&self) -> io::Result<Map<String, Value>> {
+    pub fn document(&self) -> io::Result<Map<String, Value>> {
         match fs::read(&self.0) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
@@ -75,7 +76,18 @@ impl SettingsRepository {
     fn decode(doc: &Map<String, Value>) -> io::Result<Settings> {
         let mut settings: Settings = serde_json::from_value(Value::Object(doc.clone()))?;
         if let Some(folder) = doc.get("CustomSaveFolder").and_then(Value::as_str) {
+            settings.custom_save_folder = Some(folder.to_owned());
             settings.save_folder = folder.to_owned();
+        } else if let Some(folder) = doc.get("SaveFolder").and_then(Value::as_str) {
+            let trimmed = folder.trim();
+            if !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case(
+                    &ReceiveFolders::legacy_default().to_string_lossy(),
+                )
+            {
+                settings.custom_save_folder = Some(folder.to_owned());
+                settings.save_folder = folder.to_owned();
+            }
         }
         settings.apply_legacy_rules();
         Ok(settings)
@@ -85,9 +97,8 @@ impl SettingsRepository {
         Self::decode(&self.document()?)
     }
 
-    // WPF owns additional preferences (theme, shortcuts, etc.). Preserve unknown
-    // keys, but clear legacy and optional keys that it omits when resetting them.
-    pub(crate) fn save_desktop(&self, value: &Value) -> io::Result<Settings> {
+    // Preserve unknown keys, but clear legacy and optional keys omitted on reset.
+    pub fn save_desktop(&self, value: &Value) -> io::Result<Settings> {
         let fields = value
             .as_object()
             .filter(|v| v.contains_key("DeviceName"))
@@ -95,7 +106,7 @@ impl SettingsRepository {
                 io::Error::new(io::ErrorKind::InvalidInput, "expected desktop settings")
             })?;
         let mut doc = self.document()?;
-        for key in ["SaveFolder", "CustomSaveFolder", "PluginSettings"] {
+        for key in ["SaveFolder", "CustomSaveFolder", "PluginSettings", "DeviceNameFromPc"] {
             doc.remove(key);
         }
         doc.extend(fields.clone());
@@ -108,22 +119,33 @@ impl SettingsRepository {
         self.update_and_load(patch).map(|_| ())
     }
 
-    pub(crate) fn update_and_load(&self, patch: &Value) -> io::Result<Settings> {
+    pub fn update_and_load(&self, patch: &Value) -> io::Result<Settings> {
         let invalid = |msg| io::Error::new(io::ErrorKind::InvalidInput, msg);
         let fields = patch
             .as_object()
             .ok_or_else(|| invalid("expected settings object"))?;
-        let known = serde_json::to_value(Settings::default())?;
         let mut doc = self.document()?;
         for (key, value) in fields {
-            if known.get(key).is_none() {
+            if !KNOWN_SETTINGS_KEYS.contains(&key.as_str()) {
                 return Err(invalid("unknown setting"));
             }
-            doc.insert(key.clone(), value.clone());
+            if value.is_null() && matches!(key.as_str(), "DeviceNameFromPc" | "PluginSettings") {
+                doc.remove(key);
+            } else {
+                doc.insert(key.clone(), value.clone());
+            }
         }
-        if let Some(folder) = fields.get("SaveFolder") {
+
+        // Clearing either SaveFolder or CustomSaveFolder to null removes both keys.
+        let cleared_custom = fields.get("CustomSaveFolder").is_some_and(Value::is_null);
+        let cleared_legacy = fields.get("SaveFolder").is_some_and(Value::is_null);
+        if cleared_custom || cleared_legacy {
+            doc.remove("SaveFolder");
+            doc.remove("CustomSaveFolder");
+        } else if let Some(folder) = fields.get("SaveFolder") {
             doc.insert("CustomSaveFolder".into(), folder.clone());
         }
+
         // An explicit mode takes precedence over the legacy Ask flag.
         if let Some(mode) = fields.get("AutoAcceptMode") {
             if !matches!(mode.as_str(), Some("off" | "contacts" | "everyone")) {

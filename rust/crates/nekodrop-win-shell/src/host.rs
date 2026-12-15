@@ -1,0 +1,1312 @@
+//! Dedicated STA: tray, native layered panels and OLE stay alive without any WebView.
+use crate::{
+    chrome::*,
+    contract::{RgbaColor, ShellEvent, ShellUiSnapshot},
+    d2d::*,
+    drag_watcher::DragWatcher,
+    hotkey::{explorer_selection, HotkeyHandle},
+    ole_drop::{DropCallback, ExtractedDrop, NativeDropTarget},
+    tray::*,
+};
+use nekodrop_core::{l10n::L, settings::Settings};
+use std::sync::{mpsc, Arc};
+use windows::{
+    core::{w, HSTRING},
+    Win32::{
+        Foundation::*,
+        System::{LibraryLoader::GetModuleHandleW, Ole::*},
+        UI::{
+            Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+const PROBE: u32 = WM_APP + 217;
+const TRAY_EVENT: u32 = WM_APP + 218;
+type Sample = (Panel, std::time::Instant, mpsc::SyncSender<(u128, bool)>);
+const UPDATE: u32 = WM_APP + 211;
+const PILL: u32 = WM_APP + 212;
+const EXPAND: u32 = WM_APP + 213;
+const END_DRAG: u32 = WM_APP + 214;
+const STAGED: u32 = WM_APP + 215;
+const STOP: u32 = WM_APP + 216;
+
+pub struct NativeHost {
+    probe: mpsc::Sender<Sample>,
+    hwnd: isize,
+    tx: mpsc::Sender<(Settings, ShellUiSnapshot)>,
+}
+fn post(hwnd: isize, msg: u32) {
+    unsafe {
+        let _ = PostMessageW(HWND(hwnd as _), msg, WPARAM(0), LPARAM(0));
+    }
+}
+impl NativeHost {
+    pub fn start(
+        settings: Settings,
+        initial: ShellUiSnapshot,
+        emit: impl Fn(ShellEvent) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let (tx, rx) = mpsc::channel();
+        let (probe, measure) = mpsc::channel();
+        let (ready, start) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("nekodrop-shell".into())
+            .spawn(move || {
+                if let Err(e) = run(settings, initial, Arc::new(emit), rx, measure, &ready) {
+                    let _ = ready.try_send(Err(e.to_string()));
+                    eprintln!("native shell: {e}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            hwnd: start.recv().map_err(|e| e.to_string())??,
+            tx,
+            probe,
+        })
+    }
+    pub fn update(&self, s: Settings, snap: ShellUiSnapshot) {
+        if self.tx.send((s, snap)).is_ok() {
+            post(self.hwnd, UPDATE);
+        }
+    }
+    /// Called only on an isolated diagnostic host; timings include the STA queue,
+    /// registration, layered submission and the nonactivating ShowWindow call.
+    pub fn measure_panels(&self) -> Result<Vec<(&'static str, u128, bool)>, String> {
+        let mut result = Vec::new();
+        for (kind, name) in [
+            (Panel::Menu, "tray"),
+            (Panel::Pill, "pill"),
+            (Panel::Expand, "expand"),
+            (Panel::Staged, "staged"),
+        ] {
+            let (tx, rx) = mpsc::sync_channel(1);
+            self.probe
+                .send((kind, std::time::Instant::now(), tx))
+                .map_err(|e| e.to_string())?;
+            post(self.hwnd, PROBE);
+            let (time, focus) = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|e| e.to_string())?;
+            result.push((name, time, focus));
+        }
+        Ok(result)
+    }
+    pub fn stop(&self) {
+        post(self.hwnd, STOP);
+    }
+}
+type Emit = Arc<dyn Fn(ShellEvent) + Send + Sync>;
+type Hotspots = Arc<std::sync::Mutex<Vec<(RECT, String)>>>;
+struct Target(isize, Emit, Hotspots);
+impl DropCallback for Target {
+    fn on_drag_enter(&self, ok: bool, pt: POINT) -> DROPEFFECT {
+        if ok {
+            post(self.0, EXPAND);
+        }
+        self.on_drag_over(ok, pt)
+    }
+    fn on_drag_over(&self, ok: bool, _: POINT) -> DROPEFFECT {
+        if ok {
+            DROPEFFECT_COPY
+        } else {
+            DROPEFFECT_NONE
+        }
+    }
+    fn on_drag_leave(&self) {
+        post(self.0, PILL);
+    }
+    fn on_drop(&self, data: ExtractedDrop, pt: POINT) -> DROPEFFECT {
+        if data.items.is_empty() {
+            return DROPEFFECT_NONE;
+        }
+        let target_ids = self
+            .2
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(r, _)| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom)
+            .map(|(_, id)| id.clone())
+            .collect();
+        (self.1)(ShellEvent::DragFloatSend {
+            target_ids,
+            items: data.items,
+        });
+        post(self.0, STAGED);
+        DROPEFFECT_COPY
+    }
+}
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // Shell notifications can arrive via SendMessage, not just GetMessage.
+    if msg == WM_TRAY_CALLBACK {
+        unsafe {
+            let _ = PostMessageW(hwnd, TRAY_EVENT, wp, lp);
+        }
+        return LRESULT(0);
+    }
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Panel {
+    Menu,
+    Modes,
+    Pill,
+    Expand,
+    Staged,
+}
+struct Popup {
+    kind: Panel,
+    extra: Vec<(String, String, bool)>,
+    rows: Vec<String>,
+    menu_rows: Vec<String>,
+    x: i32,
+    y: i32,
+    scale: f32,
+    hover: Option<usize>,
+    width: f32,
+    height: f32,
+    snap: ShellUiSnapshot,
+    selected: Vec<String>,
+}
+impl Popup {
+    fn new(hwnd: HWND, kind: Panel, s: &Settings, snap: &ShellUiSnapshot) -> Self {
+        let pt = cursor_position();
+        let scale = dpi_scale_at(pt, hwnd) as f32;
+        let (_, work) = monitor_rects_at(pt);
+        let mut extra = Vec::new();
+        let mut menu_rows = vec![
+            L::t("tray.open"),
+            format!(
+                "{} {}",
+                if s.discoverable { "✓" } else { "  " },
+                L::t("tray.receive")
+            ),
+            format!(
+                "{} {}",
+                if s.auto_accept_mode != "off" {
+                    "✓"
+                } else {
+                    "  "
+                },
+                L::t("tray.autoAccept")
+            ),
+            L::t("tray.mode") + "   ‹",
+            L::t("wifi.tray"),
+            L::t("tray.settings"),
+            L::t("tray.report"),
+            L::t("tray.quit"),
+        ];
+        let rows = match kind {
+            Panel::Menu => vec![],
+            Panel::Modes => ["concurrent", "ondemand", "off"]
+                .iter()
+                .map(|mode| {
+                    format!(
+                        "{} {}",
+                        if snap.mode == *mode { "✓" } else { "  " },
+                        L::t(&format!("mode.{mode}.short"))
+                    )
+                })
+                .collect(),
+            Panel::Pill => vec![L::t("drag.pill")],
+            Panel::Expand => vec![L::t("drag.title"), L::t("drag.stageZoneHot")],
+            Panel::Staged => vec![L::t("drag.pickDevices"), L::t("drag.appendHint")],
+        };
+        if matches!(kind, Panel::Menu | Panel::Modes) {
+            for group in &snap.plugin_tray_menus {
+                for item in &group.items {
+                    menu_rows.insert(
+                        5 + extra.len(),
+                        format!(
+                            "{}{} · {}",
+                            if item.checked { "✓ " } else { "" },
+                            group.display_name,
+                            item.label
+                        ),
+                    );
+                    extra.push((group.plugin_id.clone(), item.id.clone(), item.enabled));
+                }
+            }
+        }
+        let n = snap.devices.len().min(10).div_ceil(2).max(1) as f32;
+        let (width, height): (f32, f32) = match kind {
+            Panel::Menu => (216., 296. + 32. * extra.len() as f32),
+            Panel::Modes => (458., 296. + 32. * extra.len() as f32),
+            Panel::Pill => (if L::code() == "zh" { 284. } else { 390. }, 44.),
+            Panel::Expand => (414., 242. + 60. * n),
+            Panel::Staged => (414., 212. + 76. * n),
+        };
+        let w = (width * scale).ceil() as i32;
+        let h = (height * scale).ceil() as i32;
+        let (x, y) = if matches!(kind, Panel::Menu | Panel::Modes) {
+            (
+                (pt.x - w / 2).min(work.right - w).max(work.left),
+                (pt.y - h).min(work.bottom - h).max(work.top),
+            )
+        } else {
+            compute_float_position(
+                &s.drag_float_dock,
+                s.drag_float_anchor,
+                s.drag_float_x,
+                s.drag_float_y,
+                taskbar_edge_at_cursor(),
+                w,
+                h,
+                work.left,
+                work.top,
+                work.right,
+                work.bottom,
+                (12. * scale) as i32,
+            )
+        };
+        Self {
+            kind,
+            extra,
+            rows,
+            menu_rows,
+            x,
+            y,
+            scale,
+            hover: None,
+            width,
+            height,
+            snap: snap.clone(),
+            selected: vec![],
+        }
+    }
+    fn cell(&self, i: usize) -> (f32, f32, f32, f32) {
+        let staged = self.kind == Panel::Staged;
+        (
+            14. + (i % 2) as f32 * 196.,
+            if staged { 149. } else { 79. } + (i / 2) as f32 * if staged { 76. } else { 60. },
+            190.,
+            if staged { 68. } else { 52. },
+        )
+    }
+    fn menu_top(&self, i: usize) -> f32 {
+        6. + i as f32 * 32.
+            + if i > 0 { 10. } else { 0. }
+            + if i >= 5 + self.extra.len() { 10. } else { 0. }
+            + if i >= 7 + self.extra.len() { 10. } else { 0. }
+    }
+    fn hit(&self) -> Option<usize> {
+        let p = cursor_position();
+        let x = (p.x - self.x) as f32 / self.scale;
+        let y = (p.y - self.y) as f32 / self.scale;
+        if x < 0. || x >= self.width || y < 0. || y >= self.height {
+            return None;
+        }
+        match self.kind {
+            Panel::Modes if x < 242. => {
+                return (y >= 100. && y < 196.).then(|| ((y - 100.) / 32.) as usize)
+            }
+            Panel::Modes | Panel::Menu => {
+                return (0..8 + self.extra.len())
+                    .find(|&i| y >= self.menu_top(i) && y < self.menu_top(i) + 32.)
+                    .map(|i| {
+                        if self.kind == Panel::Modes {
+                            i + 100
+                        } else {
+                            i
+                        }
+                    })
+            }
+            Panel::Pill => return Some(0),
+            _ => {}
+        }
+        if y < 42. {
+            return Some(if x > 376. {
+                20
+            } else if x > 348. {
+                21
+            } else if x > 318. {
+                22
+            } else {
+                27
+            });
+        }
+        if y > self.height - 52. {
+            return Some(if x > 221. { 23 } else { 24 });
+        }
+        if self.kind == Panel::Staged && y < 149. {
+            return Some(if y > 110. {
+                if x >= 275. {
+                    25
+                } else {
+                    26
+                }
+            } else if x >= 352. {
+                29
+            } else if x >= 288. {
+                28
+            } else {
+                30
+            });
+        }
+        (0..self.snap.devices.len().min(10))
+            .find(|&i| {
+                let (a, b, w, h) = self.cell(i);
+                x >= a && x < a + w && y >= b && y < b + h
+            })
+            .or(Some(26))
+    }
+    fn paint<'a>(
+        &'a self,
+        env: &'a D2dEnv,
+        _dark: bool,
+    ) -> windows::core::Result<impl Fn(&windows::Win32::Graphics::Direct2D::ID2D1RenderTarget) + 'a>
+    {
+        let w = self.width;
+        let h = self.height;
+        let theme = &self.snap.theme;
+        let fg = theme.text;
+        let accent = theme.accent;
+        let muted = theme.text_2;
+        let card = theme.card;
+        let bg = theme.mica_solid;
+        let fmt = env.text_format(
+            "",
+            13.,
+            weight_normal(),
+            align_left(),
+            valign_center(),
+            false,
+        )?;
+        let bold = env.text_format(
+            "",
+            12.,
+            weight_semibold(),
+            align_left(),
+            valign_center(),
+            false,
+        )?;
+        let small = env.text_format(
+            "",
+            11.,
+            weight_normal(),
+            align_left(),
+            valign_center(),
+            false,
+        )?;
+        let center = env.text_format(
+            "",
+            12.,
+            weight_semibold(),
+            align_center(),
+            valign_center(),
+            false,
+        )?;
+        let icon = env.text_format(
+            "Segoe Fluent Icons",
+            14.,
+            weight_normal(),
+            align_center(),
+            valign_center(),
+            false,
+        )?;
+        Ok(
+            move |rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget| {
+                let fill = |x, y, width, height, r, c| {
+                    if let Ok(b) = brush(rt, c) {
+                        unsafe { rt.FillRoundedRectangle(&rrect(x, y, width, height, r), &b) }
+                    }
+                };
+                let label = |text: &str, x, y, width, height, c| {
+                    draw_text(rt, text, &bold, rect_f(x, y, width, height), c)
+                };
+                let mid = |text: &str, x, y, width, height, c| {
+                    draw_text(rt, text, &center, rect_f(x, y, width, height), c)
+                };
+                let glyph =
+                    |text: &str, x, y, c| draw_text(rt, text, &icon, rect_f(x, y, 28., 30.), c);
+                if self.kind == Panel::Pill {
+                    fill(0., 0., w, h, 22., card);
+                    fill(7., 7., 30., 30., 15., accent.with_alpha(0.12));
+                    draw_airdrop_mark(env, rt, 22., 22., 15., accent);
+                    let defaults = self
+                        .snap
+                        .devices
+                        .iter()
+                        .filter(|d| d.is_default)
+                        .collect::<Vec<_>>();
+                    let txt = match defaults.len() {
+                        0 => L::t("drag.pill"),
+                        1 => L::f("drag.pillDefaultOne", &[&defaults[0].name]),
+                        n => L::f("drag.pillDefaultMany", &[&n.to_string()]),
+                    };
+                    label(&txt, 46., 0., w - 118., 44., fg);
+                    fill(w - 68., 12., 60., 20., 10., accent.with_alpha(0.12));
+                    mid(
+                        &L::f("drag.onlineCount", &[&self.snap.devices.len().to_string()]),
+                        w - 68.,
+                        0.,
+                        60.,
+                        44.,
+                        accent,
+                    );
+                    return;
+                }
+                if matches!(self.kind, Panel::Menu | Panel::Modes) {
+                    let dx = w - 216.;
+                    fill(dx, 0., 216., h, 10., bg);
+                    if self.kind == Panel::Modes {
+                        fill(0., 94., 234., 108., 9., bg);
+                        for (i, row) in self.rows.iter().enumerate() {
+                            let y = 100. + i as f32 * 32.;
+                            let checked = row.contains('✓');
+                            if checked || self.hover == Some(i) {
+                                fill(
+                                    6.,
+                                    y,
+                                    222.,
+                                    30.,
+                                    theme.menu_item_radius,
+                                    accent.with_alpha(0.11),
+                                );
+                            }
+                            glyph(
+                                if checked { "\u{ECCB}" } else { "\u{ECCA}" },
+                                26.,
+                                y,
+                                if checked { accent } else { muted },
+                            );
+                            label(
+                                row.trim_start_matches('✓').trim(),
+                                60.,
+                                y,
+                                170.,
+                                32.,
+                                if checked { accent } else { fg },
+                            );
+                        }
+                    }
+                    for (i, row) in self.menu_rows.iter().enumerate() {
+                        let y = self.menu_top(i);
+                        if i == 1 || i == 5 + self.extra.len() || i == 7 + self.extra.len() {
+                            fill(dx + 10., y - 6., 196., 1., 0., fg.with_alpha(0.09));
+                        }
+                        if self.hover
+                            == Some(if self.kind == Panel::Modes {
+                                i + 100
+                            } else {
+                                i
+                            })
+                            || self.kind == Panel::Modes && i == 3
+                        {
+                            fill(dx + 6., y, 204., 31., 6., accent.with_alpha(0.11));
+                        }
+                        let ix = if i >= 5 + self.extra.len() {
+                            i - self.extra.len()
+                        } else {
+                            i
+                        };
+                        if i == 0 {
+                            draw_airdrop_mark(env, rt, dx + 24., y + 16., 14., accent);
+                        } else {
+                            glyph(
+                                match ix {
+                                    1 | 2 if row.contains('✓') => "\u{E73E}",
+                                    3 => "\u{E774}",
+                                    4 => "\u{E701}",
+                                    5 => "\u{E713}",
+                                    6 => "\u{E9D9}",
+                                    7 => "\u{E7E8}",
+                                    _ => "",
+                                },
+                                dx + 10.,
+                                y,
+                                accent,
+                            );
+                        }
+                        draw_text(
+                            rt,
+                            row.trim_start_matches('✓').trim(),
+                            if i == 0 { &bold } else { &fmt },
+                            rect_f(dx + 42., y, 168., 32.),
+                            fg,
+                        );
+                    }
+                    return;
+                }
+                let staged = self.kind == Panel::Staged;
+                fill(0., 0., w, h, theme.popup_radius, bg);
+                draw_airdrop_mark(env, rt, 24., 21., 15., accent);
+                label(&L::t("drag.title"), 41., 0., 264., 42., fg);
+                if staged {
+                    glyph(
+                        if self.snap.drag_float_pinned {
+                            "\u{E77A}"
+                        } else {
+                            "\u{E718}"
+                        },
+                        320.,
+                        6.,
+                        muted,
+                    );
+                }
+                glyph("\u{E713}", 348., 6., muted);
+                glyph("\u{E711}", 376., 6., muted);
+                fill(0., 41., w, 1., 0., fg.with_alpha(0.08));
+                let n = self.snap.devices.len();
+                if staged {
+                    fill(14., 54., 386., 54., 14., card);
+                    glyph("\u{E8A5}", 26., 65., accent);
+                    let file = self
+                        .snap
+                        .staged
+                        .first()
+                        .and_then(|p| std::path::Path::new(p).file_name())
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    label(
+                        &format!("{}  ·  {}", file, self.snap.staged.len()),
+                        64.,
+                        57.,
+                        211.,
+                        44.,
+                        fg,
+                    );
+                    fill(288., 68., 60., 26., 6., fg.with_alpha(0.06));
+                    mid(&L::t("drag.add"), 288., 66., 60., 30., fg);
+                    mid(&L::t("send.clear"), 352., 66., 48., 30., muted);
+                    label(&L::t("drag.pickDevices"), 14., 112., 170., 34., fg);
+                    label(
+                        &L::f(
+                            "drag.selectedRatio",
+                            &[&self.selected.len().to_string(), &n.to_string()],
+                        ),
+                        170.,
+                        112.,
+                        125.,
+                        34.,
+                        accent,
+                    );
+                    label(
+                        &L::t(if self.selected.is_empty() {
+                            "drag.selectAll"
+                        } else {
+                            "drag.unselectAll"
+                        }),
+                        303.,
+                        112.,
+                        98.,
+                        34.,
+                        accent,
+                    );
+                    label(&L::t("send.more"), 16., h - 53., 186., 52., accent);
+                    fill(226., h - 41., 172., 30., 6., accent);
+                    mid(
+                        &L::f("drag.sendMany", &[&self.selected.len().to_string()]),
+                        226.,
+                        h - 41.,
+                        172.,
+                        30.,
+                        RgbaColor::rgb(255, 255, 255),
+                    );
+                } else {
+                    label(&L::t("drag.directHint"), 14., 43., 286., 36., muted);
+                    label(
+                        &L::f("drag.nearbyCount", &[&n.to_string()]),
+                        315.,
+                        43.,
+                        86.,
+                        36.,
+                        muted,
+                    );
+                    fill(14., h - 156., 386., 108., 16., card);
+                    fill(190., h - 140., 34., 34., 17., accent.with_alpha(0.1));
+                    glyph("\u{E898}", 193., h - 138., accent);
+                    mid(&L::t("drag.stageZone"), 18., h - 102., 378., 26., fg);
+                    mid(&L::t("drag.stageSub"), 18., h - 80., 378., 22., muted);
+                    label(&L::t("drag.disableHint"), 16., h - 36., 310., 36., muted);
+                    label(&L::t("drag.goSettings"), 330., h - 36., 74., 36., accent);
+                }
+                if n == 0 {
+                    mid(
+                        &L::t("drag.scanningShort"),
+                        14.,
+                        if staged { 149. } else { 79. },
+                        386.,
+                        52.,
+                        muted,
+                    );
+                }
+                for (i, d) in self.snap.devices.iter().take(10).enumerate() {
+                    let (x, y, cw, ch) = self.cell(i);
+                    let checked = self.selected.contains(&d.id);
+                    let color = if d.state == "sent" {
+                        RgbaColor::rgb(18, 135, 32)
+                    } else {
+                        accent
+                    };
+                    fill(
+                        x,
+                        y,
+                        cw,
+                        ch,
+                        14.,
+                        if checked { accent } else { fg.with_alpha(0.1) },
+                    );
+                    fill(x + 1., y + 1., cw - 2., ch - 2., 13., card);
+                    if checked || self.hover == Some(i) {
+                        fill(
+                            x + 1.,
+                            y + 1.,
+                            cw - 2.,
+                            ch - 2.,
+                            13.,
+                            accent.with_alpha(0.12),
+                        );
+                    }
+                    let cy = y + ch / 2.;
+                    fill(x + 11., cy - 16., 32., 32., 16., accent.with_alpha(0.1));
+                    glyph(
+                        if d.state == "sent" {
+                            "\u{E73E}"
+                        } else {
+                            d.device_glyph()
+                        },
+                        x + 13.,
+                        cy - 15.,
+                        color,
+                    );
+                    if d.progress > 0. {
+                        draw_progress_arc(env, rt, x + 27., cy, 17., d.progress as f32, 2., color);
+                    }
+                    label(&d.name, x + 51., y + 6., 132., 23., fg);
+                    draw_text(
+                        rt,
+                        &d.protocol_label,
+                        &small,
+                        rect_f(x + 51., y + 25., 128., 18.),
+                        muted,
+                    );
+                    if staged {
+                        draw_text(
+                            rt,
+                            &d.status,
+                            &small,
+                            rect_f(x + 51., y + 41., 128., 19.),
+                            color,
+                        );
+                    }
+                }
+            },
+        )
+    }
+    fn rasterize(&self, env: &D2dEnv, dark: bool) -> windows::core::Result<LayeredSurface> {
+        let paint = self.paint(env, dark)?;
+        LayeredSurface::render(
+            env,
+            (self.width * self.scale).ceil() as i32,
+            (self.height * self.scale).ceil() as i32,
+            self.scale * 96.,
+            paint,
+        )
+    }
+    fn present(&self, frame: &LayeredSurface, hwnd: HWND) -> windows::core::Result<()> {
+        frame.present(hwnd, self.x, self.y)?;
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        Ok(())
+    }
+    fn draw(&self, env: &D2dEnv, hwnd: HWND) -> windows::core::Result<()> {
+        self.present(&self.rasterize(env, self.snap.theme.dark)?, hwnd)
+    }
+}
+
+// Pre-render resting frames only. Discard the staged bitmap when files change; never cache selections.
+struct FirstFrame {
+    dpi: f32,
+    dark: bool,
+    labels: Vec<String>,
+    frame: LayeredSurface,
+}
+impl FirstFrame {
+    fn labels(p: &Popup) -> Vec<String> {
+        if p.kind == Panel::Menu {
+            return p.menu_rows.clone();
+        }
+        let mut labels = vec![L::code().to_string(), p.snap.devices.len().to_string()];
+        labels.extend(
+            p.snap
+                .devices
+                .iter()
+                .filter(|v| v.is_default)
+                .map(|v| v.name.clone()),
+        );
+        labels
+    }
+    fn get<'a>(
+        slot: &'a mut Option<Self>,
+        p: &Popup,
+        env: &D2dEnv,
+    ) -> windows::core::Result<&'a LayeredSurface> {
+        let dark = p.snap.theme.dark;
+        let mut labels = Self::labels(p);
+        labels.push(format!("{:?}", p.snap.theme));
+        if matches!(p.kind, Panel::Expand | Panel::Staged) {
+            labels.push(format!(
+                "{:?}",
+                p.snap.devices.iter().take(10).collect::<Vec<_>>()
+            ));
+            if p.kind == Panel::Staged {
+                labels.push(format!(
+                    "{}:{}",
+                    p.snap.drag_float_pinned,
+                    p.snap.staged.len()
+                ));
+            }
+        }
+        if !slot
+            .as_ref()
+            .is_some_and(|v| v.dpi == p.scale && v.dark == dark && v.labels == labels)
+        {
+            *slot = Some(Self {
+                dpi: p.scale,
+                dark,
+                labels,
+                frame: p.rasterize(env, dark)?,
+            });
+        }
+        Ok(&slot.as_ref().unwrap().frame)
+    }
+}
+
+fn run(
+    mut settings: Settings,
+    initial: ShellUiSnapshot,
+    emit: Emit,
+    rx: mpsc::Receiver<(Settings, ShellUiSnapshot)>,
+    measure: mpsc::Receiver<Sample>,
+    ready: &mpsc::SyncSender<Result<isize, String>>,
+) -> windows::core::Result<()> {
+    unsafe {
+        OleInitialize(None)?;
+        let env = D2dEnv::new()?;
+        let class = HSTRING::from("NekoDrop.Shell.Native");
+        register_window_class_hstring(&class, Some(proc));
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            &class,
+            w!("NekoDrop"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            GetModuleHandleW(None)?,
+            None,
+        )?;
+        let raw = hwnd.0 as isize;
+        let mut tray = TrayIconHost::new(hwnd, &initial);
+        let mut snapshot = initial;
+        let mut keys = HotkeyHandle::new(hwnd);
+        keys.update(settings.hotkey, &settings.hotkey_keys);
+        let explorer = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let watcher = DragWatcher::new(
+            || false,
+            move || post(raw, PILL),
+            move || post(raw, END_DRAG),
+        );
+        let zones = Hotspots::default();
+        let target: IDropTarget =
+            NativeDropTarget::new(Arc::new(Target(raw, emit.clone(), zones.clone()))).into();
+        let mut registered = false;
+        let mut panel: Option<Popup> = None;
+        let mut selected = Vec::<String>::new();
+        let mut msg = MSG::default();
+        let started = std::time::Instant::now();
+        let mut shown = started;
+        let mut timer_running = false;
+        let mut moving = None::<(i32, i32)>;
+        let mut menu_cache = None;
+        let mut pill_cache = None;
+        let _ = FirstFrame::get(
+            &mut menu_cache,
+            &Popup::new(hwnd, Panel::Menu, &settings, &snapshot),
+            &env,
+        );
+        let _ = FirstFrame::get(
+            &mut pill_cache,
+            &Popup::new(hwnd, Panel::Pill, &settings, &snapshot),
+            &env,
+        );
+        let mut expand_cache = None;
+        let mut staged_cache = None;
+        // Coalesce discovery bursts; warm panels on the STA outside the input path.
+        SetTimer(hwnd, 2, 150, None);
+        let _ = ready.send(Ok(raw));
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            let mut probe = None;
+            let mut hide = false;
+            let mut show = None;
+            if msg.hwnd == hwnd {
+                match msg.message {
+                    STOP => break,
+                    PROBE => {
+                        if let Ok((kind, t, tx)) = measure.try_recv() {
+                            probe = Some((t, tx, GetForegroundWindow()));
+                            show = Some(kind);
+                        }
+                    }
+                    UPDATE => {
+                        if let Some((new, snap)) = rx.try_iter().last() {
+                            if settings.hotkey != new.hotkey
+                                || settings.hotkey_keys != new.hotkey_keys
+                            {
+                                keys.update(new.hotkey, &new.hotkey_keys);
+                            }
+                            settings = new;
+                            tray.update(&snap, started.elapsed().as_millis() as u64, false);
+                            if snapshot.staged != snap.staged {
+                                staged_cache = None;
+                            }
+                            snapshot = snap;
+                            SetTimer(hwnd, 2, 150, None);
+                            if let Some(p) = panel
+                                .as_ref()
+                                .filter(|p| !matches!(p.kind, Panel::Menu | Panel::Modes))
+                            {
+                                if moving.is_none() {
+                                    show = Some(p.kind);
+                                }
+                            }
+                        }
+                    }
+                    TRAY_EVENT => match handle_tray_message(msg.wParam, msg.lParam) {
+                        Some(TrayClick::Left) => {
+                            hide = true;
+                            emit(ShellEvent::TrayLeftClick);
+                        }
+                        Some(TrayClick::Right) => show = Some(Panel::Menu),
+                        _ => {}
+                    },
+                    WM_HOTKEY => {
+                        if HotkeyHandle::is_hotkey_message(msg.wParam, msg.lParam) {
+                            emit(ShellEvent::HotkeyTriggered {
+                                selected_files: explorer_selection(),
+                            });
+                        }
+                    }
+                    PILL if settings.drag_float_window && any_drag_button_down() => {
+                        if panel.is_none() {
+                            emit(ShellEvent::DragFloatLookingChanged(true));
+                            show = Some(Panel::Pill);
+                        }
+                    }
+                    EXPAND if !panel.as_ref().is_some_and(|p| p.kind == Panel::Staged) => {
+                        show = Some(Panel::Expand)
+                    }
+                    STAGED => show = Some(Panel::Staged),
+                    END_DRAG => {
+                        hide = panel
+                            .as_ref()
+                            .is_some_and(|p| matches!(p.kind, Panel::Pill | Panel::Expand))
+                    }
+                    WM_LBUTTONDOWN => {
+                        if let Some(p) = panel
+                            .as_ref()
+                            .filter(|p| p.kind == Panel::Staged && p.hit() == Some(27))
+                        {
+                            let pt = cursor_position();
+                            moving = Some((pt.x - p.x, pt.y - p.y));
+                            SetCapture(hwnd);
+                        }
+                    }
+                    WM_MOUSEMOVE if moving.is_some() => {
+                        if let (Some((dx, dy)), Some(p)) = (moving, panel.as_mut()) {
+                            let pt = cursor_position();
+                            let (_, work) = monitor_rects_at(pt);
+                            let w = (p.width * p.scale).ceil() as i32;
+                            let h = (p.height * p.scale).ceil() as i32;
+                            let (x, y) = clamp_float_origin(
+                                pt.x - dx,
+                                pt.y - dy,
+                                w,
+                                h,
+                                work.left,
+                                work.top,
+                                work.right,
+                                work.bottom,
+                            );
+                            let _ = SetWindowPos(
+                                hwnd,
+                                HWND_TOPMOST,
+                                x,
+                                y,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOACTIVATE,
+                            );
+                            for (rect, _) in zones.lock().unwrap().iter_mut() {
+                                rect.left += x - p.x;
+                                rect.right += x - p.x;
+                                rect.top += y - p.y;
+                                rect.bottom += y - p.y;
+                            }
+                            p.x = x;
+                            p.y = y;
+                        }
+                    }
+                    WM_LBUTTONUP if moving.is_some() => {
+                        moving = None;
+                        let _ = ReleaseCapture();
+                        if let Some(p) = panel.as_ref() {
+                            let (_, work) = monitor_rects_at(cursor_position());
+                            let (x, y) = compute_free_ratio_from_origin(
+                                p.x,
+                                p.y,
+                                (p.width * p.scale).ceil() as i32,
+                                (p.height * p.scale).ceil() as i32,
+                                work.left,
+                                work.top,
+                                work.right,
+                                work.bottom,
+                            );
+                            emit(ShellEvent::DragFloatPlacementChanged {
+                                dock: "custom".into(),
+                                anchor: 0.,
+                                x,
+                                y,
+                            });
+                        }
+                    }
+                    WM_LBUTTONUP => {
+                        if let Some(p) = &panel {
+                            let click = match (p.kind, p.hit()) {
+                                (Panel::Modes, Some(i)) if i >= 100 => (Panel::Menu, Some(i - 100)),
+                                other => other,
+                            };
+                            match click {
+                                (Panel::Menu, Some(0)) => emit(ShellEvent::TrayOpenMain),
+                                (Panel::Menu, Some(1)) => {
+                                    emit(ShellEvent::TrayToggleDiscoverable(!settings.discoverable))
+                                }
+                                (Panel::Menu, Some(2)) => emit(ShellEvent::TrayToggleAutoAccept),
+                                (Panel::Menu, Some(3)) => show = Some(Panel::Modes),
+                                (Panel::Menu, Some(4)) => emit(ShellEvent::TrayOpenWifi),
+                                (Panel::Menu, Some(i)) if i >= 5 && i < 5 + p.extra.len() => {
+                                    let (plugin_id, action_id, enabled) = p.extra[i - 5].clone();
+                                    if enabled {
+                                        emit(ShellEvent::TrayPluginAction {
+                                            plugin_id,
+                                            action_id,
+                                        });
+                                    }
+                                }
+                                (Panel::Menu, Some(i)) if i == 5 + p.extra.len() => {
+                                    emit(ShellEvent::TrayOpenSettings("general".into()))
+                                }
+                                (Panel::Menu, Some(i)) if i == 6 + p.extra.len() => {
+                                    emit(ShellEvent::TrayRunReport)
+                                }
+                                (Panel::Menu, Some(i)) if i == 7 + p.extra.len() => {
+                                    emit(ShellEvent::TrayQuit)
+                                }
+                                (Panel::Modes, Some(i)) if i < 3 => {
+                                    emit(ShellEvent::TraySelectMode(
+                                        ["concurrent", "ondemand", "off"][i].into(),
+                                    ))
+                                }
+                                (Panel::Staged, Some(22)) => {
+                                    emit(ShellEvent::DragFloatPinChanged(
+                                        !settings.drag_float_pinned,
+                                    ));
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Expand | Panel::Staged, Some(21))
+                                | (Panel::Expand, Some(23)) => {
+                                    emit(ShellEvent::TrayOpenSettings("general".into()))
+                                }
+                                (Panel::Staged, Some(24)) => emit(ShellEvent::TrayOpenMain),
+                                (Panel::Staged, Some(26 | 27)) => show = Some(Panel::Staged),
+                                (Panel::Staged, Some(28)) => {
+                                    emit(ShellEvent::DragFloatAddFiles);
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Staged, Some(29)) => emit(ShellEvent::DragFloatClear),
+                                (Panel::Staged, Some(30)) => emit(ShellEvent::DragFloatSend {
+                                    target_ids: vec![],
+                                    items: vec![],
+                                }),
+                                (Panel::Staged, Some(25)) => {
+                                    if selected.is_empty() {
+                                        selected.extend(
+                                            p.snap
+                                                .devices
+                                                .iter()
+                                                .take(10)
+                                                .filter(|d| !d.busy)
+                                                .map(|d| d.id.clone()),
+                                        );
+                                    } else {
+                                        selected.clear();
+                                    }
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Staged, Some(23)) => {
+                                    if !selected.is_empty() {
+                                        emit(ShellEvent::DragFloatSend {
+                                            target_ids: std::mem::take(&mut selected),
+                                            items: vec![],
+                                        });
+                                    }
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Staged, Some(i)) if i < 10 => {
+                                    if let Some(d) = p.snap.devices.get(i) {
+                                        if d.busy {
+                                            emit(ShellEvent::DragFloatCancelDevice(d.id.clone()));
+                                        } else if selected.contains(&d.id) {
+                                            selected.retain(|v| v != &d.id);
+                                        } else {
+                                            selected.push(d.id.clone());
+                                        }
+                                    }
+                                    show = Some(Panel::Staged);
+                                }
+                                _ => {}
+                            }
+                            hide = show.is_none();
+                        }
+                    }
+                    WM_TIMER if msg.wParam.0 == 2 => {
+                        let _ = KillTimer(hwnd, 2);
+                        if panel.is_none() && !snapshot.devices.iter().any(|d| d.busy) {
+                            for (kind, slot) in [
+                                (Panel::Menu, &mut menu_cache),
+                                (Panel::Pill, &mut pill_cache),
+                                (Panel::Expand, &mut expand_cache),
+                                (Panel::Staged, &mut staged_cache),
+                            ] {
+                                let _ = FirstFrame::get(
+                                    slot,
+                                    &Popup::new(hwnd, kind, &settings, &snapshot),
+                                    &env,
+                                );
+                            }
+                        }
+                    }
+                    WM_TIMER => {
+                        if let Some(p) = &mut panel {
+                            let hit = p.hit();
+                            if p.kind == Panel::Menu && hit == Some(3) {
+                                show = Some(Panel::Modes);
+                            }
+                            if hit != p.hover {
+                                p.hover = hit;
+                                let _ = p.draw(&env, hwnd);
+                            }
+                            hide = moving.is_none()
+                                && (hit.is_none()
+                                    && left_button_down()
+                                    && (matches!(p.kind, Panel::Menu | Panel::Modes)
+                                        || p.kind == Panel::Staged
+                                            && !settings.drag_float_pinned
+                                            && !watcher.needs_poll()))
+                                || (matches!(p.kind, Panel::Menu | Panel::Modes)
+                                    && shown.elapsed().as_secs() > 30);
+                        }
+                    }
+                    m if m == explorer => tray.re_add_after_explorer_restart(),
+                    _ => {}
+                }
+            }
+            if let Some(kind) = show {
+                if !matches!(kind, Panel::Menu | Panel::Modes) && !registered {
+                    registered = RegisterDragDrop(hwnd, &target).is_ok();
+                }
+                if kind == Panel::Menu && registered {
+                    let _ = RevokeDragDrop(hwnd);
+                    registered = false;
+                }
+                let mut popup = Popup::new(hwnd, kind, &settings, &snapshot);
+                if let Some(old) = panel.as_ref() {
+                    if kind == Panel::Modes {
+                        let (_, work) = monitor_rects_at(cursor_position());
+                        popup.x = (old.x
+                            - if old.kind == Panel::Modes {
+                                0
+                            } else {
+                                (242. * old.scale) as i32
+                            })
+                        .max(work.left);
+                        popup.y = old.y;
+                    }
+                }
+                selected.retain(|id| snapshot.devices.iter().any(|d| d.id == *id));
+                popup.selected = selected.clone();
+                let mut targets = zones.lock().unwrap();
+                targets.clear();
+                for (i, d) in snapshot
+                    .devices
+                    .iter()
+                    .enumerate()
+                    .take(10)
+                    .filter(|(_, d)| !d.busy)
+                {
+                    let (x, y, w, h) = match kind {
+                        Panel::Expand | Panel::Staged => popup.cell(i),
+                        Panel::Pill if d.is_default => (0., 0., popup.width, popup.height),
+                        _ => continue,
+                    };
+                    let px = |x: f32| popup.x + (x * popup.scale) as i32;
+                    let py = |y: f32| popup.y + (y * popup.scale) as i32;
+                    targets.push((
+                        RECT {
+                            left: px(x),
+                            top: py(y),
+                            right: px(x + w),
+                            bottom: py(y + h),
+                        },
+                        d.id.clone(),
+                    ));
+                }
+                drop(targets);
+                if probe.is_some() {
+                    popup.x = -20000;
+                    popup.y = -20000;
+                }
+                let draw = match kind {
+                    Panel::Menu => FirstFrame::get(&mut menu_cache, &popup, &env)
+                        .and_then(|v| popup.present(v, hwnd)),
+                    Panel::Pill => FirstFrame::get(&mut pill_cache, &popup, &env)
+                        .and_then(|v| popup.present(v, hwnd)),
+                    Panel::Expand
+                        if popup.selected.is_empty()
+                            && !snapshot.devices.iter().any(|d| d.busy) =>
+                    {
+                        FirstFrame::get(&mut expand_cache, &popup, &env)
+                            .and_then(|v| popup.present(v, hwnd))
+                    }
+                    Panel::Staged
+                        if popup.selected.is_empty()
+                            && !snapshot.devices.iter().any(|d| d.busy) =>
+                    {
+                        FirstFrame::get(&mut staged_cache, &popup, &env)
+                            .and_then(|v| popup.present(v, hwnd))
+                    }
+                    _ => popup.draw(&env, hwnd),
+                };
+                if let Some((t, tx, fg)) = probe {
+                    let micros = t.elapsed().as_micros();
+                    let focus = fg == GetForegroundWindow();
+                    if draw.is_ok() {
+                        let _ = tx.send((micros, focus));
+                    }
+                    hide = true;
+                }
+                if draw.is_ok() {
+                    panel = Some(popup);
+                    shown = std::time::Instant::now();
+                }
+            }
+            if hide {
+                if moving.take().is_some() {
+                    let _ = ReleaseCapture();
+                }
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                if panel
+                    .as_ref()
+                    .is_some_and(|p| !matches!(p.kind, Panel::Menu | Panel::Modes))
+                {
+                    emit(ShellEvent::DragFloatLookingChanged(false));
+                    selected.clear();
+                }
+                panel = None;
+                if registered {
+                    let _ = RevokeDragDrop(hwnd);
+                    registered = false;
+                }
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            if watcher.needs_poll() {
+                watcher.poll_tick();
+            }
+            let need_timer = panel.is_some() || watcher.needs_poll();
+            if need_timer != timer_running {
+                if need_timer {
+                    timer_running = SetTimer(hwnd, 1, 16, None) != 0;
+                } else {
+                    let _ = KillTimer(hwnd, 1);
+                    timer_running = false;
+                }
+            }
+        }
+        if registered {
+            let _ = RevokeDragDrop(hwnd);
+        }
+        drop(watcher);
+        drop(tray);
+        keys.unregister();
+        let _ = DestroyWindow(hwnd);
+        OleUninitialize();
+    }
+    Ok(())
+}
+
+pub fn snapshot(
+    name: &str,
+    theme: crate::contract::NativeThemeTokens,
+) -> windows::core::Result<Vec<u8>> {
+    ensure_com_sta();
+    let env = D2dEnv::new()?;
+    let kind = match name {
+        "tray" => Panel::Modes,
+        "drag-float-expand" => Panel::Expand,
+        "drag-float-staged" | "drag-float-pinned" => Panel::Staged,
+        _ => Panel::Pill,
+    };
+    let mut snap = ShellUiSnapshot::default();
+    let dark = theme.dark;
+    snap.theme = theme;
+    snap.staged = vec!["IMG_2048.HEIC".into(), "IMG_2049.jpg".into()];
+    snap.drag_float_pinned = name.ends_with("-pinned");
+    for (i, device) in ["iPhone", "MacBook Air", "iPad Pro", "iPhone 15 Pro Max"]
+        .iter()
+        .enumerate()
+    {
+        snap.devices.push(crate::contract::ShellPeerCard {
+            id: i.to_string(),
+            name: device.to_string(),
+            model: device.to_string(),
+            protocol_label: "AirDrop".into(),
+            is_default: i == 1 && name.ends_with("-default"),
+            progress: if i == 1 && kind == Panel::Staged {
+                0.42
+            } else {
+                0.
+            },
+            ..Default::default()
+        });
+    }
+    let mut popup = Popup::new(HWND::default(), kind, &Settings::default(), &snap);
+    if kind == Panel::Staged {
+        popup.selected.push("0".into());
+    }
+    if name.ends_with("-default") {
+        popup.rows[0].push_str(" · MacBook Air");
+    }
+    if name.ends_with("-pinned") {
+        popup.rows[0].push_str(" · 📌");
+    }
+    let (bmp, rt) = env.create_wic_target(popup.width as u32, popup.height as u32, 96.)?;
+    unsafe {
+        rt.BeginDraw();
+        rt.Clear(None);
+        popup.paint(&env, dark)?(&rt);
+        rt.EndDraw(None, None)?;
+    }
+    env.encode_wic_png(&bmp)
+}

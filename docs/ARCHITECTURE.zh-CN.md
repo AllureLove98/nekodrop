@@ -1,8 +1,13 @@
 # 全景架构
 
+## 桌面迁移分支
+
+安装包入口是 `rust/crates/nekodrop-desktop` 生成的 `nekodrop.exe`。Tauri 2 在用户会话中直接持有 CoreRuntime，桌面端无需启动 CLI。原生托盘、快捷键、拖放浮窗由 `nekodrop-win-shell` 的 STA 线程负责；普通窗口由 WebView2 加载打包的 `ui/dist`。默认隐藏 45 秒后销毁窗口，重新打开会取消回收；开启热待机会保留窗口。独立的 Rust 服务仍通过命名管道管理网卡。第三方 .NET SDK 仅供插件作者使用。
+
+
 [English](ARCHITECTURE.md) · 简体中文 · [返回 README](../README.md) · [工作原理](HOW-IT-WORKS.zh-CN.md)
 
-这是 nekodrop `v3.1.11` 的**当前架构**。Windows 客户端负责交互，Rust 协议引擎负责收发，Rust 系统服务负责网卡。内置协议不依赖 Python，也不再启动旧引擎作为备用。
+这是 nekodrop `v3.2.3` 的**当前架构**。Windows 客户端负责交互，Rust 协议引擎负责收发，Rust 系统服务负责网卡。内置协议不依赖 Python，也不再启动旧引擎作为备用。
 
 ```mermaid
 flowchart TB
@@ -22,7 +27,7 @@ flowchart TB
         Sources["用户添加的来源<br/>任意模块仓库 / 目录仓库（未审核）"]
     end
 
-    subgraph Client["用户会话 · nekodrop.exe（C# WPF）"]
+    subgraph Client["用户会话 · nekodrop.exe（Rust · Tauri 2）"]
         direction TB
         UI["交互入口<br/>雷达 / 列表 / 网格 · 托盘 · 右键菜单 · 访达窗口 · 通知"]
         Modules["模块层（统一 plugin.json 格式）<br/>设置 → 插件：开关自带模块（modules.json）<br/>设置 → 商店：安装 · 更新 · 从文件安装 · 上传到商店"]
@@ -38,7 +43,7 @@ flowchart TB
                 HwEng["华为分享（Rust）<br/>CoAP · DFile"]
             end
             MiEng["小米互传（Rust）<br/>账号 Lyra 双向收发 · 扫码回退"]
-            Plugins["第三方模块（PluginHost）<br/>独立进程 · JSON lines<br/>权限强制执行 · 自带设置项"]
+            Plugins["第三方模块（nekodrop-plugin-host.exe）<br/>独立进程 · JSON lines<br/>权限强制执行 · 自带设置项"]
         end
         UI --- Modules
         UI --- Relay
@@ -108,7 +113,7 @@ flowchart TB
 
 ## 插件如何接入？
 
-自带模块与第三方插件共用 `plugin.json`。第三方插件由 `PluginHost` 在独立进程中启动，通过 JSON Lines 交换消息，权限受清单限制。客户端验证[官方商店](https://github.com/zheznanohana/nekodrop-store)的目录签名，并标明未经审核的第三方来源。详见[模块制作指南](MODULE-GUIDE.md)和[模块规范](PLUGINS.md)。
+自带模块与第三方插件共用 `plugin.json`。第三方插件由 `nekodrop-plugin-host.exe` 在独立进程中启动，通过 JSON Lines 交换消息，权限受清单限制。客户端验证[官方商店](https://github.com/zheznanohana/nekodrop-store)的目录签名，并标明未经审核的第三方来源。详见[模块制作指南](MODULE-GUIDE.md)和[模块规范](PLUGINS.md)。
 
 ## 实现与验证
 

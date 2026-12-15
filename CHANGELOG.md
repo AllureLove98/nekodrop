@@ -8,6 +8,18 @@
 
 ## Unreleased
 
+## v3.2.4-alpha (Alpha / 测试版)
+
+**仅供自愿测试，不是稳定版。** 这是 Rust 桌面迁移分支的首个 Alpha。安装器沿用现有应用 ID，会替换已安装客户端、服务和相关组件，不支持并排安装。需要 Windows 10 19041+ x64 或 Windows 11 及 WebView2 Evergreen。请保留重要数据，生产环境建议留在稳定版。
+
+- 主窗口和设置迁移到 Tauri 2 + WebView2，托盘及拖放面板由 Win32 / Direct2D 绘制。默认隐藏 45 秒后释放 WebView。
+- 收发进度、实时速率、完成动效和部分送达的历史记录已接入新客户端。
+- 已知限制：部分布局和主题与 WPF 有差异，不执行旧主题的 XAML。六协议真机互传、升级兼容性和第三方插件仍需更多设备验证。
+
+**Opt-in test build, not stable.** This Rust desktop Alpha uses Tauri 2 / WebView2 and native Win32 tray and drop panels. Requires Windows 10 19041+ x64 or Windows 11 with WebView2 Evergreen. Setup replaces the existing client, service and related components, not a side-by-side install. Legacy XAML styles are not executed. Visual parity, real-device transfers, upgrades and third-party plugins are still under evaluation. Stay on Stable for production use.
+
+---
+
 ## v3.2.3 (Preview / 预览版)
 
 - **AX210 同时上网时，上传和局域网串流快多了**（[#510](https://github.com/zheznanohana/nekodrop/pull/510)、[#88](https://github.com/zheznanohana/nekodrop/issues/88)，感谢 @luna-kaze）：以前发往路由器的数据只能一帧一帧地发，上传只有 11–13 Mbps，串流会卡。现在交给网卡固件聚合发送，实测约 39 Mbps。只影响独立的 AX210。 / **AX210 uploads and LAN streaming are much faster in Concurrent mode** (#510, #88, thanks @luna-kaze): frames to the router went out one at a time, capping uploads at 11–13 Mbps and stuttering streams. The card's firmware now aggregates them; about 39 Mbps was measured. Only the discrete AX210 is affected.

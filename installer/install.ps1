@@ -812,7 +812,35 @@ if (-not $isAdmin) {
 $Source = $PSScriptRoot
 # Reject incomplete packages before touching the running installation.
 if (-not $DryRun) {
-  foreach ($name in 'service-rs','cli','airdrop','localsend','quickshare','huaweishare','mta','xiaomi') {
+  # Only the self-contained Phase 4 rollback bundle can run without WebView2.
+  if (Test-Path -LiteralPath "$Source\nekodrop.dll" -PathType Leaf) {
+    foreach ($file in 'PresentationFramework.dll','coreclr.dll','nekodrop-plugin-host.dll') {
+      if (!(Test-Path -LiteralPath "$Source\$file" -PathType Leaf)) { throw "Incomplete rollback package: $file" }
+    }
+  } else {
+    # The Inno bootstrapper handles Evergreen. A direct staged install must
+    # refuse a missing runtime before touching any part of the old installation.
+    $edgeKey = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    $runtimeReady = $false
+    foreach ($hive in [Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryHive]::CurrentUser) {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive,[Microsoft.Win32.RegistryView]::Registry32)
+      try {
+        $key = $base.OpenSubKey($edgeKey)
+        if ($key) {
+          try {
+            $runtimeVersion = $key.GetValue('pv','') -as [version]
+            if ($runtimeVersion -and $runtimeVersion -gt [version]'0.0.0.0') { $runtimeReady = $true }
+          } finally { $key.Dispose() }
+        }
+      } finally { $base.Dispose() }
+      if ($runtimeReady) { break }
+    }
+    if (-not $runtimeReady) {
+      throw 'Install Microsoft Edge WebView2 Evergreen Runtime first. Offline: use the x64 Standalone Installer from https://developer.microsoft.com/microsoft-edge/webview2/'
+    }
+  }
+  if (-not (Test-Path -LiteralPath "$Source\nekodrop.exe" -PathType Leaf)) { throw 'Missing client executable' }
+  foreach ($name in 'plugin-host','service-rs','cli','airdrop','localsend','quickshare','huaweishare','mta','xiaomi') {
     $required = Join-Path $Source "nekodrop-$name.exe"
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing native component: $required" }
   }

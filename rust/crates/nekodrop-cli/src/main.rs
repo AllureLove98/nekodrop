@@ -38,9 +38,13 @@ async fn main() -> std::process::ExitCode {
             cmd_update_parse(Path::new(file), cur, preview)
         }
         Some("daemon") => cmd_daemon(args.get(1).is_some_and(|a| a == "--events")).await,
+        Some("export-locale-source") => {
+            let path = args.get(1).map(String::as_str).unwrap_or("en.json");
+            cmd_export_locale_source(Path::new(path))
+        }
         Some("selftest") => cmd_selftest(),
         _ => {
-            println!("Usage: nekodrop-cli <status | verify-manifests [repo-root] | plugins <dir> | sandbox-info <module-id> | store-verify <index.json> <index.json.sig> | update-parse <releases.json> <current-ver> [--preview] | daemon [--events] | selftest>");
+            println!("Usage: nekodrop-cli <status | verify-manifests [repo-root] | plugins <dir> | sandbox-info <module-id> | store-verify <index.json> <index.json.sig> | update-parse <releases.json> <current-ver> [--preview] | daemon [--events] | export-locale-source <out.json> | selftest>");
             std::process::ExitCode::SUCCESS
         }
     }
@@ -409,7 +413,33 @@ async fn cmd_daemon(multiplex: bool) -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+fn cmd_export_locale_source(path: &Path) -> std::process::ExitCode {
+    match nekodrop_core::l10n::L::export_source(path) {
+        Ok(count) => {
+            println!("exported {count} locale keys to {}", path.display());
+            std::process::ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("export-locale-source failed: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_selftest() -> std::process::ExitCode {
+    nekodrop_transfer::time::register_exif_time_reader(nekodrop_media::exif::read_shooting_time);
+    if nekodrop_core::APP_VERSION != "3.2.4-alpha" {
+        eprintln!("nekodrop-cli selftest failed: APP_VERSION");
+        return std::process::ExitCode::FAILURE;
+    }
+    if let Err(e) = nekodrop_core::l10n::L::self_test() {
+        eprintln!("nekodrop-cli selftest failed: l10n: {e:?}");
+        return std::process::ExitCode::FAILURE;
+    }
+    if nekodrop_core::receive_sort::category_for_path("photo.heic") != "Pictures" {
+        eprintln!("nekodrop-cli selftest failed: receive_sort");
+        return std::process::ExitCode::FAILURE;
+    }
     if nekodrop_core::identity::normalize_email(" Test@Example.COM ") != "test@example.com" {
         eprintln!("nekodrop-cli selftest failed: identity::normalize_email");
         return std::process::ExitCode::FAILURE;
@@ -444,7 +474,7 @@ fn cmd_selftest() -> std::process::ExitCode {
     }
     let mod_count = nekodrop_core::modules::Modules::ALL.len();
     println!(
-        "nekodrop-cli (rust) selftest: ok ({mod_count} core modules, identity/net/engine/updater/store/sandbox checks ok)"
+        "nekodrop-cli (rust) selftest: ok ({mod_count} core modules, l10n/sort/identity/net/engine/updater/store/sandbox checks ok)"
     );
     std::process::ExitCode::SUCCESS
 }
