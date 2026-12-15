@@ -43,16 +43,21 @@ internal static class RelaySelfTest
                 <plist><dict><key>Other</key><string>https://example.org/other</string>
                 <key>URL</key><string>https://example.org/?a=1&amp;b=2</string></dict></plist>
                 """);
-            var mixed = Relay.FilesToForward(folder.FullName, ["notes.txt", "link.txt", "link.webloc"],
+            var share = Path.Combine(folder.FullName, "share.TXT");
+            var multiple = Path.Combine(folder.FullName, "multiple.txt");
+            File.WriteAllText(share, "【标题】 https://b23.tv/xxxx");
+            File.WriteAllText(multiple, $"{wiki}\nhttps://example.org/");
+            var mixed = Relay.FilesToForward(folder.FullName,
+                ["notes.txt", "link.txt", "share.TXT", "multiple.txt", "link.webloc", "web.url"],
                 new Dictionary<string, string>());
-            if (!mixed.Files.SequenceEqual([notes]) || !mixed.Temp.SequenceEqual([notes]) ||
+            if (!mixed.Files.SequenceEqual([notes, link, share, multiple]) || !mixed.Temp.SequenceEqual(mixed.Files) ||
+                TransferHistory.TryReadUrlFile(share) != "https://b23.tv/xxxx" ||
                 TransferHistory.TryReadUrlFile(link) != wiki ||
                 TransferHistory.TryReadUrlFile(shortcut) != "https://example.org/?a=1&b=2")
                 throw new InvalidOperationException("Relay must keep text attachments and preserve exact shortcut URLs");
             File.WriteAllText(shortcut, "<plist><dict><key>Other</key><string>https://example.org/</string></dict></plist>");
-            File.WriteAllText(link, $"{wiki}\n{wiki}");
-            if (TransferHistory.TryReadUrlFile(shortcut) != "" || TransferHistory.TryReadUrlFile(link) != "")
-                throw new InvalidOperationException("A missing URL key or multiple links cannot identify a single shortcut");
+            if (TransferHistory.TryReadUrlFile(shortcut) != "")
+                throw new InvalidOperationException("A webloc without a URL key must not be treated as a link");
 
             var plain = Relay.FilesToForward(folder.FullName, ["photo.jpg", "photo.mp4", "web.url", "photo.jpg"],
                 new Dictionary<string, string>());

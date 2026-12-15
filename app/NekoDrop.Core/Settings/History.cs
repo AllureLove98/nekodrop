@@ -2,6 +2,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -172,9 +173,16 @@ public static partial class TransferHistory
             }
             else if (ext == ".txt" && new FileInfo(path).Length <= 4096)
             {
-                // Prose containing a URL is still a file. Preserve legal URL punctuation verbatim.
-                var url = File.ReadAllText(path).Trim();
-                return !url.Any(char.IsWhiteSpace) && url.IndexOfAny(['<', '>', '"']) < 0 && IsWebUrl(url) ? url : "";
+                var text = File.ReadAllText(path).Trim();
+                // Keep a standalone URL intact, but still offer link actions for app shares with a title.
+                if (!text.Any(char.IsWhiteSpace) && text.IndexOfAny(['<', '>', '"']) < 0 && IsWebUrl(text))
+                    return text;
+                var m = PlainTextUrlRegex().Match(text);
+                if (m.Success)
+                {
+                    var url = m.Value.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '）', '】', '》', '。', '，', '；', '：', '！', '？');
+                    return IsWebUrl(url) ? url : "";
+                }
             }
         }
         catch (Exception) { }
@@ -193,4 +201,7 @@ public static partial class TransferHistory
         if (path.Length > 28) path = path[..28] + "…";
         return string.IsNullOrEmpty(path) ? uri.Host : uri.Host + path;
     }
+
+    [GeneratedRegex(@"https?://[^\s<>""'\x00-\x1f\x7f]+", RegexOptions.IgnoreCase)]
+    private static partial Regex PlainTextUrlRegex();
 }
