@@ -4341,6 +4341,7 @@ dependencies = [
  "nekodrop-transfer",
  "nekodrop-win-platform",
  "nekodrop-win-shell",
+ "raw-window-handle",
  "rfd",
  "serde_json",
  "tempfile",

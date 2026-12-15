@@ -7,6 +7,7 @@ use nekodrop_core::{
 };
 use std::{f32::consts::TAU, time::Instant};
 mod pages;
+mod placement;
 mod radar;
 const BG: u32 = 0xf2f5f9;
 const PANEL: u32 = 0xf8f9fb;
@@ -103,6 +104,7 @@ struct Ui {
     live: Option<live::Live>,
     state: live::Snapshot,
     tracks: motion::Tracks,
+    panel: placement::Panel,
     still: bool,
     options: Vec<bool>,
 
@@ -134,6 +136,7 @@ impl Ui {
             live: None,
             state: Default::default(),
             tracks: Default::default(),
+            panel: Default::default(),
             still: has("--snapshot") || !motion::enabled(),
             options: if demo { vec![true; 13] } else { vec![] },
             page: if has("--history") {
@@ -258,7 +261,17 @@ impl Ui {
             .filter_map(|h| h.downcast::<Ui>())
             .find(|h| h.read(cx).is_ok_and(|u| u.page == page))
         {
-            let _ = existing.update(cx, |_, w, _| w.activate_window());
+            let _ = existing.update(cx, |ui, w, cx| {
+                if page == Main && !ui.frozen {
+                    if ui.panel.closing.is_some() {
+                        return;
+                    }
+                    placement::place(w, placement::target(420., 700., true).0);
+                    ui.panel.shown = Instant::now();
+                    cx.notify();
+                }
+                w.activate_window()
+            });
             return;
         }
         let mut child = self.clone();
@@ -280,15 +293,33 @@ impl Ui {
             Wifi => (420., 640.),
             Send => (440., 650.),
         };
-        let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+        let (target, scale, edge) = placement::target(w, h, page == Main);
+        let bounds = Bounds::new(
+            point(
+                px(target.left as f32 / scale),
+                px(target.top as f32 / scale),
+            ),
+            size(
+                px(target.width() as f32 / scale),
+                px(target.height() as f32 / scale),
+            ),
+        );
+        child.panel = placement::Panel::new(edge);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: None,
+                kind: if page == Main {
+                    WindowKind::PopUp
+                } else {
+                    WindowKind::Normal
+                },
+                is_minimizable: false,
                 is_resizable: false,
                 ..Default::default()
             },
             move |win, cx| {
+                placement::place(win, target);
                 win.set_window_title(if child.demo {
                     "NekoDrop GPUI · 演示预览"
                 } else {
@@ -304,6 +335,9 @@ impl Ui {
                         },
                     );
                     child.watch(cx);
+                    if page == Main && !child.demo {
+                        child.watch_focus(win, cx);
+                    }
                     child
                 })
             },
@@ -369,8 +403,13 @@ impl Render for Ui {
             .bg(rgb(BG))
             .font_family("Segoe UI Variable Text")
             .child(
-                at(0., 0., width - 42., 40.)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+                at(
+                    0.,
+                    0.,
+                    if self.page == Main { 102. } else { width - 42. },
+                    39.,
+                )
+                .window_control_area(WindowControlArea::Drag),
             )
             .child(at(0., 39., width, 1.).bg(rgb(EDGE)))
             .child(if matches!(self.page, Main | Send) {
@@ -390,7 +429,7 @@ impl Render for Ui {
                 at(width - 40., 0., 40., 39.).child(icon(18., 20., "\u{e8bb}", 10., SUB)),
                 1,
                 cx,
-                |_, w, _| w.remove_window(),
+                |s, w, cx| s.close_panel(w, cx),
             ));
         let content = match self.page {
             Main | Send => self.main_view(root, height, w, cx),
@@ -399,7 +438,8 @@ impl Render for Ui {
             Wifi if self.live.is_some() => self.wireless(root, cx),
             Wifi => self.wifi(root),
         };
-        self.note(content, width, cx)
+        let content = self.note(content, width, cx);
+        self.panel_frame(content, w)
     }
 }
 fn main() {

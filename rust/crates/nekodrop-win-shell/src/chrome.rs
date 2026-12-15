@@ -601,6 +601,34 @@ pub fn clamp_moving_rect(lparam: LPARAM) {
     }
 }
 
+/// Apply final physical coordinates after GPUI has restored its initial placement.
+pub fn place_client_window(raw: isize, rect: PixelRect) -> bool {
+    if raw == 0 {return false}
+    let hwnd=HWND(raw as *mut _);
+    // Moving across DPIs can synchronously resize to WM_DPICHANGED's suggested
+    // rectangle. Only correct that first placement, never a subsequent user move.
+    unsafe {
+        for _ in 0..2 {
+            let mut current=RECT::default();
+            if GetWindowRect(hwnd,&mut current).is_ok()
+                && (current.left,current.top,current.right,current.bottom)==(rect.left,rect.top,rect.right,rect.bottom) { return true; }
+            if SetWindowPos(hwnd, HWND::default(), rect.left, rect.top,
+                rect.width(), rect.height(), SWP_NOACTIVATE | SWP_NOZORDER).is_err() {return false;}
+        }
+    }
+    true
+}
+
+pub fn client_is_foreground() -> bool {
+    unsafe {
+        let mut pid = 0;
+        let window = GetForegroundWindow();
+        if window.0.is_null() { return false; }
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(window, Some(&mut pid));
+        pid == std::process::id()
+    }
+}
+
 pub fn get_window_origin(hwnd: HWND) -> Option<(i32, i32)> {
     let mut rc = RECT::default();
     unsafe {
