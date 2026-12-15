@@ -934,7 +934,13 @@ mod platform {
                         continue;
                     }
                 }
-                if is_usb_interface_child(&id) {
+                // A composite USB adapter's interface child is skipped while
+                // enumerating, so the parent is matched and redirected to the
+                // Wi-Fi function (RTL8821CU MI_02). With an explicit instance
+                // filter, the requested node itself must be considered: the
+                // WinUSB package binds the MI_02 function, and Find(Some(MI_02))
+                // is how the service waits for that bind to start.
+                if instance_id.is_none() && is_usb_interface_child(&id) {
                     continue;
                 }
                 if let Some(profile) =

@@ -114,7 +114,11 @@ public static class Card
                 {
                     var id = InstanceId(set, ref data);
                     if (instanceId is not null && !id.Equals(instanceId, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (UsbInterfaceChild(id)) continue;
+                    // Only skip interface children while enumerating: the parent is
+                    // matched and redirected to the Wi-Fi function. With an explicit
+                    // instance filter, the request itself may be the MI_02 function
+                    // the WinUSB package binds, and Find(instance) must see it start.
+                    if (instanceId is null && UsbInterfaceChild(id)) continue;
                     // Only active profiles: cards listed for diagnostics only are never taken.
                     var profile = CardCatalog.MatchActive(id);
                     if (profile is null && manual is null && manualHw.Length > 0 &&
