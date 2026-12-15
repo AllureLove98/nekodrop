@@ -7,7 +7,9 @@
 #   already dispatches chip-id 0x09 (read from SYS_CFG2) to RtlJaguar2Device
 #   with ChipVariant::C8821C; enabling the chip is what compiles that path in.
 # - devourer fixes carried over from DropBridge's RTL8821CU bring-up
-#   (scripts/patches/devourer-8821cu.patch): DLFW firmware-boot poll budget
+#   (https://github.com/ndpyzwy-0w0/DropBridge; its devourer patch is GPL-2.0;
+#   see docs/CREDITS.md) (scripts/patches/devourer-8821cu.patch): DLFW
+#   firmware-boot poll budget
 #   250 ms -> 1 s (the 8821CU MCU occasionally reports later and a timeout
 #   costs a full re-download), power-tracking channel/band selector update on
 #   retune, and an optional firmware FastRetune completion check

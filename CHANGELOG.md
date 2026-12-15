@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- **新增 Realtek RTL8821CU（USB，实验性）支持**（RTL8821CU 拉起修正来自 DropBridge）：`nekodrop-radio-rtl.exe --usb 0bda:c820`；服务、安装器与 WinUSB 驱动包识别 `0BDA:C820` 的 `MI_02` 无线功能，仅按需接管；5 GHz 40 MHz（HT MCS7/40）、2.4 GHz 20 MHz，单空间流。**当前局限**：双向实测约 2.7–2.9 MB/s，速率仍不高；PC→iPhone 的发现与按需唤醒需要另配支持 BLE 外设角色的外部蓝牙适配器（本卡内置蓝牙无法与这条 radio 同时工作）。 / **Experimental Realtek RTL8821CU (USB) support** (RTL8821CU bring-up fixes from DropBridge): `nekodrop-radio-rtl.exe --usb 0bda:c820`; the service, installer and WinUSB package recognize the `MI_02` WLAN function of `0BDA:C820`, on-demand only; 40 MHz HT MCS7/40 on 5 GHz, 20 MHz on 2.4 GHz, one spatial stream. **Current limitations**: about 2.7–2.9 MB/s measured both ways, still modest; AirDrop discovery and on-demand wake for PC→iPhone require a separate external BLE adapter with the LE peripheral role (the card's built-in Bluetooth cannot run alongside this radio).
+
 ## v3.3.1 (Preview / 预览版)
 
 ### Fluent 窗口与交互
