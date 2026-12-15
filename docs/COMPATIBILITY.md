@@ -54,11 +54,12 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 
 ### Realtek USB (`devourer` backend, WinUSB takeover)
 
-The USB path does not use the PCIe register proxy: `nekodrop-radio-rtl.exe --usb 2357:0150` drives the C8852C die (the same silicon as the PCIe RTL8852CE) over libusb (WinUSB on Windows), with no BAR and no kernel driver. Binding WinUSB and taking the card need administrator rights; the card is offline while AirDrop has it and is handed back to the Realtek / TP-Link driver afterwards.
+The USB path does not use the PCIe register proxy: `nekodrop-radio-rtl.exe --usb <vid>:<pid>` drives the adapter over libusb (WinUSB on Windows), with no BAR and no kernel driver. `--usb 2357:0150` drives the C8852C die (the same silicon as the PCIe RTL8852CE); `--usb 0bda:c820` drives the RTL8821CU through devourer's Jaguar2 HAL (chip-id 0x09 from SYS_CFG2), 1T1R at a 20 MHz start. Binding WinUSB and taking the card need administrator rights; the card is offline while AirDrop has it and is handed back to the Realtek / TP-Link driver afterwards.
 
 | Card / Family | USB ID | Modes | Status |
 |---|---|---|---|
 | **Realtek RTL8832CU / RTL8852CU** (C8852C die) | `2357:0150` (TP-Link RTL8832CU, `USB\VID_2357&PID_0150`) | On-Demand only (WinUSB, administrator, offline while active) | ✅ **Gold**, built in (`nekodrop-radio-rtl.exe --usb 2357:0150`). Two-way AirDrop tested with an iPhone (200 MB random file, quiet RF): PC→iPhone peak ~7.6 MB/s, iPhone→PC ~20 MB/s. On-demand two-way is stable and hands the card back to the Realtek / TP-Link driver; if a power cycle leaves it in driver-CD mode (`0BDA:1A2B`), taking the card switches it back to the Wi-Fi function automatically. TX rides the phone's AWDL channel hops, so speed varies with channel overlap |
+| **Realtek RTL8821CU** (Jaguar2 C8821C, 1T1R) | `0BDA:C820` (WLAN interface: `USB\VID_0BDA&PID_C820&MI_02`) | On-Demand only (WinUSB, 20 MHz, one spatial stream) | 🧪 **Experimental**, built in (`nekodrop-radio-rtl.exe --usb 0bda:c820`). `scripts/patch-radio-8821cu.py` enables `DEVOURER_JAGUAR2_8821C` and carries the RTL8821CU bring-up fixes (DLFW poll budget, power-tracking retune, FastRetune completion). `awdld` starts with one spatial stream; no HE80. Wi-Fi hand-back and throughput tuning still to verify |
 
 ---
 
