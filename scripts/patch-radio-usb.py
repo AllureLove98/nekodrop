@@ -814,3 +814,60 @@ else:
     utext = utext.replace(C_INC_OLD, C_INC_NEW).replace(C_WB_OLD, C_WB_NEW)
     usb.write_text(utext, encoding='utf-8')
     print('UsbTransport.cpp: control transfers bounded (control_bounded)')
+
+# RX shared state heap-owned (nekodrop). The bounded drain above leaks the URBs
+# on a stuck/yanked adapter and lets rx_loop return; the callback target must
+# outlive that return and own its callbacks, or a late URB completion runs on a
+# freed stack frame (use-after-free). Allocate AsyncRxShared on the heap, point
+# cb/stop at owned copies, and leak the whole state when the drain is stuck so
+# any late callback writes live memory. `sh` stays a reference so the rest of
+# the ring is unchanged.
+usb = root / 'upstream' / 'devourer' / 'src' / 'UsbTransport.cpp'
+utext = usb.read_text(encoding='utf-8')
+RX_STRUCT_OLD = NL.join([
+    'struct AsyncRxShared {',
+    '  const std::function<void(const uint8_t *, int)> *cb;',
+    '  const std::function<bool()> *stop;',
+])
+RX_STRUCT_NEW = NL.join([
+    'struct AsyncRxShared {',
+    '  const std::function<void(const uint8_t *, int)> *cb;',
+    '  const std::function<bool()> *stop;',
+    '  /* Owned callback copies (nekodrop): the shared state is heap-owned and',
+    '   * leaked on a stuck drain, so cb/stop must not dangle when the caller',
+    '   * frame unwinds. cb/stop point at these. */',
+    '  std::function<void(const uint8_t *, int)> cb_store;',
+    '  std::function<bool()> stop_store;',
+])
+RX_ALLOC_OLD = '  AsyncRxShared sh{&on_data, &should_stop};' + NL
+RX_ALLOC_NEW = NL.join([
+    '  /* Heap-owned (nekodrop): a stuck/yanked drain leaks the URBs and keeps',
+    '   * this state alive so late callbacks write live memory; cb/stop are',
+    '   * owned copies, not pointers into the caller frame. */',
+    '  auto sh_owner = std::make_unique<AsyncRxShared>();',
+    '  sh_owner->cb_store = on_data;',
+    '  sh_owner->stop_store = should_stop;',
+    '  sh_owner->cb = &sh_owner->cb_store;',
+    '  sh_owner->stop = &sh_owner->stop_store;',
+    '  AsyncRxShared &sh = *sh_owner;',
+    '',
+])
+RX_LEAK_OLD = '  const bool rx_stuck = sh.active > 0;' + NL
+RX_LEAK_NEW = NL.join([
+    '  const bool rx_stuck = sh.active > 0;',
+    '  if (rx_stuck)',
+    '    sh_owner.release(); /* keep the shared state alive for late URB callbacks */',
+])
+if 'sh_owner' in utext:
+    print('UsbTransport.cpp: RX shared state already heap-owned')
+else:
+    for what, old in (('the AsyncRxShared struct', RX_STRUCT_OLD),
+                      ('the RX shared allocation', RX_ALLOC_OLD),
+                      ('the RX stuck leak', RX_LEAK_OLD)):
+        if utext.count(old) != 1:
+            sys.exit(f'UsbTransport.cpp: {what} moved; update patch-radio-usb.py')
+    utext = (utext.replace(RX_STRUCT_OLD, RX_STRUCT_NEW)
+                  .replace(RX_ALLOC_OLD, RX_ALLOC_NEW)
+                  .replace(RX_LEAK_OLD, RX_LEAK_NEW))
+    usb.write_text(utext, encoding='utf-8')
+    print('UsbTransport.cpp: RX shared state heap-owned (leak-safe callbacks)')
