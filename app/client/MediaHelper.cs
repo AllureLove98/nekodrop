@@ -165,7 +165,6 @@ public static partial class MediaHelper
         {
             var dir = Path.GetDirectoryName(sourcePath)!;
             var stem = Path.GetFileNameWithoutExtension(sourcePath);
-            var target = UniquePath(dir, stem, ".jpg");
 
             using var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var decoder = BitmapDecoder.Create(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -175,11 +174,7 @@ public static partial class MediaHelper
 
             var encoder = new JpegBitmapEncoder { QualityLevel = 92 };
             encoder.Frames.Add(BitmapFrame.Create(oriented));
-            var tmp = target + ".tmp";
-            using (var outStream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-                encoder.Save(outStream);
-            File.Move(tmp, target, overwrite: true);
-            jpgPath = target;
+            jpgPath = SaveConvertedJpeg(dir, stem, encoder.Save);
             return true;
         }
         catch (Exception e)
@@ -214,16 +209,38 @@ public static partial class MediaHelper
         return frame;
     }
 
-    static string UniquePath(string dir, string stem, string ext)
+    internal static string SaveConvertedJpeg(string dir, string stem, Action<Stream> encode)
     {
-        var candidate = Path.Combine(dir, stem + ext);
-        if (!File.Exists(candidate)) return candidate;
-        for (var i = 2; i < 1000; i++)
+        var tmp = Path.Combine(dir, $"{Guid.NewGuid():N}.tmp");
+        var output = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        bool published = false;
+        try
         {
-            var next = Path.Combine(dir, $"{stem} ({i}){ext}");
-            if (!File.Exists(next)) return next;
+            using (output) encode(output);
+            // Another transfer may finish encoding at the same time. Claim the name only on move.
+            for (int i = 1; i <= 1000; i++)
+            {
+                var name = i == 1 ? stem : i < 1000 ? $"{stem} ({i})" : $"{stem}-{Guid.NewGuid():N}";
+                var target = Path.Combine(dir, name + ".jpg");
+                if (File.Exists(target) || Directory.Exists(target)) continue;
+                try
+                {
+                    File.Move(tmp, target, overwrite: false);
+                    published = true;
+                    return target;
+                }
+                catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { }
+            }
+            throw new IOException("No available JPEG filename.");
         }
-        return Path.Combine(dir, $"{stem}-{Guid.NewGuid().ToString("N")[..6]}{ext}");
+        finally
+        {
+            if (!published)
+            {
+                try { File.Delete(tmp); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 
     public static long SumBytes(IEnumerable<string> paths)
