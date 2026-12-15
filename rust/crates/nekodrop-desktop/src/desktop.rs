@@ -532,6 +532,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             });
+            // Match the WPF startup delay and repeat interval. No WebView needed.
+            let h = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                loop {
+                    let d = h.state::<Desktop>();
+                    if d.core.settings().is_ok_and(|s| s.check_updates) {
+                        let _ = d
+                            .catalog_action(&h, "check_for_updates", &json!({"manual":false}))
+                            .await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                }
+            });
             let h = app.handle().clone();
             spawn_arg_pipe_listener(default_pipe_name(), stop, move |args| {
                 let h = h.clone();

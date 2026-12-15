@@ -55,6 +55,19 @@ impl Desktop {
             Some(v) => v,
             None => "service_stopped",
         };
+        let (update, preview) = self
+            .catalog
+            .lock()
+            .unwrap()
+            .release
+            .as_ref()
+            .filter(|r| {
+                settings.check_updates
+                    && (!r.preview || settings.preview_updates)
+                    && r.version.to_string() != settings.skip_version
+            })
+            .map(|r| (r.version.to_string(), r.preview))
+            .unwrap_or_default();
         let modules = load_enabled_modules(&module_file());
         let active = settings.mta_on
             || settings.local_send_on
@@ -66,7 +79,7 @@ impl Desktop {
             "contactsOnly":0,"radioOn":!matches!(air,"off"|"service_stopped"|"no_adapter"),"air":air,
             "mode":service["mode"].as_str().unwrap_or_default(),"modeChanging":service["modeChanging"]==true,
             "modeNotice":"","radioDeaf":service["deaf"]==true,"channel":service["channel"].as_u64().unwrap_or(0),
-            "ssid":raw["ssid"].as_str().unwrap_or_default(),"update":"","updatePreview":false,
+            "ssid":raw["ssid"].as_str().unwrap_or_default(),"update":update,"updatePreview":preview,
             "allow":settings.discoverable&&settings.receive!="off","mtaOn":settings.mta_on,
             "localSendOn":settings.local_send_on,"quickShareOn":settings.quick_share_on,
             "huaweiShareOn":settings.huawei_share_on,"xiaomiOn":settings.xiaomi_share_on,

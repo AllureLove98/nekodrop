@@ -631,14 +631,26 @@ fn parse_releases_with_prefix(
     Ok(best)
 }
 
+// Only installed prereleases can step up to the same numeric release.
+// Keep remote tag parsing strictly numeric: never auto-install an Alpha.
+fn installed_floor(version: &str) -> NumericVersion {
+    let (base, prerelease) = version.split_once('-').unwrap_or((version, ""));
+    let mut v = NumericVersion::parse(base).expect("invalid product version");
+    if !prerelease.is_empty() {
+        // Previous representable numeric version, including four-part tags.
+        let (major,minor,patch,revision) = v.key();
+        let packed = ((major as u128) << 96) | ((minor as u128) << 64)
+            | ((patch as u128) << 32) | revision as u128;
+        let floor = packed.saturating_sub(1);
+        v = NumericVersion { major: (floor >> 96) as u32, minor: (floor >> 64) as u32,
+            build: (floor >> 32) as u32, revision: Some(floor as u32) };
+    }
+    v
+}
+
 /// Checks GitHub for updates against [`crate::APP_VERSION`].
 pub async fn check_updates(include_preview: bool, cache_path: &Path) -> CheckResult {
-    let current = NumericVersion::parse(crate::APP_VERSION.split('-').next().unwrap_or(crate::APP_VERSION)).unwrap_or(NumericVersion {
-        major: 3,
-        minor: 2,
-        build: 4,
-        revision: None,
-    });
+    let current = installed_floor(crate::APP_VERSION);
     check_updates_with(current, include_preview, cache_path, &UpdateEndpoints::default()).await
 }
 
@@ -1113,6 +1125,10 @@ mod tests {
     fn numeric_version_rejects_alpha_and_compares_correctly() {
         assert!(NumericVersion::parse("v3.0.2-alpha").is_none());
         assert!(NumericVersion::parse("v3.0.1-beta.1").is_none());
+        let alpha=installed_floor("3.2.4-alpha");
+        assert!(alpha > NumericVersion::parse("3.2.3").unwrap());
+        assert!(alpha < installed_floor("3.2.4"));
+        assert_eq!(installed_floor("3.2.4"),NumericVersion::parse("3.2.4").unwrap());
         let v1 = NumericVersion::parse("v3.0.1").unwrap();
         let v2 = NumericVersion::parse("3.0.2").unwrap();
         assert!(v2 > v1);

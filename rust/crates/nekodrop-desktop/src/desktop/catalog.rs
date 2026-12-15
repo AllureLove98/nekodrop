@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, path::Path};
 pub(super) struct Catalog {
     packages: Vec<StoreEntry>,
     pub themes: Vec<ThemeEntry>,
-    release: Option<updater::Release>,
+    pub(super) release: Option<updater::Release>,
 }
 fn localized(map: &BTreeMap<String, String>) -> String {
     PluginManifest::pick_text(map, L::code())
@@ -272,7 +272,34 @@ impl Desktop {
                 });
                 let dto=release.as_ref().map(|r|json!({"version":r.version.to_string(),"tag":r.tag,"preview":r.preview,
                     "url":r.page,"installerUrl":r.url,"sha256":r.sha256,"notes":"","size":0,"publishedAt":""}));
-                self.catalog.lock().unwrap().release = release;
+                if matches!(
+                    result.status,
+                    updater::CheckStatus::Available | updater::CheckStatus::UpToDate
+                ) {
+                    let previous = std::mem::replace(
+                        &mut self.catalog.lock().unwrap().release,
+                        release.clone(),
+                    );
+                    if let Some(found) = release.filter(|r| {
+                        a["manual"] != true
+                            && previous.as_ref().map(|p| p.version) != Some(r.version)
+                    }) {
+                        use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
+                        let _ = show_toast(&ToastPayload::Update {
+                            version: found.version.to_string(),
+                            preview: found.preview,
+                            title_text: L::f("update.title", &[&found.version]),
+                            body_text: L::t(if found.preview {
+                                "update.bodyPreview"
+                            } else {
+                                "update.body"
+                            }),
+                            now_label: L::t("update.now"),
+                            later_label: L::t("update.later"),
+                        });
+                    }
+                    self.publish(app)?;
+                }
                 Ok(
                     json!({"available":dto.is_some(),"release":dto,"current":app.package_info().version.to_string(),"error":result.detail}),
                 )
