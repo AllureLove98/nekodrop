@@ -101,9 +101,8 @@ mod win {
     }
 
     fn create_rule() -> Result<INetFwRule3, String> {
-        let rule: INetFwRule =
-            unsafe { CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER) }
-                .map_err(|e| format!("Windows Firewall rule unavailable: {e}"))?;
+        let rule: INetFwRule = unsafe { CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|e| format!("Windows Firewall rule unavailable: {e}"))?;
         rule.cast::<INetFwRule3>()
             .map_err(|e| format!("INetFwRule3 unavailable: {e}"))
     }
@@ -114,8 +113,8 @@ mod win {
         }
         let _com = ComGuard::init()?;
         let policy = create_policy()?;
-        let rules = unsafe { policy.Rules() }
-            .map_err(|e| format!("could not read firewall rules: {e}"))?;
+        let rules =
+            unsafe { policy.Rules() }.map_err(|e| format!("could not read firewall rules: {e}"))?;
         let container_sid = derive_container_sid(&manifest.id)?;
         let program = folder.join(&manifest.entry);
         let program_str = program.to_string_lossy();
@@ -165,8 +164,8 @@ mod win {
         }
         let _com = ComGuard::init()?;
         let policy = create_policy()?;
-        let rules = unsafe { policy.Rules() }
-            .map_err(|e| format!("could not read firewall rules: {e}"))?;
+        let rules =
+            unsafe { policy.Rules() }.map_err(|e| format!("could not read firewall rules: {e}"))?;
         let container_sid = derive_container_sid(&manifest.id)?;
         let rule = create_rule()?;
         let name = lan_only_rule_name(&manifest.id);
@@ -271,14 +270,18 @@ mod win {
                     if hr.is_err() || fetched == 0 {
                         break;
                     }
-                    if let Ok(unk_item) = windows::core::IUnknown::try_from(&batch[0]) {
-                        if let Ok(rule) = unk_item.cast::<INetFwRule>() {
-                            if let Ok(name) = unsafe { rule.Name() } {
-                                let name_str = name.to_string();
-                                if name_str.starts_with(&prefix) {
-                                    to_remove.push(name_str);
-                                }
-                            }
+                    // INetFwRules returns VT_DISPATCH on Windows. IUnknown::try_from
+                    // only accepts VT_UNKNOWN, which left inbound rules on upgrades.
+                    let rule = windows::Win32::System::Com::IDispatch::try_from(&batch[0])
+                        .and_then(|v| v.cast::<INetFwRule>())
+                        .or_else(|_| {
+                            windows::core::IUnknown::try_from(&batch[0])
+                                .and_then(|v| v.cast::<INetFwRule>())
+                        });
+                    if let Ok(name) = rule.and_then(|v| unsafe { v.Name() }) {
+                        let name = name.to_string();
+                        if name.starts_with(&prefix) {
+                            to_remove.push(name);
                         }
                     }
                 }

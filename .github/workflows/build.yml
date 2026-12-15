@@ -97,12 +97,23 @@ jobs:
       - name: Check radio launch plans against the pre-migration service
         shell: pwsh
         run: |
-          # SHA-256 of the 42,295 C# lines at fbe4051, normalized to LF.
+          # Keep separate complete digests: the 2,560 MT7925/7927 fallback
+          # rows depend on Windows home region when no country is supplied.
+          Add-Type -Namespace NekoDrop -Name HomeRegion -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling=true)]
+          public static extern int GetUserDefaultGeoName(System.Text.StringBuilder name, int count);
+          '@
+          $name = [Text.StringBuilder]::new(16)
+          if ([NekoDrop.HomeRegion]::GetUserDefaultGeoName($name,16) -lt 2) { throw 'No home region' }
+          $unii3 = 'TW CN HK MO US CA MX BR AR CL CO PE KR SG MY TH VN PH ID IN AU NZ'.Split(' ')
+          $channel = if ($name.ToString() -in $unii3) { '149' } else { '44' }
+          $reference = Get-Content scripts/radio-launches.sha256 -Raw | ConvertFrom-StringData
           $lines = & ./rust/target/release/nekodrop-service.exe --dump-radio-launches
-          if ($LASTEXITCODE -ne 0) { throw 'radio launch dump failed' }
+          if ($LASTEXITCODE -ne 0 -or $lines.Count -ne 42295) { throw 'radio launch dump failed' }
           $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join [char]10) + [char]10)
           $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-          if ($hash -ne (Get-Content scripts/radio-launches.sha256 -Raw).Trim()) {
+          "Home region $name, fallback channel $channel, SHA256 $hash"
+          if ($hash -ne $reference[$channel]) {
             throw "Radio launch plans changed ($hash); review before updating the reference."
           }
       - name: Client self-tests and offline snapshots
