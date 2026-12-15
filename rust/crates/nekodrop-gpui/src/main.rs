@@ -11,6 +11,8 @@ mod pages;
 mod placement;
 mod radar;
 mod shop;
+mod skin;
+use skin::{ON_ACCENT, rgb};
 const BG: u32 = 0xf3f5f9;
 const PANEL: u32 = 0xf9fafc;
 const CARD: u32 = 0xfdfdfe;
@@ -56,13 +58,13 @@ fn strong(d: Div) -> Div {
     d.font_weight(FontWeight::SEMIBOLD)
 }
 fn button(x: f32, y: f32, w: f32, h: f32, t: &'static str, primary: bool) -> Div {
-    panel(x, y, w, h, 6., if primary { TEAL } else { 0xffffff })
+    panel(x, y, w, h, 6., if primary { TEAL } else { skin::DIALOG })
         .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
         .flex()
         .items_center()
         .justify_center()
         .child(
-            label(t, 12., if primary { 0xffffff } else { INK })
+            label(t, 12., if primary { ON_ACCENT } else { INK })
                 .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
         )
 }
@@ -130,7 +132,7 @@ struct Ui {
     frames: Option<Vec<Instant>>,
     sort: bool,
     contacts: bool,
-    accent: usize,
+    accent: String,
     hub: usize,
     tray: usize,
     offline: bool,
@@ -183,12 +185,16 @@ impl Ui {
             frames: (demo && has("--measure")).then(Vec::new),
             sort: false,
             contacts: false,
-            accent: 2,
+            accent: if demo { "teal".into() } else { String::new() },
             hub: 0,
             tray: 0,
             offline: false,
         };
         if demo {
+            ui.state.themes = std::sync::Arc::new(skin::builtins());
+            ui.state.accent = "teal".into();
+            ui.state.system = (false, 0x0067c0);
+            skin::activate(&ui.state);
             ui.fixture(ui.response);
             ui.folder = r"E:\nekodrop".into();
             ui.name = "DESKTOP-Q2D2CN4".into();

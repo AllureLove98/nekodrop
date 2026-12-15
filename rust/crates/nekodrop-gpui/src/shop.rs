@@ -524,6 +524,63 @@ impl Ui {
             }
             y += 102.;
         }
+        let themes = items(&self.prefs.shop.catalog["themes"]);
+        if !themes.is_empty() && !self.state.themes.is_empty() {
+            d = d.child(strong(txt(18., y + 16., 480., "主题", 14., INK)));
+            y += 38.;
+            for (i, t) in themes.iter().enumerate() {
+                let entry = t.clone();
+                let local = self
+                    .state
+                    .themes
+                    .iter()
+                    .find(|v| skin::id(v).eq_ignore_ascii_case(text(t, "id")));
+                d = d
+                    .child(panel(16., y, 520., 68., 8., CARD))
+                    .child(strong(txt(
+                        31.,
+                        y + 20.,
+                        390.,
+                        format!("{}  {}", text(t, "name"), text(t, "version")),
+                        13.,
+                        INK,
+                    )))
+                    .child(txt(
+                        31.,
+                        y + 46.,
+                        390.,
+                        format!("{} · {}", text(t, "author"), text(t, "source")),
+                        11.,
+                        SUB,
+                    ));
+                if local.is_some_and(|v| v["version"] == t["version"]) {
+                    d = d.child(txt(453., y + 33., 68., "已安装", 12., SUB));
+                } else {
+                    d = d.child(click(
+                        button(
+                            454.,
+                            y + 19.,
+                            66.,
+                            28.,
+                            if local.is_some() { "更新" } else { "安装" },
+                            true,
+                        ),
+                        200000 + i,
+                        cx,
+                        move |s, _, cx| {
+                            if confirm(&format!(
+                                "安装并应用主题「{}」？\\n来源：{}",
+                                text(&entry, "name"),
+                                text(&entry, "source")
+                            )) {
+                                s.perform("install_store_theme", json!({"entry":entry}), cx)
+                            }
+                        },
+                    ));
+                }
+                y += 78.;
+            }
+        }
         d.h(px(y + 15.))
     }
 }

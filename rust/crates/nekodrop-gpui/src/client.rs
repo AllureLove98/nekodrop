@@ -27,6 +27,9 @@ impl Ui {
                     version = state.version;
                     if weak
                         .update(cx, |ui, cx| {
+                            if skin::changed(&ui.state, &state) && skin::activate(&state) {
+                                cx.refresh_windows();
+                            }
                             ui.apply(state);
                             if let (Some([a, b]), Some([info, agent])) =
                                 (&ui.prefs.headers, ui.prefs.initial_headers.take())
@@ -56,6 +59,7 @@ impl Ui {
         }
         if self.page != Settings || self.state.version == 0 {
             self.name = state.name.clone();
+            self.accent = state.accent.clone();
             self.sort = state.sort;
             self.hub = state.hub;
             self.tray = state.tray;

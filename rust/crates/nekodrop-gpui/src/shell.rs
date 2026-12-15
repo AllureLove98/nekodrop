@@ -148,6 +148,9 @@ async fn drive(
             }
             last_request = pending.into();
             host.update(settings.clone(), snapshot(&settings, &state));
+            if skin::changed(&ui.state, &state) && skin::activate(&state) {
+                let _ = cx.update(|cx| cx.refresh_windows());
+            }
             ui.apply(state);
         }
         while let Ok(e) = rx.try_recv() {

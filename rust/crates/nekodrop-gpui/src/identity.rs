@@ -85,6 +85,23 @@ impl Ui {
                                 ui.prefs.shop.catalog = v;
                                 error
                             }
+                            "open_themes" => String::new(),
+                            "theme_file"
+                            | "import_theme_dialog"
+                            | "install_store_theme"
+                            | "remove_custom_theme" => {
+                                if let Some(id) = v["accent"].as_str() {
+                                    ui.accent = id.to_string();
+                                    ui.prefs.shop.catalog = Value::Null;
+                                    if name == "remove_custom_theme" {
+                                        "主题已移除".into()
+                                    } else {
+                                        "主题已安装并应用".into()
+                                    }
+                                } else {
+                                    String::new()
+                                }
+                            }
                             "set_builtin_modules" => {
                                 ui.prefs.shop.pending = None;
                                 "模块已应用，重启客户端后生效".to_owned()

@@ -233,6 +233,18 @@ impl Ui {
             (346., "网卡与高级"),
             (427., "关于与更新"),
         ];
+        if !self.state.themes.is_empty() {
+            d = d.on_drop(cx.listener(|s, drop: &ExternalPaths, _, cx| {
+                let paths = Self::paths(drop);
+                if paths.len() == 1 {
+                    let name = paths[0].to_ascii_lowercase();
+                    if name.ends_with(".nekotheme") || name.ends_with(".nekotheme.json") {
+                        cx.stop_propagation();
+                        s.perform("theme_file", serde_json::json!({"path":paths[0]}), cx);
+                    }
+                }
+            }));
+        }
         d = d.child(at(0., 79., 560., 1.).bg(rgb(EDGE)));
         for (i, (x, t)) in tabs.into_iter().enumerate() {
             let width = t.chars().count() as f32 * 13.;
@@ -262,15 +274,15 @@ impl Ui {
                 },
             ))
         }
-        let mut cards = div().relative().w_full().h(px(680.));
+        let dy = self.theme_extra();
+        let mut cards = div().relative().w_full().h(px(680. + dy));
         for (y, h, t) in [
             (16., 109., "本机显示名称"),
             (135., 65., "接收文件保存位置"),
             (210., 50., "按文件类型自动归类接收的文件"),
             (270., 58., "语言 / Language"),
-            (338., 112., "主题色"),
-            (460., 60., "本机图标"),
-            (530., 65., "托盘图标"),
+            (460. + dy, 60., "本机图标"),
+            (530. + dy, 65., "托盘图标"),
         ] {
             cards = cards
                 .child(panel(16., y, 520., h, 8., CARD))
@@ -310,71 +322,26 @@ impl Ui {
             .child(panel(391., 285., 130., 28., 6., BG))
             .child(txt(401., 299., 100., "简体中文", 12., INK))
             .child(icon(506., 299., "\u{e70d}", 8., SUB))
-            .child(txt(31., 380., 155., "按钮、开关和雷达的颜色", 12., SUB))
-            .child(txt(233., 371., 70., "跟随系统", 12., SUB))
-            .child(at(31., 398., 490., 1.).bg(rgb(EDGE)))
             .child(txt(
                 31.,
-                423.,
-                322.,
-                "拖入 .nekotheme 文件即可安装主题",
-                11.,
-                SUB,
-            ))
-            .child(button(382., 409., 75., 26., "导入主题...", false))
-            .child(txt(467., 423., 60., "主题目录", 12., SUB))
-            .child(txt(
-                31.,
-                572.,
+                572. + dy,
                 395.,
                 "单色和 Windows 11 的系统图标一样，随任务栏深浅色变化",
                 12.,
                 SUB,
             ));
-        for (i, color) in [
-            0x0067c0, 0x5246ed, TEAL, 0xc50f3a, 0x111111, 0xfa5930, 0x1375fe, 0x89a520,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = if i == 7 { 198. } else { 310. + 32. * i as f32 };
-            cards =
-                cards.child(click(
-                    at(x - 13., 358., 26., 26.)
-                        .rounded_full()
-                        .when(self.accent == i, |s| s.border_2().border_color(rgb(INK)))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(18.)).rounded_full().bg(rgb(color)).when(
-                            i >= 5,
-                            |s| {
-                                let (from, to) = match i {
-                                    5 => (0xff3838, 0x01b2f0),
-                                    6 => (0x38c5ff, 0x004cff),
-                                    _ => (0x008044, 0xffb200),
-                                };
-                                s.bg(linear_gradient(
-                                    135.,
-                                    linear_color_stop(rgb(from), 0.25),
-                                    linear_color_stop(rgb(to), 0.75),
-                                ))
-                            },
-                        )),
-                    70 + i,
-                    cx,
-                    move |s, _, _| s.accent = i,
-                ))
+        if self.tab == 0 {
+            cards = self.theme_controls(cards, cx);
         }
         cards = cards
-            .child(panel(339., 475., 182., 30., 8., CARD))
-            .child(panel(435., 548., 86., 30., 8., CARD));
+            .child(panel(339., 475. + dy, 182., 30., 8., CARD))
+            .child(panel(435., 548. + dy, 86., 30., 8., CARD));
         for (i, (x, y, t, w)) in [
-            (342., 478., "自动", 40.),
-            (385., 478., "▢ 台式机", 64.),
-            (452., 478., "▱ 笔记本", 66.),
-            (438., 551., "彩色", 40.),
-            (478., 551., "单色", 40.),
+            (342., 478. + dy, "自动", 40.),
+            (385., 478. + dy, "▢ 台式机", 64.),
+            (452., 478. + dy, "▱ 笔记本", 66.),
+            (438., 551. + dy, "彩色", 40.),
+            (478., 551. + dy, "单色", 40.),
         ]
         .into_iter()
         .enumerate()
@@ -527,6 +494,6 @@ pub(super) fn toggle(x: f32, y: f32, on: bool) -> Div {
     panel(x, y, 38., 20., 10., if on { TEAL } else { CARD }).child(
         at(if on { 20. } else { 3. }, 3., 12., 12.)
             .rounded_full()
-            .bg(rgb(if on { 0xffffff } else { SUB })),
+            .bg(rgb(if on { ON_ACCENT } else { SUB })),
     )
 }

@@ -31,6 +31,11 @@ impl Ui {
             patch["DeviceName"] = json!(name);
             patch["DeviceNameFromPc"] = json!(null)
         }
+        if self.accent != self.state.accent
+            && self.state.themes.iter().any(|t| skin::id(t) == self.accent)
+        {
+            patch["Accent"] = json!(self.accent);
+        }
         if self.hub != self.state.hub {
             patch["HubIcon"] = json!(["auto", "desktop", "laptop"][self.hub]);
         }

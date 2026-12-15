@@ -16,6 +16,7 @@ mod transfers;
 #[rustfmt::skip]
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
+mod skins;
 
 pub(super) fn plugin_cli(args: &[String]) -> Result<i32, String> {
     catalog::cli(args)
@@ -43,6 +44,9 @@ struct Desktop {
 pub struct Snapshot {
     pub stored: Option<std::time::Instant>,
     pub version: u64,
+    pub accent: String,
+    pub themes: Arc<Vec<Value>>,
+    pub system: (bool, u32),
     pub devices: Vec<Value>,
     pub history: Arc<Vec<TransferRecord>>,
     pub folder: String,
@@ -65,26 +69,13 @@ pub struct Snapshot {
     pub saved: u64,
 }
 impl Desktop {
-    fn themes(&self) -> Vec<Value> {
-        let mut list = crate::commands::theme::builtins().to_vec();
-        if let Ok(files) = std::fs::read_dir(self.core.paths().settings.with_file_name("themes")) {
-            for file in files.flatten() {
-                let path = file.path();
-                if path.is_file()
-                    && path
-                        .file_name()
-                        .is_some_and(|n| n.to_string_lossy().contains(".nekotheme"))
-                {
-                    if let Ok(theme) = crate::commands::packs::validate(&path) {
-                        list.push(theme)
-                    }
-                }
-            }
-        }
-        list
-    }
     async fn call(&self, name: &str, args: &Value) -> Reply {
         match name {
+            "theme_file"
+            | "import_theme_dialog"
+            | "remove_custom_theme"
+            | "install_store_theme"
+            | "open_themes" => self.theme_action(name, args).await,
             "installed" => {
                 let root = self
                     .core
@@ -232,7 +223,11 @@ async fn run(
         link.request_status().await;
         link.wake().await;
     }
-    let mut s = Snapshot::default();
+    let mut s = Snapshot {
+        themes: Arc::new(d.themes()),
+        system: crate::skin::system(),
+        ..Snapshot::default()
+    };
     let mut requests = tokio::task::JoinSet::new();
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -434,6 +429,7 @@ async fn run(
                     }
                     "settings.changed" | "plugins.changed" => {
                         s.saved += 1;
+                        s.themes = Arc::new(d.themes());
                         settings = d.core.settings().map_err(err)?;
                         tr.reconcile(&d.core, &settings);
                         radio.configure(&d.core, &settings, tr.is_looking());
@@ -473,6 +469,9 @@ async fn run(
             Input::Tick => {
                 counter += 1;
                 if counter % 25 == 1 {
+                    let system = crate::skin::system();
+                    dirty |= s.system != system;
+                    s.system = system;
                     dirty |= tr.sweep();
                     let status = d.core.status();
                     let protocols =
@@ -499,6 +498,7 @@ async fn run(
                         .effective_save_folder()
                         .to_string_lossy()
                         .into_owned();
+                    s.accent = settings.accent.clone();
                     s.sort = settings.sort_received_files;
                     s.contacts = settings.receive == "contacts";
                     s.view = Modules::VIEWS

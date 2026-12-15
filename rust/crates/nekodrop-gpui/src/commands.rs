@@ -27,6 +27,14 @@ pub(crate) mod packs {
         path::Path,
     };
     include!("../../nekodrop-desktop/src/desktop/packs_shared.rs");
+    pub(crate) fn allowed(id: &str) -> bool {
+        safe_id(id)
+    }
+    pub(crate) fn read_pack(path: &Path) -> Result<(Vec<u8>, Value), String> {
+        let bytes = read_limit(fs::File::open(path).map_err(err)?, PACK)?;
+        let t = parse(&bytes)?;
+        Ok((bytes, t))
+    }
 }
 pub fn handle(args: &mut Vec<String>) -> Result<bool, Box<dyn std::error::Error>> {
     if selftests::run(args)? {

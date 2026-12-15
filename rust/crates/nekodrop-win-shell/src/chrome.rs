@@ -42,6 +42,12 @@ pub fn windows_build_number() -> u32 {
     }
 }
 
+/// WPF Native.Accent reads the DWM value in ABGR byte order.
+pub fn system_accent_rgb() -> u32 {
+    read_hkcu_dword(r"Software\Microsoft\Windows\DWM","AccentColor")
+        .map(|abgr|abgr.swap_bytes()>>8).unwrap_or(0x0067c0)
+}
+
 pub fn apps_use_dark_theme() -> bool {
     read_hkcu_dword(
         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
