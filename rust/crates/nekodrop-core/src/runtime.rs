@@ -491,7 +491,10 @@ impl Drop for CoreRuntime {
 fn catalog(host: &PluginHost) -> Value {
     let items: Vec<Value> = host.engines.iter().map(|engine| {
         let manifest = &engine.manifest;
-        json!({"id":manifest.id,"version":manifest.version,"api":manifest.api,"kind":manifest.kind})
+        let name = nekodrop_contracts::plugin_manifest::PluginManifest::pick_text(
+            &manifest.name, crate::l10n::L::code()
+        ).unwrap_or_default();
+        json!({"id":manifest.id,"name":name,"version":manifest.version,"api":manifest.api,"kind":manifest.kind})
     }).collect();
     json!({"plugins":items,"broken":host.broken})
 }

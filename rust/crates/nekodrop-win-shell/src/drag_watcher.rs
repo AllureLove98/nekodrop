@@ -141,6 +141,13 @@ impl WatcherInner {
         self.candidate_thread = thread;
         self.candidate_origin = cursor_position();
         self.candidate_at = Some(Instant::now());
+        // The out-of-context WinEvent callback can run inside GetMessageW.
+        // Wake the idle STA so it arms the candidate timer immediately.
+        unsafe {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_NULL};
+            let _ = PostMessageW(HWND::default(), WM_NULL, WPARAM(0), LPARAM(0));
+        }
     }
 
     fn activate_drag(&mut self) {

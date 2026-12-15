@@ -17,7 +17,13 @@ mod transfers;
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
 mod options;
+mod plugins {
+    include!("../../nekodrop-desktop/src/desktop/plugins_shared.rs");
+}
+#[cfg(test)]
+mod plugin_tests;
 mod skins;
+mod renewal;
 
 pub(super) fn plugin_cli(args: &[String]) -> Result<i32, String> {
     catalog::cli(args)
@@ -35,6 +41,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 struct Desktop {
+    plugin_ui: Mutex<plugins::PluginUi>,
     accounts: accounts::Accounts,
     catalog: Mutex<catalog::Catalog>,
     core: CoreRuntime,
@@ -43,28 +50,53 @@ struct Desktop {
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub bars: Vec<Value>,
+    pub peer_menu: Value,
+    pub tray_groups: Vec<nekodrop_win_shell::contract::ShellPluginMenuGroup>,
+    pub plugin_dialog: Option<Value>,
     pub stored: Option<std::time::Instant>,
     pub version: u64,
     pub accent: String,
     pub themes: Arc<Vec<Value>>,
     pub system: (bool, u32),
     pub devices: Vec<Value>,
+    pub default_devices: Vec<String>,
     pub history: Arc<Vec<TransferRecord>>,
     pub folder: String,
     pub protocols: Vec<String>,
     pub online: bool,
     pub error: String,
     pub files: Vec<String>,
+    pub default_dispatch:Value,
+    pub hotkey:String,
+    pub startup:bool,
+    pub hotkey_keys:String,
+    pub global_hotkey:bool,
     pub name: String,
     pub options: Vec<bool>,
     pub sort: bool,
     pub contacts: bool,
+    pub apple_present: bool,
+    pub identity_revision:u64,
+    pub auto_accept: String,
+    pub original_media:bool,
+    pub heic:bool,
+    pub trusted:Vec<String>,
+    pub recent:Vec<String>,
+    pub relay_label: String,
+    pub relay_on: bool,
+    pub update_preview: bool,
     pub view: usize,
     pub hub: usize,
     pub tray: usize,
+    pub float_dock: String,
     pub client_info: String,
     pub user_agent: String,
     pub wifi: Value,
+    pub address: (String, String),
+    pub wifi_reply: (u64, Value),
+    pub cards: Value,
+    pub card_message: String,
     pub update_status: String,
     pub update_tag: Option<String>,
     pub saved: u64,
@@ -126,13 +158,21 @@ impl Desktop {
     }
 }
 pub enum Action {
+    PluginAction(Value),
+    PluginAnswer(Value),
     Request(&'static str, Value, tokio::sync::oneshot::Sender<Reply>),
     Transfer(&'static str, Value),
     Stage(Vec<String>),
+    Explorer(Vec<String>,bool),
+    SendVisible(bool),
+    Unstage(String),
+    Skip(String),
+    Report,
     Clear,
     Delete(Option<String>),
     Settings(Value),
     Service(Value),
+    BackgroundCheck,
     Update(Option<String>),
     Dismiss,
     Look(bool, bool),
@@ -206,6 +246,7 @@ async fn run(
         }
     }
     let d = Arc::new(Desktop {
+        plugin_ui: Mutex::default(),
         accounts: Default::default(),
         catalog: Default::default(),
         core,
@@ -213,6 +254,11 @@ async fn run(
     });
 
     let mut tr = transfers::Transfers::default();
+    let identity_dir=d.core.paths().settings.with_file_name("appleid");
+    let mut renewal=renewal::Renewal::new(std::time::Instant::now());
+    let (identity_tx,mut identity_rx)=mpsc::unbounded_channel();
+    let mut send_visible=false;
+    let mut dispatch=None;
     let mut settings = d.core.settings().map_err(err)?;
     L::use_lang(&settings.language);
     tr.reconcile(&d.core, &settings);
@@ -229,6 +275,44 @@ async fn run(
         system: crate::skin::system(),
         ..Snapshot::default()
     };
+    // The public service event is sanitized for plugins. Only the local UI
+    // may subscribe to the private SSID, scan and saved-network snapshots.
+    let mut station = d.core.service_link().map(|l| l.subscribe_state());
+    if let Some(rx) = &mut station {
+        s.wifi = rx.borrow_and_update().clone().unwrap_or_default();
+    }
+    #[cfg(test)]
+    let fixture = std::env::var_os("NEKODROP_TEST_ROOT")
+        .map(std::path::PathBuf::from)
+        .filter(|p| {
+            p.join("test-fixture").is_file()
+                && p.join("station.json").is_file()
+                && station.is_none()
+        });
+    #[cfg(test)]
+    if let Some(dir) = fixture.clone() {
+        // Exercise the very same private watch channel as ServiceLink.
+        let (tx, rx) = tokio::sync::watch::channel(None);
+        station = Some(rx);
+        tokio::spawn(async move {
+            while !tx.is_closed() {
+                if let Some(raw) = std::fs::read(dir.join("station.json"))
+                    .ok()
+                    .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+                {
+                    tx.send_if_modified(|prev| {
+                        if prev.as_ref() == Some(&raw) {
+                            false
+                        } else {
+                            *prev = Some(raw);
+                            true
+                        }
+                    });
+                }
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        });
+    }
     let mut requests = tokio::task::JoinSet::new();
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -242,6 +326,7 @@ async fn run(
     );
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     enum Input {
+        Identity(bool,bool,bool),
         Updated(String, Option<updater::Release>),
         Command(Option<Action>),
         Frame(Result<Value, tokio::sync::broadcast::error::RecvError>),
@@ -252,16 +337,29 @@ async fn run(
         let input = tokio::select! {
                  Some(_)=requests.join_next(), if !requests.is_empty()=>continue,
                  cmd=rx.recv()=>Input::Command(cmd),
+                 Some(event)=identity_rx.recv()=>event,
                  Some((msg,r))=updates.recv()=>Input::Updated(msg,r),
-                 _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::Update(None)))},
+                 _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::BackgroundCheck))},
                  ev=events.recv()=>Input::Frame(ev),
                  _=tick.tick()=>Input::Tick,
         Some(sig)=radio.events.recv()=>Input::Radio(sig),
                };
         match input {
+            Input::Identity(automatic,changed,pending)=>{
+                let now=std::time::Instant::now();
+                if automatic{
+                    renewal.finish(now,settings.apple_id_on,&identity_dir,changed);
+                }else{
+                    if pending{renewal.retry(now)}
+                    renewal.reload|=changed;
+                }
+                s.identity_revision+=1;
+                dirty=true;
+            }
             Input::Updated(msg, r) => {
                 updating = false;
                 s.update_status = msg;
+                s.update_preview = r.as_ref().is_some_and(|r| r.preview);
                 s.update_tag = r.as_ref().map(|r| r.tag.clone());
                 pending = r;
                 dirty = true;
@@ -273,26 +371,67 @@ async fn run(
                 s.error.clear();
                 match cmd {
                     Action::Stop => break,
+                    Action::Request("hardware_options",args,tx)=>{
+                        let result=(||->Reply{
+                            for command in args.as_array().ok_or("缺少网卡选项")? {
+                                #[cfg(test)]
+                                if fixture.is_some(){println!("QA hardware {command}");continue;}
+                                let link=d.core.service_link().filter(|v|v.is_connected()).ok_or("服务未连接")?;
+                                if !link.try_send_command(command.clone()){return Err("网卡设置队列已满，请稍后重试".into())}
+                            }
+                            Ok(Value::Null)
+                        })();
+                        let _=tx.send(result);
+                    }
+                    Action::PluginAction(args) => {
+                        if let Err(e) = d.plugin_action(&args) {s.error=e;}
+                    }
+                    Action::PluginAnswer(args) => {
+                        if let Err(e) = d.answer_plugin_dialog(&args).await {s.error=e;}
+                    }
                     // Serialize edits in the same order as focus changes. A close
                     // after editing must not cancel a pending write.
                     Action::Request("save_plugin_setting", args, tx) => {
-                        let result = d.save_option(&args);
-                        if let Err(e) = &result {
-                            s.error = e.clone();
+                        let result = d.save_option(&args, tr.is_looking());
+                        match &result {
+                            Err(e) => s.error = e.clone(),
+                            Ok(v) => {
+                                if let Some(warning) = v["warning"].as_str() {
+                                    s.error = warning.to_owned();
+                                }
+                            }
                         }
                         let _ = tx.send(result);
                     }
                     Action::Request(name, args, mut tx) => {
                         let desktop = d.clone();
+                        let notify=identity_tx.clone();
                         requests.spawn(async move {
                             tokio::select! {
                                 biased;
                                 _=tx.closed()=>{},
-                                result=desktop.call(name,&args)=>{let _=tx.send(result);}
+                                result=desktop.call(name,&args)=>{
+                                    if let Ok(value)=&result {
+                                        if matches!(name,"appleid_refresh"|"appleid_sign_in"|"appleid_submit_2fa"|"mac_import_apply"|"appleid_import_contacts_vcf"|"appleid_sign_out")
+                                            && value["phase"]!="needs_2fa"{
+                                            let pending=value["phase"]=="signing_in";
+                                            let reload=!pending && name!="appleid_sign_out" && !(name=="appleid_import_contacts_vcf" && value==0);
+                                            let _=notify.send(Input::Identity(false,reload,pending));
+                                        }
+                                    }
+                                    let _=tx.send(result);
+                                }
                             }
                         });
                     }
-                    Action::Update(tag) => {
+                    action @ (Action::Update(_) | Action::BackgroundCheck) => {
+                        let automatic = matches!(action, Action::BackgroundCheck);
+                        let tag = if let Action::Update(v) = action {
+                            v
+                        } else {
+                            None
+                        };
+                        let skipped = settings.skip_version.clone();
                         if updating {
                             continue;
                         }
@@ -305,6 +444,7 @@ async fn run(
                                 s.update_status = "更新通道已变更，请重新检查".into();
                                 continue;
                             };
+                            s.update_tag = None;
                             s.update_status = "正在下载并校验安装包…".into();
                             let folder = d.core.paths().settings.with_file_name("updates");
                             let source = settings.update_source.clone();
@@ -339,6 +479,11 @@ async fn run(
                                 )
                                 .await;
                                 let response = match (result.status, result.release) {
+                                    (updater::CheckStatus::Available, Some(r))
+                                        if automatic && r.version.to_string() == skipped =>
+                                    {
+                                        ("已跳过此版本".into(), None)
+                                    }
                                     (updater::CheckStatus::Available, Some(r)) => {
                                         (format!("发现新版本 {}", r.tag), Some(r))
                                     }
@@ -387,7 +532,35 @@ async fn run(
                         }
                         Err(e) => s.error = e,
                     },
+                    Action::Unstage(path) => {
+                        tr.cancel_defaults();
+                        d.staged.lock().unwrap().retain(|v| v != &path)
+                    },
+                    Action::Skip(tag) => {
+                        if let Some(r) = pending.as_ref().filter(|r| r.tag == tag) {
+                            if let Err(e) = d
+                                .core
+                                .update_settings(&json!({"SkipVersion":r.version.to_string()}))
+                            {
+                                s.error = e.to_string()
+                            } else {
+                                s.update_tag = None;
+                                s.update_status.clear();
+                                pending = None;
+                            }
+                        }
+                    }
+                    Action::Explorer(files,automatic)=>{
+                        tr.merge_batch(&mut d.staged.lock().unwrap(),files);
+                        dispatch=(automatic && !settings.finder_look && !settings.default_devices.is_empty())
+                            .then(||(tr.batch,std::time::Instant::now()+Duration::from_millis(260)));
+                    }
+                    Action::SendVisible(on)=>{
+                        send_visible=on;
+                        if !on {dispatch=None;tr.cancel_defaults();}
+                    }
                     Action::Stage(files) => {
+                        tr.cancel_defaults();
                         if files.is_empty() {
                             s.error = "剪贴板中没有可发送的内容".into()
                         } else {
@@ -399,8 +572,65 @@ async fn run(
                             }
                         }
                     }
-                    Action::Clear => d.staged.lock().unwrap().clear(),
+                    Action::Report => {
+                        let status = d.core.status();
+                        requests.spawn(async move {
+                            let Some(file) = rfd::AsyncFileDialog::new()
+                                .set_file_name("nekodrop-diagnostics.txt")
+                                .save_file()
+                                .await
+                            else {
+                                return;
+                            };
+                            let report = format!(
+                                "NekoDrop {}\n{}\n{}",
+                                nekodrop_core::APP_VERSION,
+                                status,
+                                nekodrop_win_platform::ble::scan_mta_diagnostics()
+                                    .await
+                                    .text
+                            );
+                            if let Err(e) = tokio::fs::write(file.path(), report).await {
+                                rfd::AsyncMessageDialog::new()
+                                    .set_title("保存诊断报告失败")
+                                    .set_description(e.to_string())
+                                    .show()
+                                    .await;
+                            }
+                        });
+                    }
+                    Action::Clear => {tr.cancel_defaults();d.staged.lock().unwrap().clear()},
                     Action::Service(v) => {
+                        if v["do"]=="card-manual"||v["do"]=="cards"{s.card_message.clear();}
+                        #[cfg(test)]
+                        if fixture.is_some() {
+                            if v["do"]=="cards"{
+                                if let Ok(data)=std::fs::read(fixture.as_ref().unwrap().join("cards.json")){
+                                    s.cards=serde_json::from_slice(&data).unwrap();
+                                }
+                            }
+                            if v["do"]=="card-manual"{s.card_message=L::t(if v["model"]=="wrong"{"set.card.mismatch"}else{"set.card.applied"});}
+                            let mut safe = v.clone();
+                            if let Some(password) = safe.as_object_mut().unwrap().remove("password")
+                            {
+                                safe["fixturePasswordMatches"] = json!(password == "Test12345");
+                            }
+                            if safe["do"] == "wifi-connect"
+                                && safe["ssid"] == "NeedsPassword"
+                                && safe["fixturePasswordMatches"].is_null()
+                            {
+                                s.wifi_reply = (
+                                    s.wifi_reply.0 + 1,
+                                    json!({"ssid":"NeedsPassword","error":"password needed"}),
+                                );
+                            }
+                            println!("QA station {safe}");
+                            continue;
+                        }
+                        #[cfg(test)]
+                        if v["do"] == "mode" {
+                            println!("QA service dispatch {v}")
+                        }
                         if !d
                             .core
                             .service_link()
@@ -417,6 +647,22 @@ async fn run(
             }
             Input::Frame(ev) => match ev {
                 Ok(v) => match v["event"].as_str().unwrap_or("") {
+                    "plugin.call" => {
+                        // Mutating UI frames must preserve worker ordering. URL confirmation
+                        // is the only call that can wait for the user inside the dispatcher.
+                        if v["data"]["name"] == "open_url" {
+                            let desk = d.clone();
+                            requests.spawn(async move {desk.dispatch_plugin_call(&v, |_|Ok(())).await;});
+                        } else {
+                            d.dispatch_plugin_call(&v, |_|Ok(())).await;
+                            dirty=true;
+                        }
+                    }
+                    "protocol.stopped" | "protocol.failed" if v["protocol"].as_str().is_some_and(|id|id.starts_with("plugin:")) => {
+                        d.plugin_ui.lock().unwrap().clear(v["protocol"].as_str().unwrap());
+                        if v["event"]=="protocol.failed" {s.error=format!("{}: {}",v["protocol"],v["data"]["reason"].as_str().unwrap_or("启动失败"));}
+                        dirty=true;
+                    }
                     "protocol.started" if v["protocol"] == "quickshare" => radio.proxy(&d.core),
                     "protocol.event" => {
                         if v["protocol"] == "quickshare" && v["data"]["event"] == "bt_ready" {
@@ -438,9 +684,15 @@ async fn run(
                         dirty = true;
                     }
                     "settings.changed" | "plugins.changed" => {
+                        if v["event"]=="plugins.changed" {
+                            let installed=d.installed().unwrap_or_default();
+                            d.plugin_ui.lock().unwrap().retain_granted(&installed);
+                        }
                         s.saved += 1;
                         s.themes = Arc::new(d.themes());
+                        let was_enabled=settings.apple_id_on;
                         settings = d.core.settings().map_err(err)?;
+                        if !was_enabled && settings.apple_id_on {renewal.retry(std::time::Instant::now());}
                         tr.reconcile(&d.core, &settings);
                         radio.configure(&d.core, &settings, tr.is_looking());
                         dirty = true
@@ -453,19 +705,23 @@ async fn run(
                         );
                         dirty = true
                     }
-                    "service.changed" => {
-                        s.wifi = d
-                            .core
-                            .service_link()
-                            .and_then(|link| link.last_state())
-                            .unwrap_or_default();
+                    "service.cards" => {
+                        s.cards = v["data"].clone();
+                        dirty = true
+                    }
+                    "service.card-manual" => {
+                        s.card_message = L::t(
+                            if v["data"]["error"].as_str().unwrap_or_default().is_empty() {
+                                "set.card.applied"
+                            } else {
+                                "set.card.mismatch"
+                            },
+                        );
                         dirty = true
                     }
                     "service.wifi-connect" => {
-                        if v["data"]["ok"] == false {
-                            s.error = v["data"]["error"].as_str().unwrap_or("连接失败").into();
-                            dirty = true
-                        }
+                        s.wifi_reply = (s.wifi_reply.0 + 1, v["data"].clone());
+                        dirty = true
                     }
                     _ => {}
                 },
@@ -478,6 +734,59 @@ async fn run(
             },
             Input::Tick => {
                 counter += 1;
+                if renewal.start(std::time::Instant::now(),settings.apple_id_on,&identity_dir){
+                    let path=identity_dir.clone();
+                    let desktop=d.clone();
+                    let notify=identity_tx.clone();
+                    requests.spawn(async move{
+                        let changed=renewal::refresh(&desktop,&path).await;
+                        let _=notify.send(Input::Identity(true,changed,false));
+                    });
+                }
+                if renewal.reload && tr.reload_identity(&d.core,&settings){
+                    renewal.reload=false;
+                    dirty=true;
+                }
+                if let Some((batch,due))=dispatch {
+                    if send_visible && std::time::Instant::now()>=due {
+                        dispatch=tr.poll_defaults(&d,batch).then(||(batch,std::time::Instant::now()+Duration::from_millis(400)));
+                        dirty=true;
+                    }
+                }
+                if let Some(rx) = &mut station {
+                    if rx.has_changed().unwrap_or(false) {
+                        let raw = rx.borrow_and_update().clone().unwrap_or_default();
+                        if s.wifi != raw {
+                            s.wifi = raw;
+                            dirty = true;
+                        }
+                    }
+                }
+                if counter % 50 == 1 || dirty && s.wifi["wifi"] != "connected" {
+                    let a = if cfg!(test) {
+                        (String::new(), String::new())
+                    } else {
+                        let a = if s.wifi["wifi"] == "connected" {
+                            nekodrop_core::networking::LanAddress::station(
+                                s.wifi["stationTapId"].as_str(),
+                            )
+                            .map(|a| {
+                                (
+                                    a.ipv4.to_string(),
+                                    a.gateway.map(|g| g.to_string()).unwrap_or_default(),
+                                )
+                            })
+                            .unwrap_or_default()
+                        } else {
+                            Default::default()
+                        };
+                        a
+                    };
+                    if a != s.address {
+                        s.address = a;
+                        dirty = true;
+                    }
+                }
                 if counter % 25 == 1 {
                     let system = crate::skin::system();
                     dirty |= s.system != system;
@@ -502,8 +811,24 @@ async fn run(
                     dirty = true
                 }
                 if dirty {
+                    {
+                        let ui=d.plugin_ui.lock().unwrap();
+                        (s.bars,s.peer_menu)=ui.snapshot();
+                        s.tray_groups=ui.tray();
+                        s.plugin_dialog=ui.dialog();
+                    }
                     s.devices = tr.devices(&settings);
+                    s.default_devices.clone_from(&settings.default_devices);
+                    #[cfg(test)]
+                    if let Ok(raw)=std::env::var("NEKODROP_QA_NEARBY"){
+                        s.devices=serde_json::from_str(&raw).unwrap();
+                    }
                     s.files = d.staged.lock().unwrap().clone();
+                    s.default_dispatch=tr.auto_status.clone();
+                    s.hotkey=if settings.hotkey{settings.hotkey_keys.clone()}else{String::new()};
+                    s.startup=settings.start_with_windows;
+                    s.hotkey_keys=settings.hotkey_keys.clone();
+                    s.global_hotkey=settings.hotkey;
                     s.folder = settings
                         .effective_save_folder()
                         .to_string_lossy()
@@ -511,6 +836,20 @@ async fn run(
                     s.accent = settings.accent.clone();
                     s.sort = settings.sort_received_files;
                     s.contacts = settings.receive == "contacts";
+                    s.auto_accept = settings.auto_accept_mode.clone();
+                    s.original_media=settings.media_format=="original";
+                    s.heic=settings.auto_convert_heic;
+                    s.trusted=settings.always_accept.clone();
+                    s.recent=settings.recent_senders.clone();
+                    s.relay_on = settings.relay_on;
+                    s.relay_label = crate::quick::relay_label(&settings);
+                    let identity_changed={
+                        let prev=out.lock().unwrap();
+                        s.version==0 || s.saved!=prev.saved || s.identity_revision!=prev.identity_revision
+                    };
+                    if identity_changed{
+                        s.apple_present=nekodrop_core::appleid::AppleIdentity::in_use(&identity_dir,settings.apple_id_on);
+                    }
                     s.view = Modules::VIEWS
                         .iter()
                         .position(|&v| v == settings.device_view)
@@ -521,6 +860,7 @@ async fn run(
                         _ => 0,
                     };
                     s.tray = usize::from(settings.tray_icon == "mono");
+                    s.float_dock = settings.drag_float_dock.clone();
                     s.client_info = settings.apple_id_client_info.clone();
                     s.user_agent = settings.apple_id_user_agent.clone();
                     s.name = settings.device_name.clone();
@@ -538,6 +878,7 @@ async fn run(
                         settings.apple_id_on,
                         settings.preserve_timestamps,
                         settings.auto_copy_received_text,
+                        settings.drag_float_window,
                     ];
                     s.version += 1;
                     *out.lock().unwrap() = s.clone();
@@ -623,6 +964,7 @@ fn loopback() {
             Engine::new(Config::new("GPUI".into(), folder.clone()), identity, port);
         tokio::spawn(engine.clone().serve(socket));
         let (forward, events) = tokio::sync::broadcast::channel(1000);
+        let changes=forward.clone();
         tokio::spawn(async move {
             while let Some(data) = wire.recv().await {
                 let _ = forward
@@ -643,6 +985,13 @@ fn loopback() {
         let core = CoreRuntime::new(AppPaths::new(&data, &root), vec![spec]);
         core.update_settings(&json!({"Discoverable":false,"LocalSendOn":true,"SaveFolder":folder}))
             .unwrap();
+        // Merge real settings events with this test's loopback-only protocol stream.
+        let mut updates=core.subscribe();
+        tokio::spawn(async move {
+            while let Ok(event)=updates.recv().await {
+                if event["event"]=="settings.changed" && changes.send(event).is_err(){break}
+            }
+        });
         let actor = tokio::spawn(async move { run(core, rx, &out, events).await });
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -716,6 +1065,17 @@ fn loopback() {
                 .find(|v| v["name"] == "GPUI QA" && v["forAsk"] == false)
                 .unwrap()["id"]
                 .clone();
+            for pinned in [true,false] {
+                tx.send(Action::Transfer("toggle_default_device",json!({"deviceId":id}))).unwrap();
+                for _ in 0..50 {
+                    if observer.lock().unwrap().devices.iter().any(|v| v["id"]==id && v["isDefault"]==pinned){break}
+                    wait().await;
+                }
+                let state=observer.lock().unwrap();
+                assert!(state.devices.iter().any(|v| v["id"]==id && v["isDefault"]==pinned));
+                assert_eq!(state.default_devices.len(),usize::from(pinned));
+                println!("GPUI TLS peer default={pinned}");
+            }
             tx.send(Action::Stage(vec![path.to_string_lossy().into_owned()]))
                 .unwrap();
             tx.send(Action::Transfer(
@@ -790,8 +1150,56 @@ fn upgrade_settings_window() {
         })
         .detach();
         let mut ui = super::Ui::new(&["qa".into(), "--settings".into()]);
+        if std::env::var_os("NEKODROP_QA_NATIVE_MENU").is_some() {
+            assert!(!std::env::current_exe().unwrap().with_file_name("nekodrop-service-rs.exe").exists());
+            assert!(!std::env::current_exe().unwrap().with_file_name("nekodrop-engine.exe").exists());
+            ui.live = Some(l.clone());
+            let (tx, rx) = std::sync::mpsc::channel();
+            super::shell::start(&ui, cx, tx, rx).unwrap();
+            let link = l.clone();
+            cx.spawn(async move |cx| {
+                let mut version = 0;
+                let mut last = String::new();
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    if let Some(s) = link.changed(version) {
+                        version = s.version;
+                        let next = format!("devices={:?} menus={} dialog={:?} staged={} error={}",
+                            s.devices.iter().map(|d| &d["id"]).collect::<Vec<_>>(),
+                            s.tray_groups.len(), s.plugin_dialog.as_ref().map(|v| &v["title"]), s.files.len(), s.error);
+                        if next != last { println!("QA {next}"); last = next; }
+                    }
+                }
+            }).detach();
+        } else if std::env::var_os("NEKODROP_QA_PLUGIN_UI").is_some() {
+            let link = l.clone();
+            cx.spawn(async move |cx| {
+                let mut version=0;
+                let mut active=None;
+                let mut counts=(0,0);
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(80)).await;
+                    if let Some(s)=link.changed(version) {
+                        version=s.version;
+                        let next=(s.bars.len(),s.tray_groups.len());
+                        if counts!=next {println!("QA UI bars={} menus={}",next.0,next.1);counts=next;}
+                        if s.plugin_dialog.is_some() && active.is_none(){println!("QA dialog {}",s.plugin_dialog.as_ref().unwrap()["title"]);}
+                        if cx.update(|cx|crate::plugin_views::sync_prompt(&mut active,s.plugin_dialog.as_ref(),&link,cx)).is_err(){break;}
+                    }
+                }
+            }).detach();
+        }
         ui.live = Some(l);
-        ui.open(super::Settings, cx);
+        if let Ok(paths)=std::env::var("NEKODROP_QA_SEND"){
+            let args:Vec<String>=serde_json::from_str(&paths).unwrap();
+            let (send,files)=super::send_args(&args);
+            ui.dispatch(Action::Explorer(files,send));
+            ui.open(super::Send,cx)
+        }else if std::env::var_os("NEKODROP_QA_MAIN").is_some() {
+            ui.open(super::Main, cx)
+        } else {
+            ui.open(super::Settings, cx)
+        }
         cx.activate(true);
     });
     live.send(Action::Stop);

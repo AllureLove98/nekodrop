@@ -50,11 +50,17 @@ pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
         }
     }
     ShellUiSnapshot {
+        theme:skin::native(state),
+        default_targets:nekodrop_core::default_target::DefaultDevices::load(&s.default_devices)
+            .into_iter().map(|d|nekodrop_win_shell::contract::ShellDefaultTarget{
+                name:d.name,protocol:d.protocol,key:d.key
+            }).collect(),
         strings: ShellLocalizedStrings::from_core_l10n(),
         air_state: state.wifi["radio"]
             .as_str()
             .unwrap_or("service_stopped")
             .into(),
+        plugin_tray_menus: state.tray_groups.clone(),
         tray_icon_mode: s.tray_icon.clone(),
         allow_discoverable: s.discoverable,
         mode: state.wifi["mode"].as_str().unwrap_or("off").into(),
@@ -133,6 +139,7 @@ async fn drive(
 ) {
     let mut visible = true;
     let mut looking = false;
+    let mut prompt=None;
     let mut last_request = String::new();
     let mut main_was_open = false;
     let mut main_closed = None;
@@ -141,10 +148,19 @@ async fn drive(
             .timer(Duration::from_millis(100))
             .await;
         let mut open = None;
+        let mut tab = None;
         let mut toggle = false;
         if let Some(state) = l.changed(ui.state.version) {
             if state.saved != ui.state.saved {
                 if let Ok(s) = repo.load() {
+                    if settings.start_with_windows!=s.start_with_windows {
+                        if let Ok(exe)=std::env::current_exe(){
+                            if exe.with_file_name("nekodrop-engine.exe").is_file() ||
+                               exe.with_file_name("nekodrop-service-rs.exe").is_file(){
+                                nekodrop_win_shell::shell_reg::register_startup(&exe.to_string_lossy(),s.start_with_windows);
+                            }
+                        }
+                    }
                     settings = s
                 }
             }
@@ -167,6 +183,7 @@ async fn drive(
             if skin::changed(&ui.state, &state) && skin::activate(&state) {
                 let _ = cx.update(|cx| cx.refresh_windows());
             }
+            let _=cx.update(|cx|plugin_views::sync_prompt(&mut prompt,state.plugin_dialog.as_ref(),&l,cx));
             ui.apply(state);
         }
         while let Ok(e) = rx.try_recv() {
@@ -174,7 +191,9 @@ async fn drive(
  E::TrayQuit=>{host.stop();let _=cx.update(|cx|cx.quit());return}
  E::TrayLeftClick=>toggle=true,
  E::TrayOpenMain=>open=Some(Main),
- E::TrayOpenWifi=>open=Some(Wifi),E::TrayOpenSettings(_)=>open=Some(Page::Settings),
+ E::TrayOpenWifi=>open=Some(Wifi),E::TrayOpenSettings(target)=>{open=Some(Page::Settings);tab=Some(match target.as_str(){"network"=>1,"appleid"=>2,"share"|"mta"=>3,"plugins"=>4,"store"=>5,"advanced"|"hardware"=>6,"about"|"updates"=>7,_=>0})},
+ E::TrayPluginAction{plugin_id,action_id}=>l.send(Action::PluginAction(json!({"source":"tray","pluginId":plugin_id,"actionId":action_id}))),
+ E::TrayRunReport=>l.send(Action::Report),
  E::TrayToggleDiscoverable(on)=>l.send(Action::Settings(json!({"Discoverable":on}))),
  E::TrayToggleAutoAccept=>{
  let enable=settings.auto_accept_mode=="off";
@@ -188,17 +207,23 @@ async fn drive(
  E::DragFloatPlacementChanged{dock,anchor,x,y}=>l.send(Action::Settings(json!({"DragFloatDock":dock,"DragFloatAnchor":anchor,"DragFloatX":x,"DragFloatY":y}))),
  E::DragFloatCancelDevice(id)=>l.send(Action::Transfer("arm_or_cancel_transfer",json!({"deviceId":id}))),
  E::DragFloatSend{items,target_ids}=>{
- if target_ids.is_empty(){if !items.is_empty(){ui.stage_files(items)}open=Some(Send)}
+ if target_ids.is_empty() {
+     // Dropping on the desktop panel stages files in place. Only the
+     // explicit open action (no paths and no targets) opens a send window.
+     if items.is_empty() { open=Some(Send) } else { ui.stage_files(items) }
+ }
  else{l.send(Action::Transfer("send_to_devices",json!({"deviceIds":target_ids,"files":if items.is_empty(){serde_json::Value::Null}else{json!(items)}})))}
  }
  E::DragFloatAddFiles=>ui.pick(None),
  E::HotkeyTriggered{selected_files}=>{
- if !selected_files.is_empty(){ui.stage_files(selected_files.iter().map(|p|p.to_string_lossy().into_owned()).collect())}
- open=Some(Send)
+ if selected_files.is_empty(){open=Some(Main)}else{
+    l.send(Action::Explorer(selected_files.iter().map(|p|p.to_string_lossy().into_owned()).collect(),true));
+    open=Some(Send)
+ }
  }
  E::SecondInstanceArgs(args)=>{
- let files=args.into_iter().filter(|p|std::path::Path::new(p).is_file()).collect::<Vec<_>>();
- if files.is_empty(){open=Some(Main)}else{ui.stage_files(files);open=Some(Send)}
+ let (send,files)=send_args(&args);
+ if files.is_empty(){open=Some(if send{Send}else{Main})}else{l.send(Action::Explorer(files,send));open=Some(Send)}
  }
  _=>{}
  }
@@ -231,7 +256,7 @@ async fn drive(
                 }
                 if let Some(page) = open {
                     main_was_open |= page == Main;
-                    ui.open(page, cx);
+                    ui.open_tab(page, tab.filter(|_| page == Page::Settings), cx);
                     cx.activate(true)
                 }
                 let now = cx

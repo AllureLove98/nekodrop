@@ -14,11 +14,54 @@ pub(super) fn node(i: usize, n: usize, r: f32) -> (f32, f32) {
     let a = TAU * ((i as f32 + if n % 2 == 0 { 0.5 } else { 0. }) / n as f32 - 0.25);
     (r * a.cos(), r * a.sin())
 }
-pub(super) fn mark(x: f32, y: f32) -> Div {
-    at(x - 8., y - 8., 16., 16.)
-        .child(stroke(8., 8., 6.56, 5. / 6., 1. / 3., 1.28))
-        .child(stroke(8., 8., 4.32, 5. / 6., 1. / 3., 1.28))
-        .child(disc(8., 8., 1.92, TEAL))
+
+// One canvas: never independently round the two arcs and the central dot.
+pub(super) fn mark(x: f32, y: f32, c: u32) -> Div {
+    at(x - 10., y - 10., 20., 20.).child(
+        canvas(
+            |_, _, _| (),
+            move |b, _, w, _| {
+                let mid = b.center();
+                let k = 17. / 20.;
+                let pos = |r: f32, a: f32| mid + point(px(k * r * a.cos()), px(k * r * a.sin()));
+                let dot = |pt: Point<Pixels>, r: f32, w: &mut Window| {
+                    let mut path = PathBuilder::fill();
+                    for i in 0..32 {
+                        let a = TAU * i as f32 / 32.;
+                        let v = pt + point(px(r * k * a.cos()), px(r * k * a.sin()));
+                        if i == 0 {
+                            path.move_to(v)
+                        } else {
+                            path.line_to(v)
+                        }
+                    }
+                    path.close();
+                    if let Ok(shape) = path.build() {
+                        w.paint_path(shape, rgb(c))
+                    }
+                };
+                for r in [8.2, 5.4] {
+                    let mut path = PathBuilder::stroke(px(1.6 * k));
+                    for i in 0..=80 {
+                        let v = pos(r, TAU * (1. / 3. + i as f32 / 96.));
+                        if i == 0 {
+                            path.move_to(v)
+                        } else {
+                            path.line_to(v)
+                        }
+                    }
+                    if let Ok(shape) = path.build() {
+                        w.paint_path(shape, rgb(c))
+                    }
+                    for a in [TAU / 3., TAU / 6.] {
+                        dot(pos(r, a), 0.8, w)
+                    }
+                }
+                dot(mid, 2.4, w)
+            },
+        )
+        .size_full(),
+    )
 }
 pub(super) fn arc(x: f32, y: f32, r: f32, p: f32) -> Div {
     ring(x, y, r, p, 0.)
@@ -58,6 +101,39 @@ pub(super) fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32
                 }
                 if let Ok(shape) = path.build() {
                     w.paint_path(shape, rgb(TEAL))
+                }
+            },
+        )
+        .size_full(),
+    )
+}
+fn dashed(x: f32, y: f32, r: f32, turn: f32, spinner: bool) -> Div {
+    let (thickness, dash, color) = if spinner {
+        (2.5, 6., TEAL)
+    } else {
+        (1., 4., EDGE)
+    };
+    at(x - r, y - r, r * 2., r * 2.).child(
+        canvas(
+            |_, _, _| (),
+            move |b, _, w, _| {
+                let mut path = PathBuilder::stroke(px(thickness));
+                let length = TAU * r;
+                let mut start = 0.;
+                while start < length {
+                    for i in 0..=3 {
+                        let a = TAU * turn + (start + dash * i as f32 / 3.).min(length) / r;
+                        let v = b.origin + point(px(r + r * a.cos()), px(r + r * a.sin()));
+                        if i == 0 {
+                            path.move_to(v)
+                        } else {
+                            path.line_to(v)
+                        }
+                    }
+                    start += dash * 2.;
+                }
+                if let Ok(shape) = path.build() {
+                    w.paint_path(shape, rgb(color))
                 }
             },
         )
@@ -132,8 +208,21 @@ impl Ui {
         } else {
             self.mode
         };
-        let ready =
-            !self.offline && (self.demo || self.state.protocols.iter().any(|v| v == "airdrop"));
+        let radio = self.state.wifi["radio"].as_str();
+        let air = !self.offline && self.options.first() != Some(&false);
+        // Other active transports also discover devices when AirDrop is unavailable.
+        let ready = !self.offline && (self.demo || self.state.protocols.iter().any(|v| {
+            if v == "airdrop" {
+                air && matches!(radio, None | Some("on" | "ready"))
+            } else {
+                true
+            }
+        }));
+        let standby = air
+            && !self.demo
+            && (radio == Some("standby")
+                || (radio == Some("off") && self.state.wifi["mode"] == "ondemand"));
+        let starting = air && !self.demo && radio == Some("starting");
         let (fade, clock) = self.scene.sample(now, mode, ready, self.still);
         if fade < 1. {
             d = d.top(px(8. * (1. - fade))).opacity(fade);
@@ -142,6 +231,10 @@ impl Ui {
         if mode == 0 {
             let breath = clock.map(motion::breath);
             for radius in [r, r * 0.62] {
+                if standby && !ready {
+                    d = d.child(dashed(x, y, radius, 0., false));
+                    continue;
+                }
                 d = d.child(
                     at(x - radius, y - radius, 2. * radius, 2. * radius)
                         .rounded_full()
@@ -151,16 +244,15 @@ impl Ui {
                 );
             }
             if let Some(t) = clock {
-                if win.is_window_active() {
-                    win.request_animation_frame();
-                }
+                // A visible panel still listens when a child window has focus.
+                win.request_animation_frame();
                 for i in 0..2 {
                     if let Some((size, alpha)) = motion::ripple(t, i) {
                         let radius = r * 1.05 * size;
                         d = d.child(
                             at(x - radius, y - radius, 2. * radius, 2. * radius)
                                 .rounded_full()
-                                .border(px(1.5))
+                                .border(px(1.5 * size))
                                 .border_color(rgb(TEAL))
                                 .opacity(alpha),
                         );
@@ -179,7 +271,7 @@ impl Ui {
             let color = if done { GREEN } else { TEAL };
             let glyph = if done {
                 "\u{e73e}"
-            } else if self.hub == 2 {
+            } else if self.hub == 2 || (self.hub == 0 && crate::quick::has_battery()) {
                 "\u{e7f8}"
             } else {
                 "\u{e7f4}"
@@ -214,11 +306,26 @@ impl Ui {
                     .opacity((t / 0.2).min(1.)),
                 )
                 .child(center(x, y + 46., 100., "本机", 11., SUB));
+            if starting {
+                let turn = if self.still {
+                    0.
+                } else {
+                    win.request_animation_frame();
+                    (self.start.elapsed().as_secs_f32() / 1.6).fract()
+                };
+                d = d.child(dashed(x, y, 29. * scale, turn, true));
+            }
             if t < 0.7 {
                 d = d.child(wave(x, y, 29. * scale, t));
             }
         }
         self.nearby(d, width, h, r, win, cx)
+    }
+    fn channels_closed(&self) -> bool {
+        self.offline
+            || (!self.demo
+                && !self.options.is_empty()
+                && self.options.iter().take(6).all(|on| !*on))
     }
     fn activity_mark(&self) -> Div {
         let peers = &self.state.devices;
@@ -239,7 +346,7 @@ impl Ui {
                 12.,
                 13.,
                 3.5,
-                if self.offline || !self.demo && !self.state.online {
+                if self.channels_closed() || !self.demo && !self.state.online {
                     SUB
                 } else {
                     GREEN
@@ -323,64 +430,89 @@ impl Ui {
         } else {
             root = root
                 .child(click(
-                    panel(102., 5., 126., 28., 13., CARD)
-                        .child(self.activity_mark())
-                        .child(txt(
-                            20.,
-                            13.,
-                            90.,
-                            if self.offline {
-                                "已关闭"
-                            } else if self.demo {
+                    panel(
+                        if skin::mac() { 160. } else { 102. },
+                        5.,
+                        126.,
+                        28.,
+                        13.,
+                        CARD,
+                    )
+                    .child(self.activity_mark())
+                    .child(txt(
+                        20.,
+                        13.,
+                        90.,
+                        if self.channels_closed() {
+                            "已关闭"
+                        } else if self.demo {
+                            "已就绪，可收发"
+                        } else {
+                            if self.live.is_none() {
+                                "历史记录预览"
+                            } else if self.state.online {
                                 "已就绪，可收发"
+                            } else if self.state.version == 0 {
+                                "正在启动…"
                             } else {
-                                if self.live.is_none() {
-                                    "历史记录预览"
-                                } else if self.state.online {
-                                    "已就绪，可收发"
-                                } else if self.state.version == 0 {
-                                    "正在启动…"
-                                } else {
-                                    "等待连接"
-                                }
-                            },
-                            12.,
-                            INK,
-                        ))
-                        .child(icon(112., 14., "\u{e70d}", 7., SUB)),
+                                "等待连接"
+                            }
+                        },
+                        12.,
+                        INK,
+                    ))
+                    .child(icon(112., 14., "\u{e70d}", 8., SUB)),
                     2,
                     cx,
-                    |s, _, cx| {
-                        if s.demo {
-                            s.offline = !s.offline;
-                            s.fixture(0)
-                        } else {
-                            s.open(Settings, cx)
+                    |s, _, _| {
+                        s.recv_popup = None;
+                        if s.quick_popup.take().is_none() {
+                            s.quick_popup = Some(Instant::now())
                         }
                     },
                 ))
                 .child(click(
-                    at(266., 0., 80., 39.)
-                        .child(icon(14., 20., "\u{e701}", 13., SUB))
-                        .child(txt(
-                            24.,
-                            20.,
-                            55.,
-                            if self.demo { "Office-5G" } else { "Wi-Fi" },
-                            12.,
-                            SUB,
-                        )),
+                    at(if skin::mac() { 290. } else { 252. }, 0., 94., 39.)
+                        .flex()
+                        .justify_end()
+                        .items_center()
+                        .gap(px(4.))
+                        .pr(px(6.))
+                        .child(
+                            label("\u{e701}", 13., SUB)
+                                .line_height(px(13.))
+                                .font_family("Segoe Fluent Icons")
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            label(
+                                wireless::fit(
+                                    win,
+                                    wireless::title(&self.state.wifi),
+                                    65.,
+                                    12.,
+                                    FontWeight::NORMAL,
+                                ),
+                                12.,
+                                SUB,
+                            )
+                            .max_w(px(66.))
+                            .truncate(),
+                        ),
                     3,
                     cx,
                     |s, _, cx| s.open(Wifi, cx),
                 ))
                 .child(click(
-                    at(346., 0., 30., 39.).child(icon(15., 20., "\u{e713}", 14., SUB)),
+                    at(if skin::mac() { 384. } else { 346. }, 0., 30., 39.)
+                        .child(icon(15., 20., "\u{e713}", 14., SUB)),
                     4,
                     cx,
                     |s, _, cx| s.open(Settings, cx),
                 ))
-                .child(at(379., 13., 1., 14.).bg(rgb(EDGE)));
+                .when(!skin::mac(), |v| {
+                    v.child(at(379., 13., 1., 14.).bg(rgb(EDGE)))
+                });
             if self.banner {
                 root = root
                     .child(at(0., 40., 420., 45.).bg(rgb(0xdbe7e8)))
@@ -388,24 +520,92 @@ impl Ui {
                         16.,
                         62.,
                         265.,
-                        "发现新版本 v0.1.40（正式版）",
+                        format!(
+                            "发现新版本 {}（{}）",
+                            self.state.update_tag.as_deref().unwrap_or("v0.1.40"),
+                            if self.state.update_preview {
+                                "预览版"
+                            } else {
+                                "正式版"
+                            }
+                        ),
                         12.,
                         INK,
                     )))
-                    .child(button(312., 48., 44., 28., "更新", true))
+                    .child(click(
+                        button(312., 48., 44., 28., "更新", true),
+                        71008,
+                        cx,
+                        |s, _, _| {
+                            if let Some(tag) = s.state.update_tag.clone() {
+                                s.dispatch(live::Action::Update(Some(tag)))
+                            }
+                            s.banner = false;
+                        },
+                    ))
                     .child(click(
                         button(362., 48., 42., 28., "以后", false),
                         5,
                         cx,
-                        |s, _, _| s.banner = false,
+                        |s, _, _| {
+                            if let Some(tag) = s.state.update_tag.clone() {
+                                s.dispatch(live::Action::Skip(tag))
+                            }
+                            s.banner = false
+                        },
                     ))
             }
         }
-        let h = if send { 430. } else { 378. };
+        let banner=send && !self.state.default_dispatch.is_null();
+        let h = if send { if banner{376.}else{430.} } else { 378. };
+        let (mut root, top) = if send {
+            (root, top)
+        } else {
+            self.plugin_bars(root, top, height, cx)
+        };
+        let mut chips = div();
+        let (mut x, mut y) = (26., 494.);
+        if !send {
+            for (i, path) in self.state.files.iter().enumerate() {
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let size = (name
+                    .chars()
+                    .map(|c| if c.is_ascii() { 7. } else { 12. })
+                    .sum::<f32>()
+                    + 38.)
+                    .clamp(62., 160.);
+                if x + size > width - 66. {
+                    x = 26.;
+                    y += 30.
+                }
+                let file = path.clone();
+                chips = chips.child(
+                    panel(x, y, size, 24., 6., BG)
+                        .child(txt(6., 11., size - 32., name, 11., INK))
+                        .child(click(
+                            at(size - 23., 1., 20., 20.).child(icon(10., 10., "\u{e711}", 9., SUB)),
+                            71200 + i,
+                            cx,
+                            move |s, _, _| s.dispatch(live::Action::Unstage(file.clone())),
+                        )),
+                );
+                x += 6. + size;
+            }
+        }
+        let extra = if self.state.files.is_empty() || send {
+            0.
+        } else {
+            y - 494. + 30.
+        };
+        let full = 690. + extra;
         let mut body = div()
             .relative()
             .w(px(width))
-            .h(px(if send { 499. } else { 690. }))
+            .h(px(if send { 499. } else { full }))
             .flex_shrink_0()
             .child(strong(txt(16., 27., 150., "附近的设备", 13., INK)))
             .child(panel(width - 190., 12., 174., 30., 8., CARD));
@@ -445,14 +645,34 @@ impl Ui {
             )),
         );
         if send {
+            use nekodrop_core::l10n::L;
+            let mut top=top;
+            if banner{
+                let a=&self.state.default_dispatch;
+                let names=|key:&str|a[key].as_array().into_iter().flatten().filter_map(|n|n.as_str()).collect::<Vec<_>>().join("、");
+                let count=a["pendingCount"].as_u64().unwrap_or_default();
+                let sec=a["seconds"].as_u64().unwrap_or_default();
+                let sent=a["dispatchedCount"].as_u64().unwrap_or_default();
+                let waiting=a["phase"]=="waiting";
+                let message=if waiting && sent>0{L::f("def.waitingPartial",&[&sent,&count,&sec,&names("pendingNames")])}
+                    else if waiting{L::f("def.waiting",&[&count,&sec,&names("pendingNames")])}
+                    else if a["phase"]=="timeout"{L::f("def.timeout",&[&names("pendingNames")])}
+                    else{names("reasons")};
+                root=root.child(panel(16.,top+8.,408.,46.,8.,TINT))
+                    .child(icon(34.,top+31.,if waiting{"\u{e735}"}else{"\u{e7ba}"},13.,TEAL))
+                    .child(at(48.,top+15.,282.,32.).overflow_hidden().text_size(px(11.)).line_height(px(16.)).text_color(rgb(INK)).child(message))
+                    .child(click(txt(346.,top+31.,73.,L::t(if waiting{"def.stopWait"}else{"def.dismiss"}),12.,TEAL),98201,cx,
+                        |s,_,_|s.dispatch(live::Action::Transfer("dismiss_default_dispatch",serde_json::Value::Null))));
+                top+=54.;
+            }
             return root
-                .child(at(0., top, width, 499.).child(body))
+                .child(at(0., top, width, 599.-top).child(body))
                 .child(at(0., 599., 440., 51.).bg(rgb(CARD)))
                 .child(txt(
                     16.,
                     625.,
                     250.,
-                    "点击设备即可发送 · Win+Shift+D",
+                    if self.demo{"点击设备即可发送 · Win+Shift+D".to_owned()}else if self.state.hotkey.is_empty(){L::t("send.hint")}else{format!("{} · {}",L::t("send.hint"),self.state.hotkey)},
                     12.,
                     SUB,
                 ))
@@ -471,7 +691,7 @@ impl Ui {
         }
         body = body
             .child(
-                panel(16., 444., width - 32., 52., 10., CARD)
+                panel(16., 444., width - 32., 52. + extra, 10., CARD)
                     .id("stage-drop")
                     .on_drop(cx.listener(|s, e: &ExternalPaths, _, cx| {
                         cx.stop_propagation();
@@ -522,16 +742,27 @@ impl Ui {
                 cx,
                 |s, _, _| s.paste(),
             ))
-            .child(panel(16., 510., 134., 30., 8., CARD))
+            .child(chips)
+            .when(extra > 0., |v| {
+                v.child(txt(
+                    width - 62.,
+                    y + 12.,
+                    44.,
+                    format!("{} 项", self.state.files.len()),
+                    11.,
+                    SUB,
+                ))
+            })
+            .child(panel(16., 510. + extra, 134., 30., 8., CARD))
             .child(click(
-                txt(width - 65., 525., 60., "全部历史", 12., TEAL),
+                txt(width - 65., 525. + extra, 60., "全部历史", 12., TEAL),
                 16,
                 cx,
                 |s, _, cx| s.open(History, cx),
             ));
         for (i, t) in ["最近收到", "最近发送"].into_iter().enumerate() {
             body = body.child(click(
-                at(19. + i as f32 * 64., 513., 64., 24.)
+                at(19. + i as f32 * 64., 513. + extra, 64., 24.)
                     .rounded(px(6.))
                     .when(self.tab == i, |s| {
                         s.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD)
@@ -556,13 +787,13 @@ impl Ui {
             .take(3)
             .enumerate()
         {
-            body = body.child(self.row(r, i, 548. + 48. * i as f32, width - 32., false, cx))
+            body = body.child(self.row(r, i, 548. + extra + 48. * i as f32, width - 32., false, cx))
         }
         let viewport = height - top - 44.;
-        if viewport < 690. {
-            let pos = -f32::from(self.scroll.offset().y) * viewport / 690.;
+        if viewport < full {
+            let pos = -f32::from(self.scroll.offset().y) * viewport / full;
             root = root.child(
-                at(413.5, top + pos, 5., viewport * viewport / 690.)
+                at(413.5, top + pos, 5., viewport * viewport / full)
                     .rounded_full()
                     .bg(rgb(0xcccccc)),
             );
@@ -593,7 +824,21 @@ impl Ui {
             txt(296., height - 22., 46., "更改...", 12., TEAL),
             25,
             cx,
-            |s, _, cx| s.open(Settings, cx),
+            |s, _, _| {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("选择保存文件夹")
+                    .set_directory(&s.folder)
+                    .pick_folder()
+                {
+                    if s.demo {
+                        s.folder = path.to_string_lossy().into_owned()
+                    } else {
+                        s.dispatch(live::Action::Settings(
+                            serde_json::json!({"SaveFolder":path}),
+                        ))
+                    }
+                }
+            },
         ))
         .child(click(
             txt(343., height - 22., 74., "打开文件夹", 12., TEAL),

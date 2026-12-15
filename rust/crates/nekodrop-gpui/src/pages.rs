@@ -1,5 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
+use nekodrop_core::{history::TransferRecord, media_and_folders::SendRules};
+
+fn existing_items(record: &TransferRecord) -> Vec<String> {
+    if record.is_link() && SendRules::is_sendable_url(&record.url) {
+        return vec![record.url.clone()];
+    }
+    record
+        .paths
+        .iter()
+        .filter(|p| std::path::Path::new(p).exists())
+        .cloned()
+        .collect()
+}
+
+fn history_actions(sent: bool, failed: bool, has_payload: bool) -> (bool, bool) {
+    (!failed && has_payload, sent && has_payload)
+}
+
+impl Ui {
+    fn history_payload(&self, id: &str) -> Option<&TransferRecord> {
+        self.state.history.iter().find(|item| item.id == id)
+    }
+    fn missing_history_item(&mut self) {
+        self.state.error = nekodrop_core::l10n::L::t("clip.missing");
+    }
+}
+
 impl Ui {
     pub(super) fn row(
         &self,
@@ -82,23 +109,43 @@ impl Ui {
                     }),
             )
         }
-        if !r.failed {
+        let has_payload = self
+            .history_payload(&r.id)
+            .map_or(self.demo || !r.path.is_empty(), |v| {
+                v.is_link() || !v.paths.is_empty()
+            });
+        let (can_open, can_resend) = history_actions(r.sent, r.failed, has_payload);
+        if can_open {
             let x = width
                 - if full { 41. } else { 12. }
                 - if r.sent && full { 48. } else { 0. }
                 - if r.link { 66. } else { 44. };
-            let path = r.path.clone();
-            let copy = if path.is_empty() {
-                r.name.clone()
-            } else {
-                path.clone()
-            };
+            let copy_id = r.id.clone();
+            let open_id = r.id.clone();
             row = row
                 .child(click(
                     icon(x - 17., h / 2. - 1., "\u{e8c8}", 12., SUB),
                     1000 + i,
                     cx,
-                    move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())),
+                    move |s, _, _| {
+                        let Some(item) = s.history_payload(&copy_id) else {
+                            s.missing_history_item();
+                            return;
+                        };
+                        let paths = item
+                            .paths
+                            .iter()
+                            .map(std::path::PathBuf::from)
+                            .collect::<Vec<_>>();
+                        let result = nekodrop_win_shell::clipboard::set_clipboard_dual(
+                            &paths,
+                            item.is_link().then_some(item.url.as_str()),
+                            item.is_received(),
+                        );
+                        if !result.ok {
+                            s.state.error = result.error;
+                        }
+                    },
                 ))
                 .child(click(
                     button(
@@ -111,28 +158,51 @@ impl Ui {
                     ),
                     2000 + i,
                     cx,
-                    move |_, _, cx| {
-                        if TransferHistory::is_web_url(&path) {
-                            cx.open_url(&path)
-                        } else if std::path::Path::new(&path).is_file() {
-                            cx.reveal_path(path.as_ref())
+                    move |s, _, cx| {
+                        let Some(item) = s.history_payload(&open_id) else {
+                            s.missing_history_item();
+                            return;
+                        };
+                        if item.is_link() && TransferHistory::is_web_url(&item.url) {
+                            cx.open_url(&item.url);
+                        } else if let Some(path) = item
+                            .paths
+                            .iter()
+                            .map(std::path::Path::new)
+                            .find(|p| p.exists())
+                        {
+                            if path.is_dir() {
+                                let _ =
+                                    std::process::Command::new("explorer.exe").arg(path).spawn();
+                            } else {
+                                cx.reveal_path(path);
+                            }
+                        } else {
+                            s.missing_history_item();
                         }
                     },
                 ));
-            if r.sent && full {
-                let path = r.path.clone();
-                row = row.child(click(
-                    button(width - 85., 13., 44., 28., "再发", false),
-                    4000 + i,
-                    cx,
-                    move |s, _, cx| {
-                        if !path.is_empty() {
-                            s.stage_files(vec![path.clone()])
-                        }
-                        s.open(Send, cx)
-                    },
-                ))
-            }
+        }
+        if full && can_resend {
+            let id = r.id.clone();
+            row = row.child(click(
+                button(width - 85., 13., 44., 28., "再发", false),
+                4000 + i,
+                cx,
+                move |s, _, cx| {
+                    let files = s
+                        .history_payload(&id)
+                        .map(existing_items)
+                        .unwrap_or_default();
+                    if files.is_empty() {
+                        s.missing_history_item();
+                        return;
+                    }
+                    s.dispatch(live::Action::Clear);
+                    s.stage_files(files);
+                    s.open(Send, cx)
+                },
+            ));
         }
         row
     }
@@ -266,6 +336,10 @@ impl Ui {
                 move |s, _, cx| {
                     s.flush_fields(cx);
                     s.prefs.shop.fields.open = None;
+                    s.prefs.hardware.open=None;
+                    s.prefs.network.picking=false;
+                    s.prefs.general.targets.open=false;
+                    if i==6{s.fetch_cards()}
                     s.tab = i;
                     if i == 5 && s.prefs.shop.catalog.is_null() {
                         s.fetch(cx)
@@ -277,7 +351,9 @@ impl Ui {
             ))
         }
         let dy = self.theme_extra();
-        let mut cards = div().relative().w_full().h(px(680. + dy));
+        let show_float = self.prefs.installed["modules"].as_array()
+            .map_or(self.demo, |list| list.iter().any(|v| v == "dragfloat"));
+        let mut cards = div().relative().w_full().h(px(812. + dy + if show_float { 144. } else { 0. }));
         for (y, h, t) in [
             (16., 109., "本机显示名称"),
             (135., 65., "接收文件保存位置"),
@@ -333,15 +409,15 @@ impl Ui {
                 SUB,
             ));
         if self.tab == 0 {
-            cards = self.theme_controls(cards, cx);
+            cards = self.launch_controls(self.theme_controls(cards, cx),605.+dy,cx);
         }
         cards = cards
             .child(panel(339., 475. + dy, 182., 30., 8., CARD))
             .child(panel(435., 548. + dy, 86., 30., 8., CARD));
         for (i, (x, y, t, w)) in [
             (342., 478. + dy, "自动", 40.),
-            (385., 478. + dy, "▢ 台式机", 64.),
-            (452., 478. + dy, "▱ 笔记本", 66.),
+            (385., 478. + dy, "台式机", 64.),
+            (452., 478. + dy, "笔记本", 66.),
             (438., 551. + dy, "彩色", 40.),
             (478., 551. + dy, "单色", 40.),
         ]
@@ -357,7 +433,20 @@ impl Ui {
                 at(x, y, w, 24.)
                     .rounded(px(6.))
                     .when(sel, |s| s.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD))
-                    .child(center(w / 2., 12., w, t, 12., if sel { TEAL } else { SUB })),
+                    .child(if matches!(i, 1 | 2) {
+                        let c = if sel { TEAL } else { SUB };
+                        div()
+                            .child(icon(
+                                11.,
+                                12.,
+                                if i == 1 { "\u{e7f4}" } else { "\u{e7f8}" },
+                                12.,
+                                c,
+                            ))
+                            .child(txt(21., 12., w - 21., t, 12., c))
+                    } else {
+                        center(w / 2., 12., w, t, 12., if sel { TEAL } else { SUB })
+                    }),
                 80 + i,
                 cx,
                 move |s, _, _| if i < 3 { s.hub = i } else { s.tray = i - 3 },
@@ -365,7 +454,38 @@ impl Ui {
         }
         if self.tab != 0 {
             cards = self.section(cx)
+        } else if show_float {
+            use nekodrop_core::l10n::L;
+            let y = 806. + dy;
+            let enabled = self.options.get(13) == Some(&true);
+            let edge = self.float_choice.unwrap_or_else(|| match self.state.float_dock.as_str() {
+                "custom" => "custom", "left" => "left", "top" => "top", "bottom" => "bottom", _ => "right",
+            });
+            let desc = |y, w, key| at(15., y, w, 39.).text_color(rgb(SUB))
+                .text_size(px(11.)).line_height(px(16.)).child(L::t(key));
+            let mut row = at(0., 68., 520., 64.)
+                .child(strong(txt(15., 12., 248., L::t("set.dragFloatDock"), 12., INK)))
+                .child(desc(24., 247., "set.dragFloatDockHint"))
+                .child(panel(272., 12., 233., 30., 8., CARD));
+            for (i, side) in ["right", "left", "top", "bottom"].into_iter().enumerate() {
+                let sel = edge == side;
+                let b = at(275. + i as f32 * 57., 15., 56., 24.).rounded(px(6.))
+                    .when(sel, |b| b.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD))
+                    .child(center(28.,12.,56.,L::t(&format!("set.dragFloatDock.{side}")),12.,if sel { TEAL } else { SUB }));
+                row = if enabled { row.child(click(b, 86500 + i, cx, move |s,_,_| s.float_choice = Some(side))) }
+                    else { row.child(b) };
+            }
+            cards = cards.child(panel(16., y, 520., 134., 8., CARD)
+                .child(strong(txt(15., 21., 425., L::t("set.dragFloat"), 13., INK)))
+                .child(desc(34., 439., "set.dragFloatHint"))
+                .child(row.opacity(if enabled {1.} else {0.45})))
+                .child(self.switch(13,y+16.,cx));
         }
+        if self.tab==0 {
+            cards=self.target_card(cards,806.+dy+if show_float {144.}else{0.},cx);
+        }
+        let overflow=f32::from(self.scroll.max_offset().height);
+        let thumb=(584.*584./(584.+overflow)).max(28.);
         d.child(
             at(0., 80., 560., 584.)
                 .id("cards")
@@ -376,10 +496,9 @@ impl Ui {
         .child(
             at(
                 553.,
-                80. - f32::from(self.scroll.offset().y) * 292.
-                    / f32::from(self.scroll.max_offset().height).max(1.),
+                80. - f32::from(self.scroll.offset().y) * (584.-thumb)/overflow.max(1.),
                 5.,
-                292.,
+                if overflow>0.{thumb}else{0.},
             )
             .rounded_full()
             .bg(rgb(0xcccccc)),
@@ -412,89 +531,6 @@ impl Ui {
             },
         ))
     }
-    pub(super) fn wifi(&self, mut d: Div) -> Div {
-        if !self.demo {
-            return d.child(txt(16., 64., 388., "未连接传输服务", 12., SUB));
-        }
-        d = d
-            .child(strong(txt(16., 64., 200., "当前连接", 12., SUB)))
-            .child(panel(16., 78., 388., 122., 8., 0xdbe7e8).border_color(rgb(TEAL)))
-            .child(icon(40., 107., "\u{e701}", 18., TEAL))
-            .child(strong(txt(61., 101., 210., "Office-5G", 13., INK)))
-            .child(txt(61., 118., 200., "已连接 · WPA2", 12., GREEN))
-            .child(button(319., 93., 70., 30., "断开连接", false))
-            .child(at(31., 135., 358., 1.).bg(rgb(0xccdadb)))
-            .child(txt(31., 153., 176., "IP: 192.168.0.5", 12., SUB))
-            .child(txt(305., 153., 92., "网关: 192.168.0.1", 11., SUB))
-            .child(txt(31., 177., 150., "打开登录页", 12., TEAL))
-            .child(strong(txt(16., 228., 124., "附近的网络", 12., SUB)))
-            .child(button(271., 215., 73., 25., "+ 隐藏网络", false))
-            .child(button(350., 215., 54., 25., "刷新", false))
-            .child(panel(16., 246., 388., 229., 8., CARD))
-            .child(strong(txt(16., 499., 270., "已保存的网络（2）", 12., SUB)))
-            .child(panel(16., 513., 388., 88., 8., CARD));
-        for (i, (name, detail)) in [
-            ("Office-5G", "WPA2 · -48 dBm"),
-            ("Home-WiFi", "WPA2/WPA3 · -61 dBm"),
-            ("Guest-5G", "WPA2 · -70 dBm"),
-            ("CoffeeShop-Free", "开放 · -80 dBm"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let y = 246. + 57. * i as f32;
-            if i == 0 {
-                d = d
-                    .child(at(17., y + 1., 386., 56.).rounded_t(px(8.)).bg(rgb(TINT)))
-                    .child(at(17., 514., 386., 41.).rounded_t(px(8.)).bg(rgb(TINT)))
-                    .child(strong(txt(355., y + 29., 42., "已连接", 12., TEAL)))
-            } else {
-                d = d
-                    .child(button(345., y + 14., 46., 30., "连接", false))
-                    .child(at(17., y, 386., 1.).bg(rgb(EDGE)))
-            }
-            d = d
-                .child(icon(
-                    36.,
-                    y + 29.,
-                    ["\u{e701}", "\u{e874}", "\u{e873}", "\u{e872}"][i],
-                    13.,
-                    SUB,
-                ))
-                .child(strong(txt(54., y + 22., 200., name, 13., INK)))
-                .child(txt(54., y + 38., 230., detail, 11., SUB));
-            if i < 3 {
-                d = d.child(icon([122., 132., 125.][i], y + 22., "\u{e72e}", 10., SUB))
-            }
-            if i < 2 {
-                d = d.child(
-                    at(133. + i as f32 * 10., y + 15., 42., 14.)
-                        .rounded_full()
-                        .bg(rgb(if i == 0 { CARD } else { TINT }))
-                        .child(center(21., 7., 42., "已保存", 10., TEAL)),
-                );
-                let b = 534. + 44. * i as f32;
-                d = d
-                    .child(strong(txt(29., b, 162., name, 12., INK)))
-                    .child(txt(217., b, 60., "自动连接", 11., SUB))
-                    .child(toggle(267., b - 10., i == 0))
-                    .child(if i == 1 {
-                        button(315., b - 12., 40., 24., "连接", false)
-                    } else {
-                        txt(
-                            320.,
-                            b,
-                            44.,
-                            if i == 0 { "已连接" } else { "连接" },
-                            11.,
-                            TEAL,
-                        )
-                    })
-                    .child(txt(365., b, 30., "忘记", 11., RED))
-            }
-        }
-        d
-    }
 }
 pub(super) fn toggle(x: f32, y: f32, on: bool) -> Div {
     panel(x, y, 38., 20., 10., if on { TEAL } else { CARD }).child(
@@ -502,4 +538,33 @@ pub(super) fn toggle(x: f32, y: f32, on: bool) -> Div {
             .rounded_full()
             .bg(rgb(if on { ON_ACCENT } else { SUB })),
     )
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::{TransferRecord, existing_items, history_actions};
+
+    #[test]
+    fn failed_sent_record_can_retry_but_not_copy() {
+        assert_eq!(history_actions(true, true, true), (false, true));
+        assert_eq!(history_actions(false, true, true), (false, false));
+        assert_eq!(history_actions(true, false, false), (false, false));
+        assert_eq!(history_actions(false, false, true), (true, false));
+    }
+
+    #[test]
+    fn retry_preserves_order_and_directories_after_missing_first_path() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("a.txt");
+        std::fs::write(&a, b"test").unwrap();
+        let mut record = TransferRecord::default();
+        record.paths = vec![
+            root.path().join("gone").display().to_string(),
+            a.display().to_string(),
+            root.path().display().to_string(),
+        ];
+        assert_eq!(existing_items(&record), record.paths[1..]);
+        record.url = "https://example.org/".to_owned();
+        assert_eq!(existing_items(&record), vec![record.url.clone()]);
+    }
 }

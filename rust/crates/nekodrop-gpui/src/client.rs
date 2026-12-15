@@ -30,6 +30,12 @@ impl Ui {
                             if skin::changed(&ui.state, &state) && skin::activate(&state) {
                                 cx.refresh_windows();
                             }
+                            if ui.page == Wifi {
+                                ui.wlan.refresh(&ui.state, &state, cx);
+                            }
+                            if ui.page==Settings && ui.state.identity_revision!=state.identity_revision{
+                                ui.read_existing(cx);
+                            }
                             ui.apply(state);
                             if let (Some([a, b]), Some([info, agent])) =
                                 (&ui.prefs.headers, ui.prefs.initial_headers.take())
@@ -50,6 +56,9 @@ impl Ui {
         .detach()
     }
     pub fn apply(&mut self, state: Snapshot) {
+        if !self.demo && self.state.update_tag != state.update_tag {
+            self.banner = state.update_tag.is_some();
+        }
         if self.page == Settings && self.state.version == 0 && state.version != 0 {
             if let Some([a, b]) = &self.prefs.headers {
                 self.prefs.initial_headers =
@@ -100,6 +109,8 @@ impl Ui {
         if self.page != Settings {
             self.mode = state.view;
         }
+        if self.plugin_peer.as_ref().is_some_and(|(protocol,id,_,_)|
+            !state.devices.iter().any(|v|v["id"]==id.as_str() && v["protocol"]==protocol.as_str() && v["stale"]!=true && v["forAsk"]!=true)) {self.plugin_peer=None;}
         motion::sync(&mut self.tracks, &state.devices);
         self.state = state
     }
@@ -139,6 +150,8 @@ impl Ui {
     pub fn device(&self, d: Div, i: usize, peer: &Value, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = peer["id"].as_str().unwrap_or("").to_owned();
         let target = id.clone();
+        let menu_id=id.clone();
+        let protocol=peer["protocol"].as_str().unwrap_or_default().to_string();
         let hover_id = id.clone();
         let busy = peer["canCancel"] == true;
         let available = peer["forAsk"] != true && peer["stale"] != true;
@@ -159,6 +172,13 @@ impl Ui {
                 }
             }
         })
+        .on_mouse_down(MouseButton::Right,cx.listener(move|s,e:&MouseDownEvent,_,cx|{
+            if available {
+                s.plugin_peer=Some((protocol.clone(),menu_id.clone(),e.position.x.into(),e.position.y.into()));
+                cx.stop_propagation();
+                cx.notify()
+            }
+        }))
         .on_hover(cx.listener(move |s, on: &bool, _, cx| {
             if let Some(t) = s.tracks.get_mut(&hover_id) {
                 t.hover(*on);
@@ -230,6 +250,7 @@ impl Ui {
         }
         root.child(click(
             panel(12., 41., width - 24., 36., 7., 0xffeeee)
+                .occlude()
                 .child(txt(
                     10.,
                     17.,

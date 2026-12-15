@@ -2,10 +2,14 @@
 use super::*;
 use nekodrop_core::l10n::L;
 use nekodrop_win_shell::chrome;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::cell::Cell;
 
 pub const DIALOG: u32 = 0x1000001;
+pub const FAILED: u32 = 0x1000002;
+pub const DECLINED: u32 = 0x1000003;
+pub const ASKING: u32 = 0x1000004;
+pub const SENDING: u32 = 0x1000005;
 pub const ON_ACCENT: u32 = 0x1000000;
 pub fn system() -> (bool, u32) {
     (chrome::apps_use_dark_theme(), chrome::system_accent_rgb())
@@ -45,6 +49,17 @@ fn hex(v: &Value, base: u32) -> Option<u32> {
 }
 #[derive(Clone, Copy, PartialEq)]
 struct Palette {
+    failed: u32,
+    declined: u32,
+    asking: u32,
+    sending: u32,
+    mac: bool,
+    framed: bool,
+    frame: u32,
+    line: [f32; 4],
+    radius: f32,
+    button_radius: f32,
+    stripe: [(f32, u32); 8],
     accent: u32,
     on: u32,
     subtle: u32,
@@ -118,7 +133,57 @@ impl Palette {
             )
         });
         let card = color("Card", mix(bg, 0xffffff, if dark { 0.065 } else { 0.8 }));
+        let colourful = t["colourful"] == true;
+        let text3 = color("Text3", choose(0x6e6e6e, 0x9e9e9e));
+        let error = color("Error", choose(RED, 0xff99a4));
+        let framed = t["framedCards"].as_bool().unwrap_or(t["base"] == "framed");
+        let mut line = [1.; 4];
+        if let Some(v) = t["metrics"]["skinCardBorder"].as_str() {
+            let mut parts = v
+                .split(',')
+                .filter_map(|p| p.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite());
+            if let Some(first) = parts.next() {
+                line.fill(first.clamp(0., 8.));
+                for (slot, value) in line.iter_mut().skip(1).zip(parts) {
+                    *slot = value.clamp(0., 8.);
+                }
+            }
+        }
+        let mut stripe = [(1., color("Stripe", accent)); 8];
+        if let Some(stops) = t["colors"]["Stripe"]["stops"].as_array() {
+            for (slot, stop) in stripe.iter_mut().zip(stops) {
+                *slot = (
+                    stop["end"].as_f64().unwrap_or(1.) as f32,
+                    hex(&stop["color"], bg).unwrap_or(accent),
+                );
+            }
+        }
+        let radius = |key: &str, default: f64| {
+            t["geometry"][key]
+                .as_f64()
+                .unwrap_or(default)
+                .clamp(0., 48.) as f32
+        };
         Self {
+            mac: t["chrome"]["titleBar"] == "macos",
+            framed,
+            line,
+            stripe,
+            frame: color("Frame", color("BorderStrong", ink)),
+            radius: radius("cardRadius", 8.),
+            button_radius: radius("buttonRadius", 6.),
+            failed: color("Failed", if colourful { error } else { text3 }),
+            declined: color(
+                "Declined",
+                if colourful {
+                    choose(0x9d5d00, 0xfce100)
+                } else {
+                    text3
+                },
+            ),
+            asking: color("Asking", accent),
+            sending: color("Sending", accent),
             accent,
             on: color("OnAccent", fg),
             bg,
@@ -141,7 +206,7 @@ impl Palette {
             ),
             strong: color("BorderStrong", choose(0xd1d1d1, 0x525458)),
             success: color("Success", choose(0x0f7b0f, 0x6ccb5f)),
-            error: color("Error", choose(RED, 0xff99a4)),
+            error,
             success_bg: color("SuccessBg", choose(0xdff6dd, 0x0f3214)),
             bubble: color("BubbleFrame", mix(bg, accent, 0.76)),
         }
@@ -163,6 +228,10 @@ impl Palette {
             0x45958f => self.bubble,
             0xffffff => self.hover,
             DIALOG => self.dialog,
+            FAILED => self.failed,
+            DECLINED => self.declined,
+            ASKING => self.asking,
+            SENDING => self.sending,
             0xd1d1d1 | 0xd6d6d6 | 0xcecece => self.strong,
             0xe0eceb | 0xdbe7e8 => mix(self.bg, self.accent, 0.11),
             _ => key,
@@ -177,17 +246,111 @@ pub fn changed(prev: &live::Snapshot, s: &live::Snapshot) -> bool {
         || prev.system != s.system
         || !std::sync::Arc::ptr_eq(&prev.themes, &s.themes)
 }
-pub fn activate(s: &live::Snapshot) -> bool {
-    let theme = s
-        .themes
+fn selected(s: &live::Snapshot) -> &Value {
+    s.themes
         .iter()
         .find(|t| id(t).eq_ignore_ascii_case(&s.accent))
-        .unwrap_or(&Value::Null);
-    let next = Some(Palette::new(theme, s.system));
+        .unwrap_or(&Value::Null)
+}
+pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTokens {
+    use nekodrop_win_shell::contract::{NativeThemeTokens as Tokens, RgbaColor};
+    let t = selected(s);
+    let dark = match t["mode"].as_str() {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => s.system.0,
+    };
+    let p = Palette::new(t, s.system);
+    let mut v = if p.mac {
+        Tokens::macos(dark)
+    } else if p.framed {
+        Tokens::ink_manga()
+    } else {
+        Tokens::fluent(dark)
+    };
+    let c = |key: u32| RgbaColor::from_argb(0xff000000 | key);
+    let tone = if dark { "dark" } else { "light" };
+    let col = |k: &str, def: u32| {
+        [&t[tone]["colors"][k], &t[tone][k], &t["colors"][k]]
+            .into_iter()
+            .find_map(|value| hex(value, p.bg))
+            .unwrap_or(def)
+    };
+    v.theme_id = id(t).into();
+    v.dark = dark;
+    v.use_cat_mark = t["brandMark"].as_str().map_or(p.framed, |k| k == "cat");
+    v.skin_step = t["skinStep"].as_bool().unwrap_or(p.framed);
+    v.shadow_scale = t["shadowScale"].as_f64().unwrap_or(v.shadow_scale);
+    v.framed_cards = p.framed;
+    v.window = c(col("Window", p.bg));
+    v.mica_solid = c(p.bg);
+    v.dialog_surface = c(p.dialog);
+    v.card = c(p.card);
+    v.card_hover = c(p.hover);
+    v.text = c(p.ink);
+    v.text_2 = c(p.sub);
+    v.border = c(p.edge);
+    v.border_strong = c(p.strong);
+    v.accent = c(p.accent);
+    v.on_accent = c(p.on);
+    v.accent_subtle = c(p.subtle);
+    v.success = c(p.success);
+    v.error = c(p.error);
+    v.sending = c(p.sending);
+    v.asking = c(p.asking);
+    v.declined = c(p.declined);
+    v.frame = c(if p.framed { p.frame } else { p.edge });
+    v.float_pill_bg = c(col("FloatPillBg", if p.framed { p.bg } else { p.dialog }));
+    v.float_card_bg = c(col("FloatCardBg", col("Window", p.bg)));
+    v.card_radius = p.radius;
+    v.button_radius = p.button_radius;
+    if let Some(radius) = t["geometry"]["popupRadius"].as_f64() {
+        v.popup_radius = radius.clamp(0., 48.) as f32;
+    }
+    v
+}
+pub fn activate(s: &live::Snapshot) -> bool {
+    let next = Some(Palette::new(selected(s), s.system));
     CURRENT.replace(next) != next
 }
 pub fn rgb(key: u32) -> Rgba {
-    gpui::rgb(CURRENT.get().map_or(key, |p| p.map(key)))
+    gpui::rgb(CURRENT.get().map_or_else(
+        || match key {
+            FAILED | DECLINED => SUB,
+            ASKING | SENDING => TEAL,
+            _ => key,
+        },
+        |p| p.map(key),
+    ))
+}
+pub fn mac() -> bool {
+    CURRENT.get().is_some_and(|p| p.mac)
+}
+pub fn button_radius() -> f32 {
+    CURRENT.get().map_or(6., |p| p.button_radius)
+}
+pub fn card(d: Div) -> Div {
+    let Some(p) = CURRENT.get() else { return d };
+    d.rounded(px(p.radius)).when(p.framed, |s| {
+        s.border_color(gpui::rgb(p.frame))
+            .border_l(px(p.line[0]))
+            .border_t(px(p.line[1]))
+            .border_r(px(p.line[2]))
+            .border_b(px(p.line[3]))
+    })
+}
+pub fn stripe(mut d: Div, width: f32) -> Div {
+    if let Some(p) = CURRENT.get().filter(|p| p.framed) {
+        let mut start = 0.;
+        for (end, color) in p.stripe {
+            let right = (end.clamp(0., 1.) * width).round();
+            if right > start {
+                d = d.child(at(start, 37., right - start, 3.).bg(gpui::rgb(color)));
+                start = right;
+            }
+        }
+    }
+    d
 }
 
 fn swatch(t: &Value, sys: (bool, u32)) -> Div {
@@ -404,7 +567,40 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{BG, EDGE, ON_ACCENT, Palette, TEAL, builtins, id, json, mix};
+    use super::{builtins, id, json, mix, Palette, BG, EDGE, ON_ACCENT, TEAL};
+    #[test]
+    fn floating_panel_follows_all_builtin_palettes() {
+        let mut s = crate::live::Snapshot {
+            themes: std::sync::Arc::new(builtins()),
+            ..Default::default()
+        };
+        for dark in [false, true] {
+            s.system = (dark, 0x4183f5);
+            for t in s.themes.iter() {
+                s.accent = id(t).to_string();
+                let p = Palette::new(t, s.system);
+                let v = super::native(&s);
+                assert_eq!(
+                    v.accent,
+                    nekodrop_win_shell::contract::RgbaColor::from_argb(0xff000000 | p.accent)
+                );
+                assert_eq!(v.use_cat_mark, matches!(s.accent.as_str(), "ink" | "comic"));
+                assert_eq!(v.theme_id, s.accent);
+                if !dark && matches!(id(t), "teal" | "ink" | "comic" | "macos") {
+                    if let Some(dir) = std::env::var_os("NEKODROP_PILL_QA") {
+                        let bytes =
+                            nekodrop_win_shell::host::snapshot("drag-float-offline-default", v)
+                                .unwrap();
+                        std::fs::write(
+                            std::path::Path::new(&dir).join(format!("pill-{}.png", id(t))),
+                            bytes,
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn mode_system_and_palette() {
         let find = |key: &str| builtins().into_iter().find(|v| id(v) == key).unwrap();

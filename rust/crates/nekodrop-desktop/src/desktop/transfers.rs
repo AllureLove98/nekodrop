@@ -114,6 +114,7 @@ struct Incoming {
 #[derive(Default)]
 pub(super) struct Transfers {
     peers: Vec<PeerDevice>,
+    plugin_labels: HashMap<String, String>,
     stale: HashMap<String, Instant>,
     outgoing: HashMap<String, Outgoing>,
     outcomes: HashMap<String, String>,
@@ -236,6 +237,17 @@ impl Transfers {
         waiting
     }
 
+    // Re-read certificate material only after the last live transfer completes.
+    #[allow(dead_code)]
+    pub fn reload_identity(&mut self,core:&CoreRuntime,s:&Settings)->bool{
+        if !s.apple_id_on || !self.workers.contains("airdrop"){return true}
+        if !self.incoming.is_empty() || !self.outgoing.is_empty(){return false}
+        if core.protocol("protocol.stop",&json!({"protocol":"airdrop"})).is_err(){return false}
+        self.workers.remove("airdrop");
+        self.peers.retain(|p|worker(&p.protocol)!="airdrop");
+        self.reconcile(core,s);
+        true
+    }
     pub fn reconcile(&mut self, core: &CoreRuntime, s: &Settings) {
         let mut wanted = HashSet::new();
         for (name, on) in [
@@ -251,11 +263,15 @@ impl Transfers {
                 wanted.insert(name.to_string());
             }
         }
+        self.plugin_labels.clear();
         if let Some(plugins) = core.plugins(None)["plugins"].as_array() {
             for item in plugins {
                 let id = field(item, "id");
                 if !s.plugins_off.iter().any(|x| x == id) {
-                    wanted.insert(format!("plugin:{id}"));
+                    let protocol = format!("plugin:{id}");
+                    let label = field(item, "name");
+                    self.plugin_labels.insert(protocol.clone(), if label.is_empty() { id } else { label }.to_owned());
+                    wanted.insert(protocol);
                 }
             }
         }
@@ -362,7 +378,7 @@ impl Transfers {
                 _=>String::new()
             };
             json!({"id":p.id,"name":p.name,"model":p.model,"protocol":p.protocol,"address":p.address,
-                "protocolLabel":DefaultTarget::protocol_label(&p.protocol),"isMta":p.protocol=="mta2","unsupported":false,
+                "protocolLabel":self.plugin_labels.get(&p.protocol).cloned().unwrap_or_else(||DefaultTarget::protocol_label(&p.protocol)),"isMta":p.protocol=="mta2","unsupported":false,
                 "deviceKind":kind,"artIconUrl":null,"status":status,"progress":pct,"busy":p.busy,
                 "stale":self.stale.contains_key(&p.id),"confirmCancel":send.is_some_and(|v|v.armed.is_some()),
                 "isDefault":DefaultDevices::contains(&defaults,p),"canCancel":p.busy,"state":p.state,"ask":ask,"forAsk":p.for_ask})
@@ -448,6 +464,17 @@ impl Transfers {
                 }
                 let s = core.settings().map_err(err)?;
                 let key = format!("{sender}|{model}");
+                // Only AirDrop offers are eligible for remembered sender rules.
+                // Failure to persist the menu must not interrupt the current offer.
+                if protocol == "airdrop" && s.recent_senders.first() != Some(&key) {
+                    let mut recent = s.recent_senders.clone();
+                    recent.retain(|v| v != &key);
+                    recent.insert(0, key.clone());
+                    recent.truncate(8);
+                    if let Err(e) = core.update_settings(&json!({"RecentSenders":recent})) {
+                        eprintln!("saving recent senders: {e}");
+                    }
+                }
                 let trusted = protocol == "xiaomi-lyra" && msg["trusted"] == true;
                 let remembered = protocol == "airdrop" && s.always_accept.contains(&key);
                 let waits = msg["waits"] != false;

@@ -336,7 +336,7 @@ impl Ui {
                 d = d
                     .child(txt(31., top + 10., 360., perm.clone(), 12., INK))
                     .child(click(
-                        pages::toggle(478., top, allow),
+                        pages::toggle(483., top, allow),
                         base + 2 + j,
                         cx,
                         move |s, _, cx| {

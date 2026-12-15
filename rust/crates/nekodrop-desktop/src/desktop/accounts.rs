@@ -46,6 +46,7 @@ pub(super) fn apple() -> Value {
     let signed = AppleIdentity::present(&out);
     json!({"phase":if signed{"signed_in"}else{"signed_out"},"signedIn":signed,
         "email":AppleIdentity::account(&out),"name":AppleIdentity::source(&out),
+        "hasLocalState":out.is_dir() || std::env::var_os("LOCALAPPDATA").is_some_and(|p|PathBuf::from(p).join("WirDrop/device.txt").is_file()),
         "expires":AppleIdentity::certificate_until_epoch(&out),"contactsCount":AppleIdentity::contact_count(&out),"error":"","busy":false,
         "adiProvisioned":adi().is_ok_and(|path|path.exists())})
 }
@@ -192,7 +193,8 @@ impl Desktop {
             .await
             .map_err(|_| L::t("aid.ended"))?,
             "appleid_sign_out" => {
-                self.accounts.apple.lock().await.take();
+                let mut writer=self.accounts.apple.lock().await;
+                writer.take();
                 let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA not set")?;
                 AppleIdSession::sign_out(&out, Path::new(&local));
                 self.account_patch(&json!({"AppleIdOn":false}))
@@ -201,7 +203,13 @@ impl Desktop {
                 AppleIdSession::move_stale_adi(&adi()?);
                 Ok(Value::Null)
             }
-            "appleid_refresh" => {
+            "appleid_refresh" | "appleid_auto_refresh" => {
+                let writer=self.accounts.apple.try_lock().map_err(|_|L::t("aid.ended"))?;
+                if writer.is_some(){return Err(L::t("aid.ended"))}
+                if AppleIdentity::source(&out)!="appleid" ||
+                    (cmd=="appleid_auto_refresh" && !self.core.settings().map_err(err)?.apple_id_on) {
+                    return Ok(apple());
+                }
                 if !self
                     .helper("--refresh")?
                     .status()
@@ -222,6 +230,8 @@ impl Desktop {
                 else {
                     return Ok(json!(0));
                 };
+                let writer=self.accounts.apple.try_lock().map_err(|_|L::t("aid.ended"))?;
+                if writer.is_some(){return Err(L::t("aid.ended"))}
                 Ok(json!(import_contacts_vcf(
                     file.path(),
                     &AppleIdentity::dir(&out),
@@ -263,6 +273,8 @@ impl Desktop {
                 Ok(json!(hits))
             }
             "mac_import_apply" => {
+                let writer=self.accounts.apple.try_lock().map_err(|_|L::t("aid.ended"))?;
+                if writer.is_some(){return Err(L::t("aid.ended"))}
                 let result = MacImport::import(
                     Path::new(required(a, "path")?),
                     &out,

@@ -19,7 +19,7 @@ rfd = "0.15"
 
 nekodrop-contracts.workspace = true
 nekodrop-transfer.workspace = true
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Power"] }
 base64.workspace = true
 zip.workspace = true
 tempfile.workspace = true

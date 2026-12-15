@@ -253,7 +253,11 @@ impl Popup {
         let (width, height): (f32, f32) = match kind {
             Panel::Menu => (216., 296. + 32. * extra.len() as f32),
             Panel::Modes => (458., 296. + 32. * extra.len() as f32),
-            Panel::Pill => (if L::code() == "zh" { 284. } else { 390. }, 44.),
+            Panel::Pill => (if L::code() == "zh" {
+                let extra=snap.default_targets.first().filter(|_|snap.default_targets.len()==1)
+                    .map_or(0.,|t|t.name.chars().map(|c|if c.is_ascii(){7.}else{13.}).sum::<f32>()-42.).clamp(0.,120.);
+                220.+extra+if snap.devices.is_empty() && snap.air_state!="standby"{0.}else{68.}
+            } else { 390. }, 46.),
             Panel::Expand => (414., 242. + 60. * n),
             Panel::Staged => (414., 212. + 76. * n),
         };
@@ -395,8 +399,8 @@ impl Popup {
         )?;
         let bold = env.text_format(
             "",
-            12.,
-            weight_semibold(),
+            if self.kind==Panel::Pill {13.}else{12.},
+            if self.kind==Panel::Pill {weight_medium()}else{weight_semibold()},
             align_left(),
             valign_center(),
             false,
@@ -440,25 +444,36 @@ impl Popup {
                 };
                 let glyph =
                     |text: &str, x, y, c| draw_text(rt, text, &icon, rect_f(x, y, 28., 30.), c);
+                let mark=|x:f32,y:f32,size:f32|{
+                    if theme.use_cat_mark{
+                        draw_cat_mark(env,rt,x-size/2.,y-size/2.,size,accent,theme.on_accent);
+                    }else{
+                        draw_airdrop_mark(env,rt,x,y,size,accent);
+                    }
+                };
                 if self.kind == Panel::Pill {
-                    fill(0., 0., w, h, 22., card);
-                    fill(7., 7., 30., 30., 15., accent.with_alpha(0.12));
-                    draw_airdrop_mark(env, rt, 22., 22., 15., accent);
-                    let defaults = self
-                        .snap
-                        .devices
-                        .iter()
-                        .filter(|d| d.is_default)
-                        .collect::<Vec<_>>();
+                    let line=theme.skin_line.clamp(0.,3.);
+                    fill(0.,0.,w,h,23.,theme.border_strong);
+                    fill(line,line,w-2.*line,h-2.*line,23.-line,theme.float_pill_bg);
+                    if self.hover==Some(0){fill(line,line,w-2.*line,h-2.*line,23.-line,theme.accent_subtle);}
+                    fill(8., 8., 30., 30., 15., theme.accent_subtle);
+                    mark(23.,23.,if theme.use_cat_mark{19.}else{17.});
+                    let defaults = &self.snap.default_targets;
                     let txt = match defaults.len() {
                         0 => L::t("drag.pill"),
                         1 => L::f("drag.pillDefaultOne", &[&defaults[0].name]),
                         n => L::f("drag.pillDefaultMany", &[&n.to_string()]),
                     };
-                    label(&txt, 46., 0., w - 118., 44., fg);
+                    let badge=if !self.snap.devices.is_empty(){
+                        L::f("drag.onlineCount", &[&self.snap.devices.len().to_string()])
+                    } else if self.snap.air_state=="standby" {L::t("drag.standbyTag")}else{
+                        label(&txt,48.,0.,w-56.,46.,fg);
+                        return;
+                    };
+                    label(&txt, 48., 0., w - 120., 46., fg);
                     fill(w - 68., 12., 60., 20., 10., accent.with_alpha(0.12));
                     mid(
-                        &L::f("drag.onlineCount", &[&self.snap.devices.len().to_string()]),
+                        &badge,
                         w - 68.,
                         0.,
                         60.,
@@ -550,8 +565,8 @@ impl Popup {
                     return;
                 }
                 let staged = self.kind == Panel::Staged;
-                fill(0., 0., w, h, theme.popup_radius, bg);
-                draw_airdrop_mark(env, rt, 24., 21., 15., accent);
+                fill(0., 0., w, h, theme.popup_radius, theme.float_card_bg);
+                mark(24.,21.,15.);
                 label(&L::t("drag.title"), 41., 0., 264., 42., fg);
                 if staged {
                     glyph(
@@ -579,8 +594,13 @@ impl Popup {
                         .and_then(|p| std::path::Path::new(p).file_name())
                         .unwrap_or_default()
                         .to_string_lossy();
+                    let summary = if self.snap.staged.is_empty() {
+                        L::t("drag.appendHint")
+                    } else {
+                        format!("{}  ·  {}", file, self.snap.staged.len())
+                    };
                     label(
-                        &format!("{}  ·  {}", file, self.snap.staged.len()),
+                        &summary,
                         64.,
                         57.,
                         211.,
@@ -615,7 +635,8 @@ impl Popup {
                         accent,
                     );
                     label(&L::t("send.more"), 16., h - 53., 186., 52., accent);
-                    fill(226., h - 41., 172., 30., 6., accent);
+                    let ready = !self.snap.staged.is_empty() && !self.selected.is_empty();
+                    fill(226., h - 41., 172., 30., 6., if ready { accent } else { muted });
                     mid(
                         &L::f("drag.sendMany", &[&self.selected.len().to_string()]),
                         226.,
@@ -752,13 +773,8 @@ impl FirstFrame {
             return p.menu_rows.clone();
         }
         let mut labels = vec![L::code().to_string(), p.snap.devices.len().to_string()];
-        labels.extend(
-            p.snap
-                .devices
-                .iter()
-                .filter(|v| v.is_default)
-                .map(|v| v.name.clone()),
-        );
+        labels.push(p.snap.air_state.clone());
+        labels.extend(p.snap.default_targets.iter().map(|v|v.name.clone()));
         labels
     }
     fn get<'a>(
@@ -1081,7 +1097,7 @@ fn run(
                                     show = Some(Panel::Staged);
                                 }
                                 (Panel::Staged, Some(23)) => {
-                                    if !selected.is_empty() {
+                                    if !selected.is_empty() && !p.snap.staged.is_empty() {
                                         emit(ShellEvent::DragFloatSend {
                                             target_ids: std::mem::take(&mut selected),
                                             items: vec![],
@@ -1173,7 +1189,7 @@ fn run(
                         popup.y = old.y;
                     }
                 }
-                selected.retain(|id| snapshot.devices.iter().any(|d| d.id == *id));
+                selected.retain(|id| snapshot.devices.iter().take(10).any(|d| d.id == *id && !d.busy));
                 popup.selected = selected.clone();
                 let mut targets = zones.lock().unwrap();
                 targets.clear();
@@ -1320,12 +1336,17 @@ pub fn snapshot(
             ..Default::default()
         });
     }
+    if name.ends_with("-default") {
+        let offline=name.ends_with("-offline-default");
+        if offline {snap.devices.clear();}
+        snap.default_targets.push(crate::contract::ShellDefaultTarget{
+            name:if offline{"iPhone"}else{"MacBook Air"}.into(),
+            protocol:"airdrop".into(),key:"fixture".into()
+        });
+    }
     let mut popup = Popup::new(HWND::default(), kind, &Settings::default(), &snap);
     if kind == Panel::Staged {
         popup.selected.push("0".into());
-    }
-    if name.ends_with("-default") {
-        popup.rows[0].push_str(" · MacBook Air");
     }
     if name.ends_with("-pinned") {
         popup.rows[0].push_str(" · 📌");
@@ -1340,42 +1361,68 @@ pub fn snapshot(
     env.encode_wic_png(&bmp)
 }
 
-fn native_menu(hwnd: HWND, snapshot: &ShellUiSnapshot) -> Option<ShellEvent> {
-    let t = &snapshot.strings;
-    unsafe {
-        let mut pt = POINT::default();
-        GetCursorPos(&mut pt).ok()?;
-        let menu = CreatePopupMenu().ok()?;
-        let entries = [
-            (&t.tray_open, false),
-            (&t.tray_receive, snapshot.allow_discoverable),
-            (&t.tray_auto_accept, snapshot.auto_accept_mode != "off"),
-            (&t.mode_concurrent_short, snapshot.mode == "concurrent"),
-            (&t.mode_ondemand_short, snapshot.mode == "ondemand"),
-            (&t.mode_off_short, snapshot.mode == "off"),
-            (&t.wifi_tray, false),
-            (&t.tray_settings, false),
-            (&t.tray_quit, false),
-        ];
-        for (i, (label, checked)) in entries.iter().enumerate() {
-            if matches!(i, 3 | 6 | 8) {
-                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+// Keep the Windows menu keyboard/accessibility behavior and WPF's grouping.
+struct TrayMenu<'a> {
+    handle: HMENU,
+    actions: Vec<(&'a String, &'a crate::contract::ShellPluginMenuItem)>,
+}
+
+impl Drop for TrayMenu<'_> {
+    fn drop(&mut self) {
+        unsafe { let _ = DestroyMenu(self.handle); }
+    }
+}
+
+impl<'a> TrayMenu<'a> {
+    fn build(snapshot: &'a ShellUiSnapshot) -> Option<Self> {
+        let t = &snapshot.strings;
+        let append = |menu, id, label: &str, flags| unsafe {
+            let text = HSTRING::from(label.replace('&', "&&").as_str());
+            AppendMenuW(menu, flags, id, &text).ok()
+        };
+        let check = |on| if on { MF_CHECKED } else { MF_STRING };
+        unsafe {
+            let menu = CreatePopupMenu().ok()?;
+            let mut result = Self { handle: menu, actions: Vec::new() };
+            append(menu, 1, &t.tray_open, MF_STRING)?;
+            let _ = SetMenuDefaultItem(menu, 1, 0);
+            AppendMenuW(menu, MF_SEPARATOR, 0, None).ok()?;
+            append(menu, 2, &t.tray_receive, check(snapshot.allow_discoverable))?;
+            append(menu, 3, &t.tray_auto_accept, check(snapshot.auto_accept_mode != "off"))?;
+            let sub = CreatePopupMenu().ok()?;
+            if append(menu, sub.0 as usize, &t.tray_mode, MF_POPUP).is_none() {
+                let _ = DestroyMenu(sub);
+                return None;
             }
-            let flags = if *checked { MF_CHECKED } else { MF_STRING };
-            let _ = AppendMenuW(menu, flags, i + 1, &HSTRING::from(label.as_str()));
+            for (id, mode, title) in [
+                (4, "concurrent", &t.mode_concurrent_short),
+                (5, "ondemand", &t.mode_ondemand_short),
+                (6, "off", &t.mode_off_short),
+            ] {
+                append(sub, id, title, check(snapshot.mode == mode))?;
+            }
+            append(menu, 7, &t.wifi_tray, MF_STRING)?;
+            for group in &snapshot.plugin_tray_menus {
+                if group.items.is_empty() { continue; }
+                AppendMenuW(menu, MF_SEPARATOR, 0, None).ok()?;
+                append(menu, 0, &group.display_name, MF_GRAYED)?;
+                for item in &group.items {
+                    let mut flags = check(item.checked);
+                    if !item.enabled { flags |= MF_GRAYED; }
+                    append(menu, 100 + result.actions.len(), &item.label, flags)?;
+                    result.actions.push((&group.plugin_id, item));
+                }
+            }
+            AppendMenuW(menu, MF_SEPARATOR, 0, None).ok()?;
+            append(menu, 8, &t.tray_settings, MF_STRING)?;
+            append(menu, 10, &t.tray_report, MF_STRING)?;
+            AppendMenuW(menu, MF_SEPARATOR, 0, None).ok()?;
+            append(menu, 9, &t.tray_quit, MF_STRING)?;
+            Some(result)
         }
-        let _ = SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenuEx(
-            menu,
-            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
-            pt.x,
-            pt.y,
-            hwnd,
-            None,
-        )
-        .0;
-        let _ = DestroyMenu(menu);
-        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+    }
+    fn event(&self, snapshot: &ShellUiSnapshot, cmd: i32) -> Option<ShellEvent> {
+        let actions = &self.actions;
         Some(match cmd {
             1 => ShellEvent::TrayOpenMain,
             2 => ShellEvent::TrayToggleDiscoverable(!snapshot.allow_discoverable),
@@ -1386,7 +1433,56 @@ fn native_menu(hwnd: HWND, snapshot: &ShellUiSnapshot) -> Option<ShellEvent> {
             7 => ShellEvent::TrayOpenWifi,
             8 => ShellEvent::TrayOpenSettings("general".into()),
             9 => ShellEvent::TrayQuit,
+            10 => ShellEvent::TrayRunReport,
+            k if k >= 100 => {
+                let (id,item)=actions.get((k-100) as usize)?;
+                if !item.enabled {return None;}
+                ShellEvent::TrayPluginAction {plugin_id:id.to_string(),action_id:item.id.clone()}
+            },
             _ => return None,
         })
+    }
+}
+
+fn native_menu(hwnd: HWND, snapshot: &ShellUiSnapshot) -> Option<ShellEvent> {
+    let menu = TrayMenu::build(snapshot)?;
+    unsafe {
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt).ok()?;
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenuEx(menu.handle, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            pt.x, pt.y, hwnd, None).0;
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+        menu.event(snapshot, cmd)
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    #[test]
+    fn native_menu_groups_and_commands() {
+        let mut snap = ShellUiSnapshot::default();
+        snap.strings = crate::contract::ShellLocalizedStrings::from_core_l10n();
+        snap.mode = "ondemand".into();
+        let menu = TrayMenu::build(&snap).unwrap();
+        unsafe {
+            assert_eq!(GetMenuItemCount(menu.handle), 11);
+            let sub = GetSubMenu(menu.handle, 4);
+            assert!(!sub.is_invalid());
+            assert_eq!(GetMenuItemCount(sub), 3);
+            for (pos, id) in [4,5,6].into_iter().enumerate() {
+                assert_eq!(GetMenuItemID(sub, pos as i32), id);
+                let flags = GetMenuState(sub, id, MF_BYCOMMAND);
+                assert_eq!(flags & MF_CHECKED.0 != 0, id == 5);
+            }
+            for (pos, id) in [(0,1),(2,2),(3,3),(5,7),(7,8),(8,10),(10,9)] {
+                assert_eq!(GetMenuItemID(menu.handle, pos), id);
+                assert!(menu.event(&snap,id as i32).is_some());
+            }
+        }
+        assert!(matches!(menu.event(&snap,5), Some(ShellEvent::TraySelectMode(mode)) if mode=="ondemand"));
+        assert!(matches!(menu.event(&snap,10),Some(ShellEvent::TrayRunReport)));
+        assert!(menu.event(&snap,0).is_none());
     }
 }

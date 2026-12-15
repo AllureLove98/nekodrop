@@ -626,6 +626,21 @@ fn commands() {
     assert_eq!(v[0]["pinChannel"], 44);
     assert_eq!(v[0]["keepWindowsMac"], false);
     assert_eq!(v[0]["stationWifi6"], true);
+    for (command,key) in [
+        ("data-plane-accel","dataPlaneAccel"),
+        ("station-wifi6","stationWifi6"),
+        ("coex-plan","coexPlan"),
+        ("fast-unlock","fastUnlock"),
+        ("high-throughput","highThroughput"),
+    ] {
+        assert_eq!(v[0][key], true, "{command}");
+        send(json!({"do":command,"on":false}));
+        assert_eq!(send(json!({"do":"status"}))[0][key],false,"{command}");
+    }
+    for channel in [6,44,149,0] {
+        send(json!({"do":"pin-channel","channel":channel}));
+        assert_eq!(send(json!({"do":"status"}))[0]["pinChannel"],channel);
+    }
     s.shutdown();
     assert!(!h.state().radio)
 }

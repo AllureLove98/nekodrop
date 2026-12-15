@@ -7,10 +7,17 @@ use nekodrop_core::{
 };
 use std::{f32::consts::TAU, time::Instant};
 mod identity;
+mod general;
+mod targets;
+mod hardware;
+mod network;
 mod module_fields;
 mod pages;
 mod placement;
+mod quick;
 mod radar;
+mod receive;
+mod plugin_views;
 mod shop;
 mod skin;
 use skin::{ON_ACCENT, rgb};
@@ -28,11 +35,12 @@ fn at(x: f32, y: f32, w: f32, h: f32) -> Div {
     div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
 }
 fn panel(x: f32, y: f32, w: f32, h: f32, r: f32, c: u32) -> Div {
-    at(x, y, w, h)
+    let d=at(x, y, w, h)
         .bg(rgb(c))
         .rounded(px(r))
         .border_1()
-        .border_color(rgb(EDGE))
+        .border_color(rgb(EDGE));
+    if c==CARD && r==8. && w>=200. { skin::card(d) } else { d }
 }
 fn label(t: impl Into<SharedString>, sz: f32, c: u32) -> Div {
     div()
@@ -53,13 +61,21 @@ fn center(x: f32, y: f32, w: f32, t: impl Into<SharedString>, sz: f32, c: u32) -
     txt(x - w / 2., y, w, t, sz, c).justify_center()
 }
 fn icon(x: f32, y: f32, t: &'static str, sz: f32, c: u32) -> Div {
-    center(x, y, sz + 5., t, sz, c).font_family("Segoe Fluent Icons")
+    // Keep the icon's em box and line box concentric; do not crop larger
+    // animated glyphs to a fixed 20px text row.
+    let side = sz.ceil() + 6.;
+    at(x - side / 2., y - side / 2., side, side)
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family("Segoe Fluent Icons")
+        .child(label(t, sz, c).line_height(px(sz)))
 }
 fn strong(d: Div) -> Div {
     d.font_weight(FontWeight::SEMIBOLD)
 }
 fn button(x: f32, y: f32, w: f32, h: f32, t: &'static str, primary: bool) -> Div {
-    panel(x, y, w, h, 6., if primary { TEAL } else { skin::DIALOG })
+    panel(x, y, w, h, skin::button_radius().min(h/2.), if primary { TEAL } else { skin::DIALOG })
         .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
         .flex()
         .items_center()
@@ -132,10 +148,15 @@ struct Ui {
     peer_glide: motion::Glide,
     frames: Option<Vec<Instant>>,
     sort: bool,
+    quick_popup: Option<Instant>,
+    wlan: wireless::Form,
+    plugin_peer:Option<(String,String,f32,f32)>,
+    recv_popup: Option<Instant>,
     contacts: bool,
     accent: String,
     hub: usize,
     tray: usize,
+    float_choice: Option<&'static str>,
     offline: bool,
 }
 impl Ui {
@@ -150,7 +171,7 @@ impl Ui {
             panel: Default::default(),
             prefs: Default::default(),
             still: has("--snapshot") || !motion::enabled(),
-            options: if demo { vec![true; 13] } else { vec![] },
+            options: if demo { vec![true; 14] } else { vec![] },
             page: if has("--history") {
                 History
             } else if has("--settings") {
@@ -185,10 +206,15 @@ impl Ui {
             peer_glide: Default::default(),
             frames: (demo && has("--measure")).then(Vec::new),
             sort: false,
+            quick_popup: None,
+            wlan: Default::default(),
+            plugin_peer:None,
+            recv_popup: None,
             contacts: false,
             accent: if demo { "teal".into() } else { String::new() },
-            hub: 0,
+            hub: if has("--snapshot") { 2 } else { 0 },
             tray: 0,
+            float_choice: None,
             offline: false,
         };
         if demo {
@@ -197,6 +223,8 @@ impl Ui {
             ui.state.system = (false, 0x0067c0);
             skin::activate(&ui.state);
             ui.fixture(ui.response);
+            ui.state.wifi = wireless::example();
+            ui.state.address = ("192.168.0.5".into(), "192.168.0.1".into());
             ui.folder = r"E:\nekodrop".into();
             ui.name = "DESKTOP-Q2D2CN4".into();
             for (peer, name, detail, sent, failed, link) in [
@@ -250,8 +278,11 @@ impl Ui {
                 ui.name = s.device_name;
                 ui.sort = s.sort_received_files
             }
-            ui.records = TransferHistory::load(&paths.history)
-                .into_iter()
+            ui.state.history = std::sync::Arc::new(TransferHistory::load(&paths.history));
+            ui.records = ui
+                .state
+                .history
+                .iter()
                 .map(|r| Record {
                     id: r.id.clone(),
                     peer: r.peer.clone(),
@@ -276,13 +307,24 @@ impl Ui {
         ui
     }
     fn open(&self, page: Page, cx: &mut App) {
+        self.open_tab(page, None, cx)
+    }
+    fn open_tab(&self, page: Page, tab: Option<usize>, cx: &mut App) {
         if let Some(existing) = cx
             .windows()
             .iter()
             .filter_map(|h| h.downcast::<Ui>())
             .find(|h| h.read(cx).is_ok_and(|u| u.page == page))
         {
-            let _ = existing.update(cx, |ui, w, _| {
+            let _ = existing.update(cx, |ui, w, cx| {
+                if let Some(i) = tab {
+                    ui.prefs.hardware.open=None;
+                    if i==6{ui.fetch_cards()}
+                    ui.tab = i;
+                    ui.scroll = ScrollHandle::new();
+                    ui.glide = Default::default();
+                    cx.notify();
+                }
                 // Do not replay the reveal or move a panel the user already dragged.
                 if page == Main && ui.panel.closing.is_some() {
                     return;
@@ -299,7 +341,10 @@ impl Ui {
         child.peer_glide = Default::default();
         child.scene = Default::default();
         child.start = Instant::now();
-        child.tab = 0;
+        child.plugin_peer=None;
+        child.recv_popup = None;
+        child.quick_popup = None;
+        child.tab = tab.unwrap_or(0);
         let (w, h) = match page {
             Main => (
                 420.,
@@ -341,12 +386,21 @@ impl Ui {
             },
             move |win, cx| {
                 placement::place(win, target);
+                placement::install_caption(win,page==Main,page==Settings);
                 win.set_window_title(if child.demo {
                     "NekoDrop GPUI · 演示预览"
                 } else {
                     "NekoDrop GPUI"
                 });
+                #[cfg(test)]
+                if let Ok(title)=std::env::var("NEKODROP_QA_TITLE"){win.set_window_title(&title);}
                 cx.new(|cx| {
+                    if page==Send {
+                        if let Some(l)=child.live.clone(){
+                            l.send(live::Action::SendVisible(true));
+                            cx.on_release(move |_:&mut Ui,_|l.send(live::Action::SendVisible(false))).detach();
+                        }
+                    }
                     child.edit.init(
                         cx,
                         if page == Settings {
@@ -359,8 +413,12 @@ impl Ui {
                     if page == Settings {
                         child.profile_init(cx);
                     }
+                    child.wlan = Default::default();
+                    if page == Wifi {
+                        child.wlan.init(cx)
+                    }
                     child.watch(cx);
-                    if page == Main && !child.demo {
+                    if page == Main && !child.demo && !cfg!(test) {
                         child.watch_focus(win, cx);
                     }
                     child
@@ -426,6 +484,8 @@ impl Render for Ui {
             Wifi => ("\u{e701}", "Wi-Fi"),
             Send => ("\u{e93c}", "用 NekoDrop 发送"),
         };
+        let mac=skin::mac() && matches!(self.page,Main|Settings);
+        let title_x=if !mac{38.}else if self.page==Main{96.}else{width/2.-4.};
         let root = div()
             .size_full()
             .relative()
@@ -436,41 +496,74 @@ impl Render for Ui {
                 at(
                     0.,
                     0.,
-                    if self.page == Main { 102. } else { width - 42. },
+                    if self.page == Main { 66. } else { width - if mac {64.}else{42.} },
                     39.,
                 )
+                .when(self.page == Main, |v| v.left(px(title_x-2.)))
+                .when(mac && self.page==Settings,|v|v.left(px(64.)))
                 .window_control_area(WindowControlArea::Drag),
             )
             .child(at(0., 39., width, 1.).bg(rgb(EDGE)))
             .child(if matches!(self.page, Main | Send) {
-                radar::mark(if self.page == Main { 22. } else { 25. }, 19.5)
+                if self.page == Main {
+                    div()
+                } else {
+                    radar::mark(25., 19.5, TEAL)
+                }
             } else {
-                icon(22., 20., glyph, 14., INK)
+                icon(title_x-16., 20., glyph, 14., INK)
             })
             .child(strong(txt(
-                if self.page == Send { 42. } else { 38. },
+                if self.page == Send { 42. } else { title_x },
                 20.,
                 180.,
                 title,
                 13.,
                 INK,
             )))
-            .child(click(
+            .when(!mac,|v|v.child(click(
                 at(width - 40., 0., 40., 39.).child(icon(18., 20., "\u{e8bb}", 10., SUB)),
                 1,
                 cx,
                 |s, w, cx| s.close_panel(w, cx),
-            ));
+            )));
+        let mut root=root;
+        if mac {
+            for (i,(color,glyph)) in [(0xff5f57,"×"),(0xfebc2e,"−"),(0x28c840,"+")].into_iter().enumerate(){
+                let dot=at(12.+i as f32*18.,14.,12.,12.).rounded_full().bg(gpui::rgb(color));
+                root=if i==2 && self.page==Main{root.child(dot.opacity(0.45))}else{
+                    root.child(click(dot.child(center(6.,6.,12.,glyph,10.,0x272727)
+                        .opacity(0.).hover(|s|s.opacity(1.))),99810+i,cx,move|s,w,cx|{
+                        if i==0||s.page==Main{s.close_panel(w,cx)}
+                        else if i==1{w.minimize_window()}else{w.zoom_window()}
+                    }))
+                }
+            }
+        }
+        let root = skin::stripe(root,width);
         let content = match self.page {
             Main | Send => self.main_view(root, height, w, cx),
             History => self.history(root, cx),
             Settings => self.settings(root, cx),
-            Wifi if self.live.is_some() => self.wireless(root, cx),
-            Wifi => self.wifi(root),
+            Wifi => self.wireless(root, w, cx),
         };
+        let content = if self.page == Main {
+            self.quick_menu(self.receive_menu(content, w, cx), w, cx)
+        } else {
+            content
+        };
+        let content=self.peer_options(content,width,height,cx);
         let content = self.note(content, width, cx);
         self.panel_frame(content, w)
     }
+}
+fn send_args(args:&[String])->(bool,Vec<String>){
+    let pos=args.iter().position(|arg|arg=="--send");
+    let files=args.iter().skip(pos.map_or(0,|i|i+1))
+        .filter(|arg|!arg.starts_with("--") && (std::path::Path::new(arg).exists()
+            || nekodrop_core::history::TransferHistory::is_web_url(arg)))
+        .cloned().collect();
+    (pos.is_some(),files)
 }
 fn main() {
     let mut launch = std::env::args().skip(1).collect::<Vec<_>>();
@@ -512,14 +605,9 @@ fn main() {
             let _ = launch.send(nekodrop_win_shell::contract::ShellEvent::SecondInstanceArgs(args));
         });
         ui.live = Some(l.clone());
-        let files = args
-            .iter()
-            .skip(1)
-            .filter(|s| std::path::Path::new(s).is_file())
-            .cloned()
-            .collect::<Vec<_>>();
+        let (send,files)=send_args(&args[1..]);
         if !files.is_empty() {
-            ui.stage_files(files);
+            l.send(live::Action::Explorer(files,send));
             ui.page = Send
         }
         engine = Some((l, thread))

@@ -46,9 +46,9 @@ impl AppleIdentity {
 
     pub fn present(out_dir: &Path) -> bool {
         let dir = Self::dir(out_dir);
-        dir.join("certificate.der").exists()
-            && dir.join("key.pk8.der").exists()
-            && dir.join("validation_record.cms").exists()
+        dir.join("certificate.der").is_file()
+            && dir.join("key.pk8.der").is_file()
+            && dir.join("validation_record.cms").is_file()
     }
 
     pub fn in_use(out_dir: &Path, apple_id_on: bool) -> bool {
@@ -89,6 +89,7 @@ impl AppleIdentity {
 
     fn read_marker(out_dir: &Path, name: &str) -> String {
         fs::read_to_string(Self::dir(out_dir).join(name)).unwrap_or_default()
+            .trim_start_matches('\u{feff}').to_owned()
     }
 
     pub fn default_identity_dir_from_data(data_dir: &Path) -> PathBuf {

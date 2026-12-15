@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 use radar::{arc, disc, node, pointer};
+fn default_badge(x:f32,y:f32)->Div{
+    disc(x,y,8.,TEAL).border(px(1.5)).border_color(rgb(BG)).child(icon(6.5,6.5,"\u{e735}",8.,ON_ACCENT))
+}
 fn field<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
@@ -49,7 +52,7 @@ impl Ui {
             let waiting = incoming && ask["receiving"] != true;
             let name = field(p, "name").to_owned();
             let glyph = match field(p, "deviceKind") {
-                "laptop" => "\u{e770}",
+                "laptop" => "\u{e7f8}",
                 "desktop" => "\u{e7f4}",
                 "tablet" => "\u{e70a}",
                 _ => "\u{e8ea}",
@@ -59,9 +62,13 @@ impl Ui {
             let color = if done {
                 GREEN
             } else if p["state"] == "failed" {
-                RED
+                skin::FAILED
+            } else if p["state"] == "declined" {
+                skin::DECLINED
+            } else if waiting || p["state"] == "asking" {
+                skin::ASKING
             } else if busy || incoming {
-                TEAL
+                skin::SENDING
             } else {
                 SUB
             };
@@ -180,6 +187,7 @@ impl Ui {
                         if animated { age } else { 0. },
                     ));
                 }
+                if p["isDefault"]==true {item=item.child(default_badge(56.+19.*scale,29.-19.*scale));}
                 d = d.child(self.device(item, i, p, cx));
                 if waiting {
                     let below = y < 105. || (self.page == Main && y < 125.);
@@ -265,12 +273,18 @@ impl Ui {
                     .child(disc(a, 29., 18., TINT))
                     .child(icon(a, 29., glyph, 14., TEAL));
                 if grid {
+                    if p["isDefault"]==true {row=row.child(default_badge(a+13.,16.));}
                     row = row
                         .child(strong(center(a, 62., width, name, 13., INK)))
                         .child(center(a, 81., width, status, 11., color))
                 } else {
+                    let pinned=p["isDefault"]==true;
+                    let mut title=at(60.,8.,width-184.,22.).flex().items_center().gap(px(5.)).overflow_hidden();
+                    if pinned {title=title.child(div().font_family("Segoe Fluent Icons").child(label("\u{e735}",11.,TEAL)));}
+                    title=title.child(label(name,13.,INK).font_weight(FontWeight::SEMIBOLD).truncate());
+                    if pinned {title=title.child(div().flex_none().px(px(5.)).rounded(px(4.)).bg(rgb(TINT)).child(label(nekodrop_core::l10n::L::t("def.badge"),10.,TEAL)));}
                     row = row
-                        .child(strong(txt(60., 19., width - 188., name, 13., INK)))
+                        .child(title)
                         .child(txt(
                             60.,
                             37.,

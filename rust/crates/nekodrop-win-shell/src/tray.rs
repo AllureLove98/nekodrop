@@ -381,8 +381,18 @@ pub fn load_app_ico_hicon(size: i32) -> Option<HICON> {
     }
 }
 
+fn taskbar_icon_size() -> u32 {
+    use windows::Win32::UI::{HiDpi::{GetDpiForWindow,GetSystemMetricsForDpi},WindowsAndMessaging::FindWindowW};
+    unsafe {
+        if let Ok(bar)=FindWindowW(windows::core::w!("Shell_TrayWnd"),None){
+            let dpi=GetDpiForWindow(bar);
+            if dpi>0{return GetSystemMetricsForDpi(SM_CXSMICON,dpi).max(16) as u32;}
+        }
+        GetSystemMetrics(SM_CXSMICON).max(16) as u32
+    }
+}
 pub fn create_tray_hicon(state: TrayReceiveState, monochrome: bool) -> HICON {
-    let sm = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    let sm = taskbar_icon_size();
     if !monochrome && state == TrayReceiveState::Idle {
         if let Some(ico) = load_app_ico_hicon(sm as i32) {
             return ico;
@@ -483,6 +493,8 @@ pub fn tray_refresh_due(
 }
 
 pub struct TrayIconHost {
+    size:u32,
+    next_dpi_check:u64,
     hwnd: HWND,
     current_icon: HICON,
     state: TrayReceiveState,
@@ -499,6 +511,8 @@ impl TrayIconHost {
         let icon = create_tray_hicon(state, monochrome);
         let tip = tray_hover_text(&label);
         let mut host = Self {
+            size:taskbar_icon_size(),
+            next_dpi_check:1000,
             hwnd,
             current_icon: icon,
             state,
@@ -542,7 +556,13 @@ impl TrayIconHost {
     pub fn update(&mut self, snapshot: &ShellUiSnapshot, now_ms: u64, progress: bool) {
         let new_mono = chosen(&snapshot.tray_icon_mode);
         let (new_state, label) = tray_receive_status(snapshot);
-        let state_changed = new_state != self.state || new_mono != self.monochrome;
+        let mut state_changed = new_state != self.state || new_mono != self.monochrome;
+        if now_ms>=self.next_dpi_check {
+            self.next_dpi_check=now_ms.saturating_add(1000);
+            let size=taskbar_icon_size();
+            state_changed |= size!=self.size;
+            self.size=size;
+        }
         let progress = progress
             && matches!(
                 new_state,

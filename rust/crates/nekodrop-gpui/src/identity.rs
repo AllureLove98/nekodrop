@@ -5,6 +5,9 @@ use nekodrop_win_shell::chrome;
 use serde_json::{Value, json};
 #[derive(Clone, Default)]
 pub struct Profile {
+    pub general:general::General,
+    pub network:network::Preferences,
+    pub hardware:hardware::Options,
     pub headers: Option<[Entity<Edit>; 2]>,
     pub initial_headers: Option<[String; 2]>,
     pub identity: Value,
@@ -24,6 +27,8 @@ pub(super) fn confirm(text: &str) -> bool {
 }
 impl Ui {
     pub fn profile_init(&mut self, cx: &mut Context<Self>) {
+        self.prefs.general.focus=Some(cx.focus_handle());
+        if self.tab==6{self.fetch_cards()}
         self.prefs.shop.source = Some(Edit::make(cx, String::new(), false));
         self.prefs.headers = Some([
             Edit::make(cx, self.state.client_info.clone(), false),
@@ -215,6 +220,8 @@ impl Ui {
                 "已登录 {who}{until} · {} 个联系人哈希",
                 p["contactsCount"].as_u64().unwrap_or_default()
             )
+        } else if p["name"]=="appleid" {
+            "已保存 Apple 登录会话，正在等待签发 AirDrop 身份".to_string()
         } else {
             "尚未登录 Apple ID 或导入 Mac 证书".to_string()
         };
@@ -239,7 +246,8 @@ impl Ui {
             } else {
                 center(x + width / 2., y + 16., width, t, 12., SUB)
             };
-            if self.prefs.busy || (matches!(i, 2 | 4 | 5) && !signed) || (i == 0 && signed) {
+            if self.prefs.busy || (i==2 && !signed) || (i==4 && !signed && p["hasLocalState"]!=true)
+                || (i==5 && p["name"]!="appleid") || (i == 0 && signed) {
                 d = d.child(b.opacity(0.45));
                 continue;
             }
@@ -309,6 +317,7 @@ impl Ui {
                 {
                     placement::place(win, rect);
                 }
+                placement::install_caption(win,false,false);
                 win.set_window_title(if mac {
                     "从 Mac 导入证书"
                 } else {

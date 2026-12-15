@@ -36,6 +36,31 @@ impl Edit {
         let start = pos(range.start);
         start..pos(range.end).max(start)
     }
+    fn clipboard_selection(&mut self, cut: bool) -> Option<String> {
+        if self.secret || self.selection.is_empty() || self.marked.is_some() {
+            return None;
+        }
+        let bytes = self.bytes(self.selection.clone());
+        if bytes.is_empty() {
+            return None;
+        }
+        let text = self.text[bytes].to_owned();
+        if cut {
+            self.replace(None, "");
+        }
+        Some(text)
+    }
+    fn mark_text(&mut self, r: Option<Range<usize>>, v: &str, selection: Option<Range<usize>>) {
+        let mark = self.replace(r, v);
+        if let Some(sel) = selection {
+            // A Windows IME may report a UTF-16 cursor between surrogate halves.
+            let offset = |n| mark.start.saturating_add(n).min(mark.end);
+            let span = self.bytes(offset(sel.start)..offset(sel.end));
+            let units = |i| self.text[..i].encode_utf16().count();
+            self.selection = units(span.start)..units(span.end);
+        }
+        self.marked = (!mark.is_empty()).then_some(mark);
+    }
     fn replace(&mut self, range: Option<Range<usize>>, value: &str) -> Range<usize> {
         let r = range
             .or(self.marked.take())
@@ -100,9 +125,11 @@ impl Ui {
                             edit.replace(None, &v);
                         }
                     }
-                    (true, "c") => cx.write_to_clipboard(ClipboardItem::new_string(
-                        edit.text[selected].to_owned(),
-                    )),
+                    (true, "c" | "x") => {
+                        if let Some(value) = edit.clipboard_selection(key == "x") {
+                            cx.write_to_clipboard(ClipboardItem::new_string(value));
+                        }
+                    }
                     (_, "escape" | "enter") => {
                         win.blur();
                     }
@@ -216,14 +243,7 @@ impl EntityInputHandler for Ui {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mark = self.edit.replace(r, v);
-        if let Some(sel) = selection {
-            self.edit.selection =
-                (mark.start + sel.start).min(mark.end)..(mark.start + sel.end).min(mark.end)
-        }
-        if !mark.is_empty() {
-            self.edit.marked = Some(mark)
-        }
+        self.edit.mark_text(r, v, selection);
         cx.notify()
     }
     fn bounds_for_range(
@@ -315,9 +335,11 @@ impl Render for Edit {
                             edit.replace(None, &v);
                         }
                     }
-                    (true, "c") if !edit.secret => cx.write_to_clipboard(
-                        ClipboardItem::new_string(edit.text[selected].to_owned()),
-                    ),
+                    (true, "c" | "x") => {
+                        if let Some(value) = edit.clipboard_selection(key == "x") {
+                            cx.write_to_clipboard(ClipboardItem::new_string(value));
+                        }
+                    }
                     (_, "backspace" | "delete") => {
                         if selected.is_empty() {
                             if key == "delete" {
@@ -429,14 +451,7 @@ impl EntityInputHandler for Edit {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mark = self.replace(r, v);
-        if let Some(sel) = selection {
-            self.selection =
-                (mark.start + sel.start).min(mark.end)..(mark.start + sel.end).min(mark.end)
-        }
-        if !mark.is_empty() {
-            self.marked = Some(mark)
-        }
+        self.mark_text(r, v, selection);
         cx.notify()
     }
     fn bounds_for_range(
@@ -455,5 +470,36 @@ impl EntityInputHandler for Edit {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         Some(self.selection.end)
+    }
+}
+
+#[cfg(test)]
+mod editing_tests {
+    use super::Edit;
+
+    #[test]
+    fn cut_unicode_selection_preserves_unselected_text_and_clipboard_privacy() {
+        let mut edit = Edit::default();
+        edit.reset("前🐱后".into());
+        assert_eq!(edit.clipboard_selection(false), None);
+        edit.selection = 1..3;
+        edit.secret = true;
+        assert_eq!(edit.clipboard_selection(true), None);
+        assert_eq!(edit.clipboard_selection(false), None);
+        assert_eq!(edit.text, "前🐱后");
+        edit.secret = false;
+        assert_eq!(edit.clipboard_selection(true).as_deref(), Some("🐱"));
+        assert_eq!(edit.text, "前后");
+        assert_eq!(edit.selection, 1..1);
+    }
+
+    #[test]
+    fn composition_cursor_cannot_split_a_surrogate_pair() {
+        let mut edit = Edit::default();
+        edit.mark_text(None, "🐱", Some(1..1));
+        assert_eq!(edit.selection, 2..2);
+        edit.mark_text(None, "猫", Some(usize::MAX..usize::MAX));
+        assert_eq!(edit.selection, 1..1);
+        assert_eq!(edit.text, "猫");
     }
 }

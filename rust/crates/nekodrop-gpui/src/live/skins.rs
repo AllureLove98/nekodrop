@@ -49,6 +49,13 @@ fn discover(folder: &Path) -> Vec<Value> {
                         | "swatch"
                         | "version"
                         | "geometry"
+                        | "chrome"
+                        | "metrics"
+                        | "framedCards"
+                        | "colourful"
+                        | "brandMark"
+                        | "skinStep"
+                        | "shadowScale"
                 )
             });
         }
@@ -205,7 +212,8 @@ mod tests {
         )
         .unwrap();
         let d = Desktop {
-            accounts: Default::default(),
+            plugin_ui: Mutex::default(),
+        accounts: Default::default(),
             catalog: Default::default(),
             core: CoreRuntime::new(paths, vec![]),
             staged: Mutex::default(),

@@ -5,6 +5,34 @@ use nekodrop_core::l10n::L;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, rc::Rc};
 
+// Plugin hints often contain long URLs or non-Latin text. Allocate the
+// measured number of lines before positioning the next absolute control.
+pub(super) fn wrapped_height(cx: &App, text: &str, width: f32, size: f32) -> f32 {
+    if text.is_empty() {
+        return 0.;
+    }
+    let mut wrapper = cx
+        .text_system()
+        .line_wrapper(font("Segoe UI Variable Text"), px(size));
+    let lines = text
+        .split('\n')
+        .map(|line| {
+            1 + wrapper
+                .wrap_line(&[LineFragment::Text { text: line }], px(width - 4.))
+                .count()
+        })
+        .sum::<usize>();
+    lines as f32 * (size + 5.)
+}
+
+fn paragraph(y: f32, width: f32, height: f32, value: String, size: f32, color: u32) -> Div {
+    at(14., y, width, height)
+        .text_size(px(size))
+        .line_height(px(size + 5.))
+        .text_color(rgb(color))
+        .child(value)
+}
+
 type Key = (String, String);
 #[derive(Clone)]
 struct Field {
@@ -200,7 +228,7 @@ impl Ui {
             let plugin_id = id.clone();
             let enabled = plugin["enabled"] == true;
             d = d.child(click(
-                pages::toggle(462., 12., enabled),
+                pages::toggle(466., 12., enabled),
                 base,
                 cx,
                 move |s, _, cx| {
@@ -212,8 +240,10 @@ impl Ui {
                 },
             ));
             if !text(plugin, "description").is_empty() {
-                d = d.child(txt(14., 43., 436., text(plugin, "description"), 12., SUB));
-                y += 22.;
+                let description = text(plugin, "description");
+                let height = wrapped_height(cx, &description, 436., 12.);
+                d = d.child(paragraph(34., 436., height, description, 12., SUB));
+                y += height + 5.;
             }
         }
         for (j, spec) in rows(&plugin["settings"]).iter().enumerate() {
@@ -223,24 +253,30 @@ impl Ui {
             };
             let token = base + 1 + j * 80;
             let hint = text(spec, "description");
-            let label_width = if spec["type"] == "folder" { 228. } else { 280. };
-            d = d.child(txt(
-                14.,
-                y + if hint.is_empty() { 16. } else { 9. },
-                label_width,
-                text(spec, "label"),
-                13.,
-                INK,
-            ));
+            let label_width = match spec["type"].as_str() {
+                Some("folder") => 228.,
+                Some("switch") => 440.,
+                Some("number") => 382.,
+                Some("choice") => 298.,
+                _ => 280.,
+            };
+            let label = text(spec, "label");
+            let h = wrapped_height(cx, &label, label_width, 13.);
+            let sub = wrapped_height(cx, &hint, label_width, 12.);
+            let content = (h + sub).max(if hint.is_empty() { 32. } else { 38. });
+            let start = y;
+            let top = start + (content - h - sub) / 2.;
+            d = d.child(paragraph(top, label_width, h, label, 13., INK));
             if !hint.is_empty() {
-                d = d.child(txt(14., y + 28., label_width, hint, 11., SUB));
+                d = d.child(paragraph(top + h, label_width, sub, hint, 12., SUB));
             }
+            y = start + (content - 32.) / 2.;
             let mut extra = 0.;
             match spec["type"].as_str() {
                 Some("switch") => {
                     let on = f.saved == "true";
                     d = d.child(click(
-                        pages::toggle(462., y + 6., on),
+                        pages::toggle(466., y + 6., on),
                         token,
                         cx,
                         move |s, _, cx| s.put_option(key.clone(), (!on).to_string(), cx),
@@ -335,11 +371,7 @@ impl Ui {
                     }
                 }
             }
-            y += if spec["description"].as_str().unwrap_or_default().is_empty() {
-                43.
-            } else {
-                50.
-            };
+            y = start + content + if sub == 0. { 11. } else { 12. };
             y += extra;
         }
         (d.h(px(y + 5.)), y + 5.)

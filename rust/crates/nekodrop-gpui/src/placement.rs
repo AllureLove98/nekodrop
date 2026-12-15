@@ -65,6 +65,77 @@ pub fn place(win: &Window, rect: PixelRect) {
     }
 }
 
+// GPUI 0.2.2 consults the previous mouse-move position during WM_NCHITTEST.
+// Resolve the *current* screen point instead, including the first touch/press.
+#[cfg(windows)]
+pub fn install_caption(win: &Window, main: bool, settings: bool) {
+    type Proc = unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize;
+    #[link(name = "comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(hwnd: isize, callback: Proc, id: usize, data: usize) -> i32;
+        fn DefSubclassProc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDpiForWindow(hwnd: isize) -> u32;
+    }
+    unsafe extern "system" fn caption(
+        hwnd: isize,
+        msg: u32,
+        wp: usize,
+        lp: isize,
+        _: usize,
+        kind: usize,
+    ) -> isize {
+        if msg == 0x84 {
+            if let Some(rect) = chrome::client_rect(hwnd) {
+                let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.;
+                let x = (lp as i16 as i32 - rect.left) as f32 / scale;
+                let y = ((lp >> 16) as i16 as i32 - rect.top) as f32 / scale;
+                let width = rect.width() as f32 / scale;
+                if x >= 0. && x < width && (0.0..40.).contains(&y) {
+                    let mac = kind != 0 && skin::mac();
+                    let drag = if kind == 1 {
+                        if mac {
+                            (94.0..160.).contains(&x) || (286.0..290.).contains(&x)
+                        } else {
+                            (36.0..102.).contains(&x) || (228.0..252.).contains(&x)
+                        }
+                    } else if mac {
+                        x >= 64.
+                    } else {
+                        x < width - 40.
+                    };
+                    return if drag { 2 } else { 1 };
+                }
+                if x >= 0. && x < width && y >= 40. && y < rect.height() as f32 / scale {
+                    return 1;
+                }
+            }
+        }
+        unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
+    }
+    let hwnd = handle(win);
+    if hwnd != 0 {
+        unsafe {
+            SetWindowSubclass(
+                hwnd,
+                caption,
+                0x4e44,
+                if main {
+                    1
+                } else if settings {
+                    2
+                } else {
+                    0
+                },
+            );
+        }
+    }
+}
+#[cfg(not(windows))]
+pub fn install_caption(_: &Window, _: bool, _: bool) {}
+
 #[derive(Clone)]
 pub struct Panel {
     pub shown: Instant,
@@ -106,7 +177,11 @@ pub(crate) fn bezier(x: f32, (a, b, c, d): (f32, f32, f32, f32)) -> f32 {
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..18 {
         let m = (lo + hi) * 0.5;
-        if bez(m, a, c) < x { lo = m } else { hi = m }
+        if bez(m, a, c) < x {
+            lo = m
+        } else {
+            hi = m
+        }
     }
     bez((lo + hi) * 0.5, b, d)
 }
@@ -123,27 +198,25 @@ impl Ui {
         cx.notify();
     }
     pub fn watch_focus(&self, win: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(win, async move |weak, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(80))
-                    .await;
-                if weak
-                    .update_in(cx, |ui, w, cx| {
-                        if ui.panel.shown.elapsed() < Duration::from_millis(600)
-                            || chrome::client_is_foreground()
-                            || chrome::left_button_down()
-                        {
-                            return true;
-                        }
-                        ui.close_panel(w, cx);
-                        false
-                    })
-                    .ok()
-                    != Some(true)
-                {
-                    break;
-                }
+        cx.spawn_in(win, async move |weak, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(80))
+                .await;
+            if weak
+                .update_in(cx, |ui, w, cx| {
+                    if ui.panel.shown.elapsed() < Duration::from_millis(600)
+                        || chrome::client_is_foreground()
+                        || chrome::left_button_down()
+                    {
+                        return true;
+                    }
+                    ui.close_panel(w, cx);
+                    false
+                })
+                .ok()
+                != Some(true)
+            {
+                break;
             }
         })
         .detach();
@@ -176,7 +249,7 @@ impl Ui {
 }
 #[cfg(test)]
 mod tests {
-    use super::{PixelRect, fluent, layout};
+    use super::{fluent, layout, PixelRect};
     #[test]
     fn dock_all_edges_negative_monitor_and_short_displays() {
         let a = PixelRect {
@@ -214,10 +287,8 @@ mod tests {
         for out in [true, false] {
             assert_eq!(fluent(0., out), 0.);
             assert_eq!(fluent(1., out), 1.);
-            assert!(
-                (1..=100)
-                    .all(|n| fluent(n as f32 / 100., out) > fluent((n - 1) as f32 / 100., out))
-            );
+            assert!((1..=100)
+                .all(|n| fluent(n as f32 / 100., out) > fluent((n - 1) as f32 / 100., out)));
         }
         assert!(fluent(0.5, true) > 0.95 && fluent(0.5, false) < 0.2);
     }

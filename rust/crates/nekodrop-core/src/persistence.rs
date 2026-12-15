@@ -167,6 +167,45 @@ impl SettingsRepository {
 #[cfg(test)]
 mod upgrade_parity {
     use super::*;
+    #[test]
+    fn every_wpf_property_roundtrips_across_an_unrelated_edit() {
+        let source = include_str!("../../../../app/NekoDrop.Core/Settings/Settings.cs");
+        let mut doc = Map::new();
+        for line in source.lines().take_while(|l| !l.contains("static string Folder")) {
+            let Some(decl) = line.trim().strip_prefix("public ")
+                .and_then(|l| l.split_once(" { get; set; }").map(|(decl, _)| decl)) else { continue };
+            let (ty, name) = decl.rsplit_once(' ').unwrap();
+            assert!(KNOWN_SETTINGS_KEYS.contains(&name), "Missing WPF setting {name}");
+            let value = match (name, ty) {
+                ("Ask", _) => json!(true),
+                ("AutoAcceptMode" | "Receive", _) => json!("contacts"),
+                ("DeviceNameFromPc", _) => json!("PC-OLD"),
+                ("RelayRules", _) => json!([{"From":"airdrop\none\nPhone","To":"localsend\ntwo\nPC"}]),
+                ("PluginSettings", _) => json!({"sample":{"token":"fixture"}}),
+                (_, "string" | "string?") => json!(format!("旧-{name}")),
+                (_, "List<string>") => json!([format!("item-{name}")]),
+                (_, "double") => json!(152.75),
+                (_, "bool") => json!(!serde_json::to_value(Settings::default()).unwrap()[name].as_bool().unwrap()),
+                _ => panic!("Unhandled {decl}"),
+            };
+            doc.insert(name.into(), value);
+        }
+        assert!(doc.len() >= 55);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, format!("\u{feff}{}", Value::Object(doc.clone()))).unwrap();
+        let repo = SettingsRepository(path.clone());
+        let check = |settings: Settings, expected: &Map<String, Value>| {
+            let actual = serde_json::to_value(settings).unwrap();
+            for (k,v) in expected {
+                assert_eq!(&actual[k],v,"WPF field {k}");
+            }
+        };
+        check(repo.load().unwrap(), &doc);
+        repo.update(&json!({"WarmStandby":true})).unwrap();
+        check(SettingsRepository(path).load().unwrap(), &doc);
+        println!("WPF fields ({}): {}", doc.len(), doc.keys().cloned().collect::<Vec<_>>().join(", "));
+    }
     use crate::{appleid::AppleIdentity,history::TransferHistory,plugin_host::PluginHost,
         modules::{ModuleSettingsStore,load_enabled_modules},platform_hooks::NoopDpapiCipher};
     use serde_json::json;
