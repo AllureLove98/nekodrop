@@ -466,9 +466,10 @@ fn adapt_start(start: &RadioStart) -> RadioStart {
             s.channel = chip_channel_for(s.profile.chip, s.channel, Some(&s.country));
             s.width = 80;
         }
-        // RTL8821CU (Jaguar2 C8821C): 20 MHz start, as on the DropBridge bring-up.
+        // RTL8821CU (Jaguar2 C8821C): 40 MHz on 5 GHz (HT MCS7/40, measured about twice the
+        // 20 MHz rate); 2.4 GHz stays 20 MHz with the radio's default MCS7/20 rate.
         ChipKind::Rtl8821Usb => {
-            s.width = 20;
+            s.width = if s.channel > 14 { 40 } else { 20 };
         }
         _ => {}
     }
@@ -561,6 +562,11 @@ pub fn build_radio_launch(start: &RadioStart) -> RadioLaunch {
                 format!("{}:{}", adapted.profile.vendor_id, adapted.profile.device_id)
                     .to_ascii_lowercase(),
             );
+            // The USB radio's "auto" rate is HT MCS7/20; a 40 MHz start names MCS7/40 itself.
+            if chip == ChipKind::Rtl8821Usb && adapted.channel > 14 {
+                args.push("--data-rate".to_string());
+                args.push("MCS7/40".to_string());
+            }
         }
         ChipKind::Rtw89 => {
             if let Some(c) = adapted.firmware_country() {
@@ -1195,6 +1201,38 @@ mod tests {
             &["149", "--width", "80", "--usb", "2357:0150"],
         );
         assert_eq!(usb_ht.awdl_he80_override, None);
+
+        // RTL8821CU: 40 MHz HT MCS7/40 on 5 GHz; 2.4 GHz keeps 20 MHz and the default rate.
+        let rtl8821 = match_active(r"USB\VID_0BDA&PID_C820&MI_02\7&1D92DF5B&0&0002").unwrap();
+        assert_launch(
+            &plan(
+                rtl8821.clone(),
+                6,
+                "",
+                None,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+            ),
+            "nekodrop-radio-rtl.exe",
+            &["6", "--width", "20", "--usb", "0bda:c820"],
+        );
+        assert_launch(
+            &plan(rtl8821, 149, "", None, false, false, false, false, false, false),
+            "nekodrop-radio-rtl.exe",
+            &[
+                "149",
+                "--width",
+                "40",
+                "--usb",
+                "0bda:c820",
+                "--data-rate",
+                "MCS7/40",
+            ],
+        );
     }
 
     #[test]

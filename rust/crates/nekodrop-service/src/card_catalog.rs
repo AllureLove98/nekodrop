@@ -669,7 +669,7 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             plugin_launch: None,
         },
         // Realtek RTL8821CU (USB 0BDA:C820, MI_02 WLAN function): Jaguar2 C8821C, 1T1R 11ac,
-        // WinUSB, on-demand only, 20 MHz start, no register BAR (1)
+        // WinUSB, on-demand only, 40 MHz on 5 GHz (HT MCS7/40) / 20 MHz on 2.4 GHz, no register BAR (1)
         AdapterProfile {
             vendor_id: "0BDA".to_string(),
             device_id: "C820".to_string(),

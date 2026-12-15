@@ -228,7 +228,7 @@ public static class CardCatalog
             UsbProxyInf, UsbProxyService, ProxyProvider, ["Realtek", "TP-Link"], Active: true) { Bus = UsbBus },
         // Realtek RTL8821CU (USB 0BDA:C820, MI_02 WLAN function): Jaguar2 C8821C, 1T1R 11ac, on the
         // same devourer radio over WinUSB (nekodrop-radio-rtl.exe --usb 0bda:c820). On demand only,
-        // 20 MHz start, one spatial stream, no register BAR; experimental.
+        // 40 MHz HT MCS7/40 on 5 GHz (20 MHz on 2.4 GHz), one spatial stream, no register BAR; experimental.
         new AdapterProfile("0BDA", "C820", "Realtek", "RTL8821CU (USB, experimental)", ChipKind.Rtl8821Usb, Rtl8821UsbCaps,
             UsbProxyInf, UsbProxyService, ProxyProvider, ["Realtek"], Active: true) { Bus = UsbBus },
     ];
@@ -809,7 +809,8 @@ public static class CardCatalog
               "an ID matched on the wrong bus");
 
         // Built-in Realtek RTL8821CU (USB 0BDA:C820, MI_02 WLAN function): Jaguar2 C8821C on the
-        // same devourer radio over WinUSB, on demand only, 20 MHz start, SingleStream.
+        // same devourer radio over WinUSB, on demand only, 40 MHz on 5 GHz (HT MCS7/40), 20 MHz on
+        // 2.4 GHz, SingleStream.
         const string rtl8821Id = @"USB\VID_0BDA&PID_C820&MI_02\7&1D92DF5B&0&0002";
         var rtl8821 = MatchActive(rtl8821Id);
         if (rtl8821 is null) fail.Add("0BDA:C820 (USB) is not active");
@@ -832,11 +833,16 @@ public static class CardCatalog
             Check(IsVendorProviderMatch(rtl8821, "Realtek Semiconductor Corp."), "0BDA:C820 Realtek provider not matched");
             Check(!IsVendorProviderMatch(rtl8821, "winairdrop project"), "proxy provider matched as the RTL8821CU's");
             Check(SameLaunch(BuildRadioLaunch(rtl8821, 149, "", null, false, false),
-                             "nekodrop-radio-rtl.exe", "149", "--width", "20", "--usb", "0bda:c820"),
+                             "nekodrop-radio-rtl.exe", "149", "--width", "40", "--usb", "0bda:c820",
+                             "--data-rate", "MCS7/40"),
                   "RTL8821CU ch 149 launch args");
             Check(SameLaunch(BuildRadioLaunch(rtl8821, 44, "JP", null, false, false),
-                             "nekodrop-radio-rtl.exe", "44", "--width", "20", "--usb", "0bda:c820"),
+                             "nekodrop-radio-rtl.exe", "44", "--width", "40", "--usb", "0bda:c820",
+                             "--data-rate", "MCS7/40"),
                   "RTL8821CU ch 44 launch args");
+            Check(SameLaunch(BuildRadioLaunch(rtl8821, 6, "", null, false, false),
+                             "nekodrop-radio-rtl.exe", "6", "--width", "20", "--usb", "0bda:c820"),
+                  "RTL8821CU ch 6 launch args");
             Check(BuildRadioLaunch(rtl8821, 149, "JP", null, true, false, highThroughput: true).AwdlHe80Override is false,
                   "RTL8821CU must not advertise HE80");
         }
@@ -845,7 +851,8 @@ public static class CardCatalog
               m8821.HardwareId == "USB\\VID_0BDA&PID_C820" && m8821.ProxyInfName == "nekodrop_winusb.inf" &&
               m8821.ProxyService == "WinUSB" && m8821.Capabilities == Rtl8821UsbCaps &&
               SameLaunch(BuildRadioLaunch(m8821, 149, "", null, false, false),
-                         "nekodrop-radio-rtl.exe", "149", "--width", "20", "--usb", "0bda:c820"),
+                         "nekodrop-radio-rtl.exe", "149", "--width", "40", "--usb", "0bda:c820",
+                         "--data-rate", "MCS7/40"),
               "manual rtl8821cu profile");
         Check(ManualProfile(@"USB\VID_0BDA&PID_C820", "rtl8821cu") is { Chip: ChipKind.Rtl8821Usb }, "manual rtl8821cu bare hardware ID");
         Check(ManualProfile(@"USB\VID_2357&PID_0150", "rtl8821cu") is null, "another vendor's USB adapter accepted for rtl8821cu");
