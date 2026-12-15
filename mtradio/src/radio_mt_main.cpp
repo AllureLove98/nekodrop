@@ -517,7 +517,6 @@ public:
   /* The card's thread. */
   void run() {
     auto last_report = Clock::now(), last_peer_maint = last_report;
-    unsigned idle = 0;
     std::deque<ClientMsg> ctrl, data, local;
     const bool mt7925 = _dev.is_mt7925();
     while (!g_stop) {
@@ -654,31 +653,20 @@ public:
       } else {
         _stalled_since = Clock::time_point{};
       }
-      if (mt7925) {
-        // Drain productive passes immediately. Beacons and firmware completions
-        // must not restart the low-latency window after the queues are drained.
-        if (!did) {
-          const uint64_t t = now_us();
-          const bool recent_data = _last_awdl_data_us && t - _last_awdl_data_us < 80000;
-          // schedule() looks 2 ms ahead. Stay runnable if a 1 ms sleep
-          // could cross its next router/AWDL switch.
-          const bool switch_due = _timeshare &&
-              _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
-          if (g_panel_open.load(std::memory_order_relaxed) || _mt7925_unicast_inflight || recent_data || _ps_asked || switch_due)
-            YieldProcessor();
-          else
-            Sleep(1);
-        }
-      } else if (did) {
-        idle = 0;
-        _last_busy_at = Clock::now();
-      } else if (!data.empty() || (_last_busy_at != Clock::time_point{} &&
-                                  Clock::now() - _last_busy_at < std::chrono::milliseconds(80))) {
-        YieldProcessor();
-      } else if (++idle > 200) {
-        Sleep(1);
-      } else {
-        SwitchToThread();
+      // Drain productive passes immediately. Only real unicast traffic
+      // renews the 80 ms window, not beacons or firmware completions (#515).
+      if (!did) {
+        const uint64_t t = now_us();
+        const bool recent_data = _last_awdl_data_us && t - _last_awdl_data_us < 80000;
+        // schedule() looks 2 ms ahead. Do not sleep across a router/AWDL switch.
+        const bool switch_due = _timeshare &&
+            _away[_aw.entry(t + 2000)] != _away[_aw.entry(t + 4000)];
+        const bool pending = mt7925 ? _mt7925_unicast_inflight != 0
+                                    : !data.empty() || (_sta_dev && _sta_dev->inflight_count());
+        if (g_panel_open.load(std::memory_order_relaxed) || pending || recent_data || _ps_asked || switch_due)
+          YieldProcessor();
+        else
+          Sleep(1);
       }
       const auto maint_interval = (mt7925 && !_inflight_wcid.empty())
                                       ? std::chrono::milliseconds(50)
@@ -2170,7 +2158,7 @@ private:
   awdl::SyncAnchor _master_sync;
   awdl::TcpAckTracker _tcp_acks;
   mtk::RxBaReorder _rx_reorder;
-  Clock::time_point _hold_since{}, _hold_off_until{}, _last_busy_at{};
+  Clock::time_point _hold_since{}, _hold_off_until{};
   uint64_t _unicast_acked = 0, _unicast_failed = 0, _wcid_tx_done = 0, _last_wcid_done = 0, _unicast_stall_since_us = 0;
   bool _unicast_ba_reset_done = false, _flushing_stalled_wcid = false;
   unsigned _wcid_consecutive_stalls = 0;

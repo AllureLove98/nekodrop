@@ -8,6 +8,14 @@
 
 ## Unreleased
 
+## v3.2.4 (Preview / 预览版)
+
+- **Clash TUN 联动**（#518，感谢 @wunkei）：服务写入状态超时后会关闭连接，联动进程可自动重连。Windows 拒绝读取当前 Wi-Fi 时，日志会提示检查位置权限。 / **Clash TUN**: close stalled status pipes so the helper can reconnect after resume. Log a Location settings hint when Windows denies access to the current network.
+- **AX201 SoF/HR2**（#517，感谢 @61767603）：针对 7A70 / 00708086 修正固件延迟参数，AirDrop 接收改用单帧，处理发现 iPhone 后单播停滞的问题。 / **AX201 SoF/HR2**: correct the firmware LTR delay and use single-frame AWDL receive on 7A70 / 00708086 to address stalled unicast after discovery.
+- **MT7902 后台省电**（#515，感谢 @ReneXiong）：信标和固件完成通知不再反复延长忙轮询，空闲时让出 CPU。 / **MT7902**: beacons and firmware completions no longer extend busy polling in the background.
+- **同名设备更好区分**（#516，感谢 @shaliuxin）：雷达、列表和磁贴在设备名下显示传输协议，传输时显示进度。 / **Device picker**: show the protocol beneath each idle device name in radar, list and tile views.
+- **中继完整转发文本附件**（#513，感谢 @charleszhang309）：保留分享文本的链接操作、独立网址末尾的括号，并按 URL 键读取 .webloc。 / **Relay**: forward .txt attachments intact, keep link actions for text shares, preserve trailing parentheses in standalone URLs and read the URL key in .webloc shortcuts.
+
 ## v3.2.3 (Preview / 预览版)
 
 - **AX210 同时上网时，上传和局域网串流快多了**（[#510](https://github.com/zheznanohana/nekodrop/pull/510)、[#88](https://github.com/zheznanohana/nekodrop/issues/88)，感谢 @luna-kaze）：以前发往路由器的数据只能一帧一帧地发，上传只有 11–13 Mbps，串流会卡。现在交给网卡固件聚合发送，实测约 39 Mbps。只影响独立的 AX210。 / **AX210 uploads and LAN streaming are much faster in Concurrent mode** (#510, #88, thanks @luna-kaze): frames to the router went out one at a time, capping uploads at 11–13 Mbps and stuttering streams. The card's firmware now aggregates them; about 39 Mbps was measured. Only the discrete AX210 is affected.

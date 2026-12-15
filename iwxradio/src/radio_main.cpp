@@ -691,7 +691,8 @@ int main(int argc, char **argv) {
     if constexpr (std::is_same_v<Dev, IwxDevice>) ma = dev.ma_card();
     /* Ma keeps Block Ack: declined, the iPhone sent no data frame at all
      * (hardware, 7E40, 2026-12-01). */
-    const bool decline_ba = opt.no_block_ack || (bz_card && !ma && !opt.bz_block_ack);
+    bool decline_ba = opt.no_block_ack || (bz_card && !ma && !opt.bz_block_ack);
+    if constexpr (std::is_same_v<Dev, IwxDevice>) decline_ba |= dev.card().single_frame_awdl_rx();
     unsigned ma_ba_logged = 0; /* Ma (experimental): the first ADDBA/DELBA frames, in full */
     struct PeerHeard {
       uint8_t addr[6] = {};

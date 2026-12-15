@@ -290,9 +290,17 @@ int main(int argc, char **argv) {
     }
   }
   {
+    const CardInfo imr = cards::select(0x7A70, 0x430, 0x0010a100, 0x00708086);
+    if (!imr.single_frame_awdl_rx() || imr.tested || !imr.imr || imr.xtal_latency != 12000 ||
+        iwx_soc_ltr_flags(imr.ltr_delay, imr.ax201_sof_hr2, 2) != 8 ||
+        cards::select(0x7A70, 0x430, 0x0010a100, 0x00701028).ax201_sof_hr2 ||
+        cards::select(0x7A70, 0x430, 0x0010d000, 0x00708086).ax201_sof_hr2) {
+      std::printf("FAIL #517 SoF/HR2 IMR transport or LTR flags\n");
+      failures++;
+    }
     const CardInfo sof_hr2 = cards::select(0x7AF0, 0x430, 0x0010a100, 0x00748086);
     const CardInfo other_vendor = cards::select(0x7AF0, 0x430, 0x0010a100, 0x00741028);
-    if (!sof_hr2.ax201_sof_hr2 || !sof_hr2.tested || sof_hr2.name != "Intel(R) Wi-Fi 6 AX201 (SoF/HR2)" ||
+    if (!sof_hr2.ax201_sof_hr2 || sof_hr2.single_frame_awdl_rx() || !sof_hr2.tested || sof_hr2.name != "Intel(R) Wi-Fi 6 AX201 (SoF/HR2)" ||
         !other_vendor.known || other_vendor.ax201_sof_hr2 || other_vendor.tested || other_vendor.firmware != sof_hr2.firmware ||
         cards::select(0x7AF0, 0x430, 0x0010a100, 0x00908086).tested ||
         cards::select(0x7AF0, 0x430, 0x0010d000, 0x00748086).tested) {

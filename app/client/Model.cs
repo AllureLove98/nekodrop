@@ -31,7 +31,11 @@ public sealed class Device : Observable
     public string Address { get => _address; set => Set(ref _address, value); }
     public string Name { get => _name; set { Set(ref _name, value); Raise(nameof(Glyph)); Raise(nameof(DeviceKind)); Raise(nameof(ArtIcon)); Raise(nameof(HasArtIcon)); } }
     public string Model { get => _model; set { Set(ref _model, value); Raise(nameof(Glyph)); Raise(nameof(DeviceKind)); Raise(nameof(ArtIcon)); Raise(nameof(HasArtIcon)); } }
-    public string Protocol { get => _protocol; set { Set(ref _protocol, value); Raise(nameof(IsMta)); Raise(nameof(Unsupported)); } }
+    public string Protocol { get => _protocol; set { Set(ref _protocol, value); Raise(nameof(IsMta)); Raise(nameof(Unsupported)); Raise(nameof(RadarStatus)); } }
+    // Reuse the ready line: keep the name and the live transfer status intact.
+    public string RadarStatus => Status == L.T("dev.ready")
+        ? App.ProtocolDisplayName(Protocol is "airdrop" or "" ? null : Protocol)
+        : Status;
     /* OPPO Share (MTA v2) only: relay pairs AirDrop with MTA, never with LocalSend. */
     public bool IsMta => Protocol == "mta2";
     /// <summary>An MTA v1 phone: recognised, but files go neither way yet (#362, #394).</summary>
@@ -81,7 +85,7 @@ public sealed class Device : Observable
             return "\uE8EA";
         }
     }
-    public string Status { get => _status; set => Set(ref _status, value); }
+    public string Status { get => _status; set { Set(ref _status, value); Raise(nameof(RadarStatus)); } }
     public double Progress { get => _progress; set => Set(ref _progress, value); }
     public bool Busy { get => _busy; set => Set(ref _busy, value); }
     DateTime _staleSince;

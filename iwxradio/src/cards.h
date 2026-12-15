@@ -23,6 +23,8 @@ struct CardInfo {
   bool low_latency_xtal = false;
   bool imr = false;       /* IWX_PRPH_SCRATCH_IMR_DEBUG_EN (Linux's *_imr_trans_cfg) */
   bool ax201_sof_hr2 = false;
+  // #517: unicast stopped at RX ADDBA on 7A70/00708086; leave 7AF0 alone.
+  bool single_frame_awdl_rx() const { return ax201_sof_hr2 && imr; }
   bool tested = false;    /* run on real hardware by the project */
   /* BE201 only: the firmware refuses the client's first LINK_CONFIG while the
    * AWDL listener's MAC 0 exists, so this card creates PHY 0 at start-up and
@@ -54,7 +56,9 @@ constexpr uint32_t rf_type(uint32_t rf_id) { return (rf_id & 0x0FFF000) >> 12; }
 constexpr bool rf_cdb(uint32_t rf_id) { return (rf_id >> 28) & 1; }
 
 constexpr bool is_ax201_sof_hr2(uint16_t device, uint32_t subsystem_id, uint32_t hw_rev, uint32_t rf_id) {
-  return device == 0x7AF0 && subsystem_id == 0x00748086 && mac_type(hw_rev) == 0x43 &&
+  const bool match = (device == 0x7AF0 && subsystem_id == 0x00748086) ||
+                     (device == 0x7A70 && subsystem_id == 0x00708086); // #517, long-latency IMR
+  return match && mac_type(hw_rev) == 0x43 &&
          rf_type(rf_id) == 0x10A && !rf_cdb(rf_id);
 }
 
@@ -147,7 +151,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
     } else if (hr) {
       c.firmware = "iwlwifi-so-a0-hr-b0-68.ucode";
       c.ax201_sof_hr2 = is_ax201_sof_hr2(device, subsystem_id, hw_rev, rf_id);
-      c.tested = c.ax201_sof_hr2;
+      c.tested = c.ax201_sof_hr2 && device == 0x7AF0;
       c.name = c.ax201_sof_hr2 ? "Intel(R) Wi-Fi 6 AX201 (SoF/HR2)" : "Intel(R) Wi-Fi 6 AX203/AX201 (So)";
     } else if (jf) {
       c.firmware = "iwlwifi-so-a0-jf-b0-68.ucode";
