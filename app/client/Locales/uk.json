@@ -830,5 +830,7 @@
   "store.online.countThemes": "Модулів: {0}, тем: {1}.",
   "store.theme.use": "Застосувати",
   "store.theme.inUse": "Використовується",
-  "store.theme.mismatch": "Завантажена тема не відповідає вказаній у крамниці; нічого не встановлено."
+  "store.theme.mismatch": "Завантажена тема не відповідає вказаній у крамниці; нічого не встановлено.",
+  "store.item.appleidplus": "Apple ID Plus",
+  "store.item.appleidplus.hint": "Запитує сертифікат AirDrop як клієнт iCloud 15 із перевіркою ключа безпеки WebView. Типово вимкнено; наявний вхід Apple ID не змінюється."
 }

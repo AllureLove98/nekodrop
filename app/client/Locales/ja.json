@@ -830,5 +830,7 @@
   "store.online.countThemes": "モジュール {0} 個、テーマ {1} 個。",
   "store.theme.use": "使用",
   "store.theme.inUse": "使用中",
-  "store.theme.mismatch": "ダウンロードしたテーマがストアの記載と一致しないため、インストールしませんでした。"
+  "store.theme.mismatch": "ダウンロードしたテーマがストアの記載と一致しないため、インストールしませんでした。",
+  "store.item.appleidplus": "Apple ID Plus",
+  "store.item.appleidplus.hint": "iCloud 15 クライアントとして AirDrop 証明書を要求し、WebView のセキュリティキー認証に対応します。既定では無効で、既存の Apple ID サインインは変わりません。"
 }
