@@ -36,9 +36,22 @@ struct CardInfo {
    * The FM radio (BE200/BE201) takes two streams and keeps them. */
   bool vht_1ss = false;
   /* The Sc/WH radio (BE211). Gates what was measured on that firmware only:
-   * A-MPDU sending on the MLD listener, station data at the firmware's own
-   * rate, and the regulatory width cap. Every other card keeps its behaviour. */
+   * station data at the firmware's own rate and the regulatory width cap.
+   * Every other card keeps its behaviour. */
   bool wh = false;
+  /* A-MPDU sending on the MLD listener (agg_setup): the firmware chains the
+   * peer station's queue once the station carries A-MPDU limits and a rate
+   * table. Measured on the BE211 (#477); the BE200 (Gl/FM) takes the same
+   * path, experimental. Other MLD cards keep sending one MPDU at a time. */
+  bool mld_tx_agg = false;
+  /* Keep an agreed A-MPDU session between sends instead of ending it once the
+   * peer has been idle (awdl_policy.h, ba_tx_session_idle). After we ended a
+   * session the iPhone answered none of the next session's ADDBA requests,
+   * minutes later too, so only the first send after a radio start was fast
+   * (BE200, 2026-12-16: 32 MB/s, then 8 and 4). Sends inside one session
+   * stayed fast. A peer that stops taking A-MPDUs is still caught by the stall
+   * check, which ends the session. BE200 only; the BE211 keeps its 8 s. */
+  bool mld_agg_keep_session = false;
 };
 
 namespace cards {
@@ -183,6 +196,8 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
        * listener until after the Wi-Fi station associates so LINK_CONFIG does
        * not hit LMAC ADVANCED_SYSASSERT in Concurrent mode. */
       c.late_listener = true;
+      c.mld_tx_agg = true; /* experimental: the BE211's A-MPDU send path (#477) */
+      c.mld_agg_keep_session = true;
     } else {
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }
@@ -208,6 +223,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
         c.late_listener = true;
         c.vht_1ss = true;
         c.wh = true;
+        c.mld_tx_agg = true;
         c.known = true;
         return c;
       }

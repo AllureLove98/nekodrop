@@ -620,6 +620,9 @@ int main(int argc, char **argv) {
       uint64_t asks_total = 0, agreements = 0, refusals = 0, delbas = 0, setup_failures = 0, pause_errors = 0,
                gate_holds = 0, sync_frames = 0, dropped = 0;
       uint64_t agree_frames = 0, agree_notifs = 0, agree_singles = 0;
+      /* A send on a kept session (keep_ba_session): its counters at the start. */
+      bool kept_check = false;
+      uint64_t kept_frames = 0, kept_acked = 0;
     } agg;
     agg.sched.reset();
     agg.sched.assumeZero = true; /* upstream's default (iface161) */
@@ -674,6 +677,9 @@ int main(int argc, char **argv) {
      * unicast and multicast until then (2026-11-25). */
     bool bz_card = false;
     if constexpr (std::is_same_v<Dev, IwxDevice>) bz_card = dev.bz_card();
+    /* BE200: an agreed TX Block Ack session is kept between sends (cards.h). */
+    bool keep_ba_session = false;
+    if constexpr (std::is_same_v<Dev, IwxDevice>) keep_ba_session = dev.card().mld_agg_keep_session;
     /* PR #95's AX203 fixes (declined receive Block Ack, station pause during
      * transfers) are measured on AX203 only; BE200 keeps its old behavior. */
     bool ax203 = false;
@@ -1666,6 +1672,13 @@ int main(int argc, char **argv) {
         /* Record a snapshot when a bulk send ends so reports never show only a
          * later idle line (#4). */
         if (was_bulk && !agg.bulk.bulk && agg.step != Agg::Off) log_agg_snapshot();
+        if (keep_ba_session && !was_bulk && agg.bulk.bulk && agg.step == Agg::Agreed) {
+          const auto &a = dev.agg_stats();
+          agg.kept_check = true;
+          agg.kept_frames = a.frames;
+          agg.kept_acked = a.acked;
+          log_line("aggregate: new send on the kept Block Ack session");
+        }
         if (agg.step == Agg::Off && agg.bulk.bulk && agg.have_dest && t >= agg.retry_us) {
           if (dev.agg_setup(agg.dest, opt.channel > 14 && opt.width >= 80, true)) {
             std::memcpy(agg.peer, agg.dest, 6);
@@ -1701,6 +1714,7 @@ int main(int argc, char **argv) {
               agg.agree_frames = a.frames;
               agg.agree_notifs = a.notifs;
               agg.agree_singles = a.singles;
+              agg.kept_check = false;
               log_line("aggregate: the peer agreed (window " + std::to_string(agg.peer_window) + "); sending A-MPDUs");
             } else {
               agg.setup_failures++;
@@ -1795,7 +1809,7 @@ int main(int argc, char **argv) {
           /* The bulk send is over: end the session ourselves (DELBA), so the
            * next send asks again instead of sending A-MPDUs the peer may
            * have stopped taking (#4). */
-          if (agg.step == Agg::Agreed && !agg.pause.paused &&
+          if (agg.step == Agg::Agreed && !agg.pause.paused && !keep_ba_session &&
               awdl::ba_tx_session_idle(agg.bulk.bulk, agg.wait.size(), dev.agg_queued(), agg.last_agg_us,
                                        agg.agreed_us, t,
                                        bz_card ? awdl::kBzBaTxIdleEndUS : awdl::kBaTxIdleEndUS)) {
@@ -1810,6 +1824,24 @@ int main(int argc, char **argv) {
             uq.push_front({std::vector<uint8_t>(delba, delba + sizeof(delba)), TxRate{}, false});
           }
           const auto &a = dev.agg_stats();
+          if (agg.step == Agg::Agreed && agg.kept_check) {
+            const auto check = awdl::ba_tx_kept_send_check(a.frames - agg.kept_frames, a.acked - agg.kept_acked);
+            if (check == awdl::KeptSendCheck::Acked) {
+              agg.kept_check = false;
+            } else if (check == awdl::KeptSendCheck::Stalled) {
+              agg.kept_check = false;
+              agg.retry_us = t + awdl::kBaTxFailBackoffUS;
+              char detail[128];
+              std::snprintf(detail, sizeof(detail),
+                            "no Block Acks on the kept session after %llu frames; falling back to single-frame queue",
+                            static_cast<unsigned long long>(a.frames - agg.kept_frames));
+              stop(detail);
+              static const uint8_t kAwdlBssid[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
+              uint8_t delba[awdl::kDelbaLength];
+              awdl::build_delba(delba, agg.peer, dev_address, kAwdlBssid, 0, true, ++mgmt_seq);
+              uq.push_front({std::vector<uint8_t>(delba, delba + sizeof(delba)), TxRate{}, false});
+            }
+          }
           if (agg.step == Agg::Agreed &&
               awdl::ba_tx_stalled_as_singles(a.frames - agg.agree_frames, a.notifs - agg.agree_notifs,
                                              a.singles - agg.agree_singles)) {

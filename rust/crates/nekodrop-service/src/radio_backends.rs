@@ -2,7 +2,7 @@
 //! Radio vendor backends, per-chip runtime traits, experimental option support,
 //! and daemon launch-argument planning matching `app/service/Radio/{RadioBackends,IntelBackend,MediaTekBackend,RealtekBackend}.cs`.
 
-use crate::card_catalog::{is_ax201_sof_hr, is_be211, AdapterProfile, ChipKind};
+use crate::card_catalog::{is_ax201_sof_hr, is_be200, is_be211, AdapterProfile, ChipKind};
 use serde::{Deserialize, Serialize};
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Not};
 use std::path::Path;
@@ -403,8 +403,9 @@ pub fn supported_options(profile: &AdapterProfile) -> RadioOptions {
                     | RadioOptions::DATA_PLANE_ACCEL
                     | RadioOptions::STATION_WIFI6;
             }
-            // The BE211 sends A-MPDUs on a VHT80 listener; HE80 was not measured there.
-            if caps.supports_aggregate && !is_be211(profile) {
+            // The BE211 and BE200 send A-MPDUs on a VHT80 MLD listener; HE80 is the
+            // 22000/AX210 listener's mode and was not measured there.
+            if caps.supports_aggregate && !is_be211(profile) && !is_be200(profile) {
                 opts |= RadioOptions::HIGH_THROUGHPUT;
             }
             opts
@@ -953,10 +954,28 @@ mod tests {
         let bz7740 = match_active(r"PCI\VEN_8086&DEV_7740").unwrap();
         assert_eq!(supported_options(&ax211_bz_profile()), supported_options(&bz7740));
 
-        // BE200 (8086:272B): --tx-window 64, --bz-block-ack, --family be200, no --aggregate/--he80
+        // BE200 (8086:272B): --tx-window 64, --aggregate, --bz-block-ack, --family be200,
+        // never --he80 (asked for or not).
         let be200 = match_active(r"PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1").unwrap();
+        assert!(!supported_options(&be200).contains(RadioOptions::HIGH_THROUGHPUT));
         assert_launch(
-            &plan(be200.clone(), 6, "", None, true, false, false, false, false, false),
+            &plan(be200.clone(), 6, "", None, true, false, false, false, true, false),
+            "nekodrop-radio.exe",
+            &[
+                "6",
+                "--width",
+                "20",
+                "--tx-window",
+                "64",
+                "--aggregate",
+                "--bz-block-ack",
+                "--family",
+                "be200",
+            ],
+        );
+        // The A-MPDU setting off leaves the old launch.
+        assert_launch(
+            &plan(be200.clone(), 6, "", None, false, false, false, false, false, false),
             "nekodrop-radio.exe",
             &["6", "--width", "20", "--tx-window", "64", "--bz-block-ack", "--family", "be200"],
         );
@@ -984,6 +1003,7 @@ mod tests {
                 r"C:\run\sta.conf",
                 "--tx-window",
                 "64",
+                "--aggregate",
                 "--bz-block-ack",
                 "--family",
                 "be200",
@@ -1005,6 +1025,10 @@ mod tests {
             "nekodrop-radio.exe",
             &["149", "--width", "80", "--tx-window", "64", "--aggregate"],
         );
+        // The BE200 chosen by hand for another Intel device ID aggregates too, and
+        // never takes --he80 either.
+        let mbe_other = manual_profile(r"PCI\VEN_8086&DEV_9999", "be200").unwrap();
+        assert!(!supported_options(&mbe_other).contains(RadioOptions::HIGH_THROUGHPUT));
         let mbe = manual_profile(r"PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1", "be200")
             .unwrap();
         assert_launch(
@@ -1031,6 +1055,7 @@ mod tests {
                 r"C:\run\sta.conf",
                 "--tx-window",
                 "64",
+                "--aggregate",
                 "--fast-unlock",
                 "--coex-plan",
                 "--bt-coex",

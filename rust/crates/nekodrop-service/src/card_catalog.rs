@@ -81,11 +81,13 @@ impl AdapterCapabilities {
         station_on_24ghz: true,
     };
     /// Intel BE200 (Bz/Gl, Wi-Fi 7, FM radio): concurrent Wi-Fi via late_listener
-    /// (matching BE201) + fast-send window (`--tx-window 64`); no A-MPDU TX.
+    /// (matching BE201) + fast-send window (`--tx-window 64`). It takes
+    /// `--aggregate` on the same MLD listener path as the BE211 (experimental);
+    /// without it the AirDrop send ran at about 4 MB/s.
     pub const BE200: Self = Self {
         supports_concurrent_wifi: true,
         supports_fast_send: true,
-        supports_aggregate: false,
+        supports_aggregate: true,
         min_bar_bytes: 0x2000,
         station_on_24ghz: true,
     };
@@ -387,6 +389,14 @@ pub fn ax211_sc_profile() -> AdapterProfile {
 /// Whether `profile` is the BE211 (WH radio), not the AX211 that shares `8086:E440`.
 pub fn is_be211(profile: &AdapterProfile) -> bool {
     profile.vendor_id == "8086" && profile.device_id == "E440" && *profile != ax211_sc_profile()
+}
+
+/// Whether `profile` is the BE200: the discrete `8086:272B`, or the BE200 model
+/// chosen by hand in settings for another Intel device ID.
+pub fn is_be200(profile: &AdapterProfile) -> bool {
+    profile.vendor_id == "8086"
+        && (profile.device_id.eq_ignore_ascii_case("272B")
+            || profile.radio_family.as_deref() == Some("be200"))
 }
 
 /// Whether `profile` is one of the AX201 SoF/HR2 variants (`7AF0` or `7A70` `SUBSYS_00748086`).
@@ -1177,13 +1187,14 @@ mod tests {
     }
 
     #[test]
-    fn be200_v298_supports_concurrent_and_fast_send_without_aggregate() {
+    fn be200_supports_concurrent_fast_send_and_aggregate() {
         let be = match_active(r"PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1").unwrap();
         assert_eq!(be.chip, ChipKind::Iwx);
         assert_eq!(be.radio_family.as_deref(), Some("be200"));
+        assert!(is_be200(&be));
         assert!(be.capabilities.supports_concurrent_wifi);
         assert!(be.capabilities.supports_fast_send);
-        assert!(!be.capabilities.supports_aggregate);
+        assert!(be.capabilities.supports_aggregate);
         assert_eq!(be.capabilities.min_bar_bytes, 0x2000);
         assert!(be.capabilities.station_on_24ghz);
         assert_eq!(effective_mode(NetMode::Concurrent, &be.capabilities), NetMode::Concurrent);

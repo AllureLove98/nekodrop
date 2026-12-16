@@ -116,7 +116,7 @@ Intel AX211（`v2.4.1+`、AX210 ファミリ A-MPDU 修正後）：PC → iPhone
 | **Intel** | `iwxradio` | 希少な AX201 SoF/HR2 バリアント（[詳細](../AX201-SOF.md)、`7AF0` + `SUBSYS_00748086`） | 同時 Wi-Fi / オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>ch 149 では自動で 20 MHz</sub> |
 | **Intel** | `iwxradio` | AX211（Meteor Lake CNVi、`8086:7E40`、Ma） | 同時 Wi-Fi / オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>単機検証、ch 149 以外で低速</sub> |
 | **Intel** | `iwxradio` | BE201（Wi-Fi 7、CNVi、`8086:A840`） | 同時（実験的）/ オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>同時受信で停滞、再接続時 FW 再起動</sub> |
-| **Intel** | `iwxradio` | BE200（Wi-Fi 7、MLD、`8086:272B`） | 同時接続（実験的）/ オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>異チャネル同時接続で受信ピーク 25.8 MB/s・Wi-Fi 維持、送信 約 2.5 MB/s</sub> |
+| **Intel** | `iwxradio` | BE200（Wi-Fi 7、MLD、`8086:272B`） | 同時接続（実験的）/ オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>異チャネル同時接続で受信ピーク 25.8 MB/s・Wi-Fi 維持、A-MPDU 送信 約 32 MB/s</sub> |
 | **Intel** | `iwxradio` | AX211（Panther Lake、Sc CNVi、`8086:E440` サブシステム `0094`、GF 無線） | 同時接続 / オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>1 台で双方向確認済み、速度記録なし</sub> |
 | **Intel** | `iwxradio` | BE211（Wi-Fi 7、Panther Lake、Sc CNVi、`8086:E440`、WH 無線） | 同時接続（実験的）/ オンデマンド | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>送信ピーク 24.6 MB/s・持続 18 MB/s 以上、受信 23.8 MB/s</sub> |
 | **MediaTek / AMD** | `mtradio` | MT7925 / AMD RZ717 | 5 GHz 同時 Wi-Fi / オンデマンド | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |

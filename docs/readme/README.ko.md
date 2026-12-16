@@ -116,7 +116,7 @@ Intel AX211(`v2.4.1+`, AX210 계열 A-MPDU 수정 이후): PC → iPhone 커뮤�
 | **Intel** | `iwxradio` | 희귀 AX201 SoF/HR2 변종([참고](../AX201-SOF.md), `7AF0` + `SUBSYS_00748086`) | 동시 Wi-Fi / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>ch 149에서 자동으로 20 MHz 사용</sub> |
 | **Intel** | `iwxradio` | AX211(Meteor Lake CNVi, `8086:7E40`, Ma) | 동시 Wi-Fi / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>단일 카드 테스트, ch 149 외 저속</sub> |
 | **Intel** | `iwxradio` | BE201(Wi-Fi 7, CNVi, `8086:A840`) | 동시(실험적) / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>동시 수신 정지, 재연결 시 FW 재시작</sub> |
-| **Intel** | `iwxradio` | BE200(Wi-Fi 7, MLD, `8086:272B`) | 동시 연결(실험적) / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>교차 채널 동시 연결 수신 최대 25.8 MB/s·Wi-Fi 유지, 송신 약 2.5 MB/s</sub> |
+| **Intel** | `iwxradio` | BE200(Wi-Fi 7, MLD, `8086:272B`) | 동시 연결(실험적) / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>교차 채널 동시 연결 수신 최대 25.8 MB/s·Wi-Fi 유지, A-MPDU 송신 약 32 MB/s</sub> |
 | **Intel** | `iwxradio` | AX211(Panther Lake, Sc CNVi, `8086:E440` 서브시스템 `0094`, GF 라디오) | 동시 연결 / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>단일 기기 양방향 확인, 속도 기록 없음</sub> |
 | **Intel** | `iwxradio` | BE211(Wi-Fi 7, Panther Lake, Sc CNVi, `8086:E440`, WH 라디오) | 동시 연결(실험적) / 온디맨드 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>송신 최대 24.6 MB/s·지속 18 MB/s 이상, 수신 23.8 MB/s</sub> |
 | **MediaTek / AMD** | `mtradio` | MT7925 / AMD RZ717 | 5 GHz 동시 Wi-Fi / 온디맨드 | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |

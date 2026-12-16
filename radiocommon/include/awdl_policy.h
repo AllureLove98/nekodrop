@@ -566,4 +566,16 @@ inline bool ba_tx_stalled_as_singles(uint64_t frames, uint64_t notifs, uint64_t 
   return notifs == 0 && frames >= kBaTxNoBaFallbackFrames && singles >= kBaTxNoBaFallbackSingles;
 }
 
+/* A TX Block Ack session kept between sends (cards.h, mld_agg_keep_session)
+ * has Block Acks from earlier sends, so the check above never fires on it.
+ * Each new send is checked on its own: once it has put this many frames in
+ * the A-MPDU queue, at least one must have been acked, or the peer has
+ * dropped its side of the session. */
+constexpr uint64_t kBaTxKeptCheckFrames = 256;
+enum class KeptSendCheck { Wait, Acked, Stalled };
+inline KeptSendCheck ba_tx_kept_send_check(uint64_t frames_since, uint64_t acked_since) {
+  if (acked_since) return KeptSendCheck::Acked;
+  return frames_since >= kBaTxKeptCheckFrames ? KeptSendCheck::Stalled : KeptSendCheck::Wait;
+}
+
 } // namespace awdl

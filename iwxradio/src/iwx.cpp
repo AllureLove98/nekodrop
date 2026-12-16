@@ -2238,7 +2238,7 @@ bool IwxDevice::ensure_ba_station(const uint8_t peer[6]) {
 }
 
 bool IwxDevice::agg_setup(const uint8_t peer[6], bool vht80, bool mimo) {
-  if (use_mld() && !_card.wh) return false; /* measured on the BE211 only */
+  if (use_mld() && !_card.mld_tx_agg) return false; /* BE211 measured, BE200 experimental */
   if (!_aggq.count || !_mac_added) return false;
   if (!nic_lock()) return false;
   if (use_mld()) {
@@ -2264,7 +2264,8 @@ bool IwxDevice::agg_setup(const uint8_t peer[6], bool vht80, bool mimo) {
      * answered on the first ask (08:45:53, 2 ms). So the negotiation runs as
      * it does without a rate table, and agg_enable(true) installs it right
      * before the first A-MPDU goes out. Since the whole link runs 1 SS (the
-     * fixed data rate is VHT80 MCS8) the table stays 1 SS as well. */
+     * fixed data rate is VHT80 MCS8) the table stays 1 SS as well. The BE200
+     * starts from the same 1 SS table; two streams on its FM radio are untested. */
     /* The queue belongs to one station: sending to another peer moves it. */
     if (_agg_queue_enabled && _agg_slot != slot && !bz_agg_queue_drop()) {
       nic_unlock();

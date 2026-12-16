@@ -86,8 +86,9 @@ public static class CardCatalog
     // Killer (Rivet Networks) cards are Intel chips with Intel's driver repackaged.
     static readonly string[] IntelProviders = ["Intel", "Killer", "Rivet Networks"];
     // Intel BE200 (Bz/Gl, Wi-Fi 7, FM radio): concurrent Wi-Fi via late_listener
-    // (matching BE201) + fast-send window (--tx-window 64); no A-MPDU TX.
-    static readonly AdapterCapabilities Be200Caps = new(true, true, false, 0x2000, SupportsHotMacRotation: false);
+    // (matching BE201) + fast-send window (--tx-window 64) + A-MPDU sending (--aggregate,
+    // the BE211's MLD path from #477; measured on a BE200 with an iPhone, 2026-12-16).
+    static readonly AdapterCapabilities Be200Caps = new(true, true, true, 0x2000, SupportsHotMacRotation: false);
     // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
     // station associates, which is what lets the firmware run both (docs/BE200.md).
     static readonly AdapterCapabilities Be201Caps = new(true, false, false, 0x2000, SupportsHotMacRotation: false);
@@ -296,6 +297,10 @@ public static class CardCatalog
     internal static readonly AdapterProfile Ax211Sc = Intel("E440", "AX211 (Panther Lake GF, experimental)");
     /// <summary>Whether the profile is the BE211 (WH radio), not the AX211 that shares 8086:E440.</summary>
     public static bool IsBe211(AdapterProfile profile) => profile.VendorId == "8086" && profile.DeviceId == "E440" && profile != Ax211Sc;
+    /// <summary>Whether the profile is the BE200: 8086:272B, or the BE200 model chosen in settings.</summary>
+    public static bool IsBe200(AdapterProfile profile) =>
+        profile.VendorId == "8086" &&
+        (string.Equals(profile.DeviceId, "272B", StringComparison.OrdinalIgnoreCase) || profile.RadioFamily == "be200");
 
     /// <summary>The profile of a card the service takes, or null (unknown, Ethernet, or listed but not active).</summary>
     public static AdapterProfile? MatchActive(string instanceId) => Classify(instanceId) is { Active: true } p ? p : null;
@@ -1051,19 +1056,26 @@ public static class CardCatalog
         if (be is not null)
         {
             Check(be.Capabilities.SupportsConcurrentWifi && be.Capabilities.StationOn24GHz &&
-                  be.Capabilities.SupportsFastSend && !be.Capabilities.SupportsAggregate &&
+                  be.Capabilities.SupportsFastSend && be.Capabilities.SupportsAggregate &&
                   !be.Capabilities.SupportsHotMacRotation &&
                   be.Capabilities.MinBarBytes == 0x2000,
                   "8086:272B capabilities");
             Check(EffectiveMode(NetMode.Concurrent, be.Capabilities) == NetMode.Concurrent, "8086:272B runs Concurrent");
             Check(EffectiveMode(NetMode.OnDemand, be.Capabilities) == NetMode.OnDemand, "8086:272B OnDemand changed");
             Check(SameLaunch(BuildRadioLaunch(be, 6, "", null, true, false),
-                             "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                             "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64", "--aggregate", "--bz-block-ack",
+                             "--family", "be200"),
                   "8086:272B on-demand launch args");
             Check(SameLaunch(BuildRadioLaunch(be, 149, "JP", @"C:\run\sta.conf", true, false),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
-                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--aggregate", "--bz-block-ack",
+                             "--family", "be200"),
                   "8086:272B concurrent launch args");
+            Check(SameLaunch(BuildRadioLaunch(be, 149, "JP", @"C:\run\sta.conf", false, false),
+                             "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                  "8086:272B launch args with aggregation off");
+            Check(!new IwxChip().Supported(be).HasFlag(RadioOptions.HighThroughput), "8086:272B never takes --he80");
         }
         var mbe = ManualProfile(be200, "be200");
         if (mbe is null) fail.Add("manual be200 on 8086:272B refused");
@@ -1072,16 +1084,19 @@ public static class CardCatalog
             Check(mbe.Active && mbe.Chip == ChipKind.Iwx && mbe.RadioFamily == "be200",
                   $"manual be200 profile {mbe.HardwareId} {mbe.Chip} {mbe.RadioFamily}");
             Check(mbe.Capabilities.SupportsConcurrentWifi && mbe.Capabilities.StationOn24GHz &&
-                  mbe.Capabilities.SupportsFastSend && !mbe.Capabilities.SupportsAggregate &&
+                  mbe.Capabilities.SupportsFastSend && mbe.Capabilities.SupportsAggregate &&
                   !mbe.Capabilities.SupportsHotMacRotation &&
                   mbe.Capabilities.MinBarBytes == 0x2000,
                   "manual be200 capabilities");
             Check(EffectiveMode(NetMode.Concurrent, mbe.Capabilities) == NetMode.Concurrent, "be200 runs Concurrent");
             Check(SameLaunch(BuildRadioLaunch(mbe, 149, "JP", @"C:\run\sta.conf", true, true, true, true),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
-                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64",
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--aggregate",
                              "--fast-unlock", "--coex-plan", "--bt-coex", "1", "--bz-block-ack", "--family", "be200"),
                   "manual be200 launch args");
+            var mbeOther = ManualProfile(@"PCI\VEN_8086&DEV_9999", "be200");
+            Check(mbeOther is not null && !new IwxChip().Supported(mbeOther).HasFlag(RadioOptions.HighThroughput),
+                  "manual be200 on another device never takes --he80");
         }
 
         // Ethernet chips from the same vendors and Wi-Fi cards nekodrop does not know.
