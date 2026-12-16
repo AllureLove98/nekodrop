@@ -116,7 +116,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修復後）電腦 → iPhon
 | **Intel** | `iwxradio` | AX201 少見 SoF/HR2 變體（[說明](../AX201-SOF.md)，`7AF0` + `SUBSYS_00748086`） | 同時連 Wi-Fi / 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>149 頻道自動使用 20 MHz</sub> |
 | **Intel** | `iwxradio` | AX211（Meteor Lake CNVi，`8086:7E40`，Ma） | 同時連 Wi-Fi / 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>單機已測，異頻道降速</sub> |
 | **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同時連線（實驗性）/ 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>並發大檔卡住、重連重啟韌體</sub> |
-| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD，`8086:272B`） | 同時連 Wi-Fi（實驗性）/ 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>跨頻道並發接收峰值 25.8 MB/s，Wi-Fi 不斷線；傳送約 2.5 MB/s</sub> |
+| **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD，`8086:272B`） | 同時連 Wi-Fi（實驗性）/ 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>跨頻道並發接收峰值 25.8 MB/s，Wi-Fi 不斷線；A-MPDU 傳送約 32 MB/s</sub> |
 | **Intel** | `iwxradio` | AX211（Panther Lake，Sc CNVi，`8086:E440` 子系統 `0094`，GF 射頻） | 同時連 Wi-Fi / 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>單機已測雙向，暫無測速記錄</sub> |
 | **Intel** | `iwxradio` | BE211（Wi-Fi 7，Panther Lake，Sc CNVi，`8086:E440`，WH 射頻） | 同時連 Wi-Fi（實驗性）/ 按需 | <img src="../badges/tier-silver.png" alt="Silver" height="24"><br><sub>傳送峰值 24.6 MB/s，持續 18 MB/s 以上；接收 23.8 MB/s</sub> |
 | **MediaTek / AMD** | `mtradio` | MT7925 / AMD RZ717 | 5 GHz 同時連 Wi-Fi / 按需 | <img src="../badges/tier-diamond.png" alt="Diamond" height="24"> |
