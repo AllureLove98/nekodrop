@@ -7,15 +7,6 @@ use input::Edit;
 use serde_json::Value;
 use nekodrop_core::l10n::L;
 
-// Same look as main::button, but takes an owned (localized) label.
-fn lbutton(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: bool) -> Div {
-    panel(x, y, w, h, skin::button_radius().min(h / 2.), if primary { TEAL } else { skin::DIALOG })
-        .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-        .flex()
-        .items_center()
-        .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-        )
-}
 // Rough per-character width, matching the truncation estimate used across the UI.
 fn char_w(c: char, size: f32) -> f32 {
     if (c as u32) >= 0x2E80 { size } else { 0.55 * size }
@@ -98,7 +89,7 @@ pub fn title(v: &Value) -> &str {
 // Measure the visible label only. The SSID passed to the service must stay intact.
 pub fn fit(w: &Window, name: &str, width: f32, size: f32, weight: FontWeight) -> String {
     let mut style = w.text_style();
-    style.font_family = "Segoe UI Variable Text".into();
+    style.font_family = ui_face().into();
     style.font_weight = weight;
     let shape = |s: &str| {
         w.text_system().shape_line(
@@ -240,6 +231,19 @@ impl Ui {
         cx.notify()
     }
     pub fn wireless(&mut self, mut d: Div, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let viewport=(f32::from(w.viewport_size().height)-92.).max(1.);
+        let root=d.child(at(16.,52.,forms::WIDTH-32.,32.).flex().items_center()
+            .child(strong(label("Wi-Fi",20.,INK))));
+        let pane=|body:Div, bottom:f32| {
+            let full=(bottom-40.+12.).max(viewport);
+            root.child(at(0.,84.,forms::WIDTH,viewport)
+                .id("wifi-list")
+                .track_scroll(&self.scroll)
+                .overflow_y_scroll()
+                .child(div().relative().w_full().h(px(full)).flex_shrink_0()
+                    .child(body)))
+        };
+        d=at(0.,-40.,forms::WIDTH,viewport);
         let wifi = &self.state.wifi;
         let ssid = wifi["ssid"].as_str().unwrap_or_default();
         let connected = wifi["wifi"] == "connected";
@@ -251,23 +255,23 @@ impl Ui {
                 .unwrap_or_default()
                 .is_empty();
         if wifi.is_null() {
-            return d.child(center(210., 145., 370., L::t("status.noService"), 14., SUB));
+            return pane(d.child(center(276., 145., 470., L::t("status.noService"), 14., SUB)),200.);
         }
         if !retained && (wifi["mode"] != "concurrent" || cannot) {
             let note = if cannot { L::t("wifi.cardNoConcurrent") } else { L::t("wifi.needConcurrent") };
             let lines = wrap(&note, 360., 12.);
             let h = lines.len() as f32 * 17.;
             let y = if cannot { (150. - h / 2.).max(70.) } else { 186. - 10. - h };
-            d = d.child(para(30., y, 360., &note, 12., SUB));
+            d = d.child(para(96., y, 360., &note, 12., SUB));
             if !cannot {
                 d = d.child(click(
-                    lbutton(50., 186., 320., 32., L::t("wifi.switchMode"), true),
+                    button(116., 186., 320., 32., L::t("wifi.switchMode"), true),
                     939,
                     cx,
                     |s, _, _| s.dispatch(Action::Service(json!({"do":"mode","mode":"concurrent"}))),
                 ))
             }
-            return d;
+            return pane(d,240.);
         }
         let fields = self.wlan.fields.clone().unwrap();
         if std::mem::take(&mut self.wlan.focus) {
@@ -311,7 +315,7 @@ impl Ui {
         }
         let actions = py;
         py += 19.;
-        let failed_lines = wrap(&L::t("wifi.portal.openFailed"), 358., 11.);
+        let failed_lines = wrap(&L::t("wifi.portal.openFailed"), 490., 11.);
         if self.wlan.portal_failed {
             py += failed_lines.len() as f32 * 16.;
         }
@@ -324,7 +328,7 @@ impl Ui {
                 panel(
                     16.,
                     78.,
-                    388.,
+                    520.,
                     card,
                     8.,
                     if connected { 0xdbe7e8 } else { CARD },
@@ -357,11 +361,11 @@ impl Ui {
         if connected {
             let (ip, gw) = &self.state.address;
             d = d
-                .child(at(31., 135., 358., 1.).bg(rgb(0xccdadb)))
+                .child(at(31., 135., 490., 1.).bg(rgb(0xccdadb)))
                 .child(txt(31., 153., 165., format!("IP: {ip}"), 11., SUB))
                 .child(
                     txt(
-                        211.,
+                        343.,
                         153.,
                         178.,
                         format!("{}: {gw}", L::t("wifi.gateway")),
@@ -371,7 +375,7 @@ impl Ui {
                     .justify_end(),
                 );
             if !portal.is_empty() {
-                d = d.child(txt(31., 177., 358., L::t("wifi.portal.hint"), 11., SUB));
+                d = d.child(txt(31., 177., 490., L::t("wifi.portal.hint"), 11., SUB));
             }
             let open = target.clone();
             let copy = target.clone();
@@ -417,34 +421,34 @@ impl Ui {
                 d = d.child(para(
                     31.,
                     actions + 19.,
-                    358.,
+                    490.,
                     &L::t("wifi.portal.openFailed"),
                     11.,
                     RED,
                 ));
             }
             d = d
-                .child(panel(31., address - 10., 358., 20., 5., TINT))
+                .child(panel(31., address - 10., 490., 20., 5., TINT))
                 .child(txt(
                     37.,
                     address,
-                    346.,
-                    fit(w, &target, 345., 11., FontWeight::NORMAL),
+                    478.,
+                    fit(w, &target, 477., 11., FontWeight::NORMAL),
                     11.,
                     SUB,
                 ));
         }
         if retained {
-            return d.child(click(
-                lbutton(16., top - 32., 260., 30., L::t("wifi.switchMode"), true),
+            return pane(d.child(click(
+                button(16., top - 32., 260., 30., L::t("wifi.switchMode"), true),
                 939,
                 cx,
                 |s, _, _| s.dispatch(Action::Service(json!({"do":"mode","mode":"concurrent"}))),
-            ));
+            )),top);
         }
         if !ssid.is_empty() {
             d = d.child(click(
-                lbutton(305., 93., 84., 30., L::t("wifi.disconnect"), false),
+                button(437., 93., 84., 30., L::t("wifi.disconnect"), false),
                 934,
                 cx,
                 |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-disconnect"}))),
@@ -456,9 +460,9 @@ impl Ui {
             &self.wlan.error
         };
         if !err.is_empty() {
-            let err_lines = wrap(err, 388., 12.);
+            let err_lines = wrap(err, 520., 12.);
             let h = err_lines.len() as f32 * 17.;
-            d = d.child(para(16., top - 32., 388., err, 12., RED));
+            d = d.child(para(16., top - 32., 520., err, 12., RED));
             top += h + 6.;
         }
         d = d
@@ -475,7 +479,7 @@ impl Ui {
                 SUB,
             )))
             .child(click(
-                lbutton(271., top - 31., 73., 25., L::t("wifi.hiddenShort"), false),
+                button(388., top - 32., 80., 28., L::t("wifi.hiddenShort"), false),
                 935,
                 cx,
                 |s, _, cx| {
@@ -489,19 +493,19 @@ impl Ui {
             ))
             .child(if !scan && wifi["radio"] == "on" {
                 div().child(click(
-                    lbutton(344., top - 31., 60., 25., L::t("wifi.refresh"), false),
+                    button(476., top - 32., 60., 28., L::t("wifi.refresh"), false),
                     933,
                     cx,
                     |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-scan"}))),
                 ))
             } else {
-                lbutton(344., top - 31., 60., 25., L::t("wifi.refresh"), false).opacity(0.5)
+                button(476., top - 32., 60., 28., L::t("wifi.refresh"), false).opacity(0.5)
             });
         let mut rows = Vec::new();
         let mut y = 0.;
         if self.wlan.hidden {
             rows.push(
-                panel(16., 0., 388., 113., 8., CARD)
+                panel(16., 0., 520., 113., 8., CARD)
                     .child(txt(
                         12.,
                         16.,
@@ -510,9 +514,9 @@ impl Ui {
                         12.,
                         SUB,
                     ))
-                    .child(at(12., 29., 362., 32.).child(fields[1].clone()))
+                    .child(at(12., 29., 494., 32.).child(fields[1].clone()))
                     .child(
-                        at(12., 68., 300., 32.)
+                        at(12., 68., 424., 32.)
                             .child(fields[2].clone())
                             .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
                                 if e.keystroke.key == "enter" {
@@ -521,26 +525,26 @@ impl Ui {
                             })),
                     )
                     .child(click(
-                        lbutton(314., 68., 60., 32., L::t("wifi.connect"), true),
+                        button(446., 68., 60., 32., L::t("wifi.connect"), true),
                         936,
                         cx,
                         |s, _, cx| s.submit_wifi(true, cx),
                     )),
             );
-            y += 121.;
+            y += 125.;
         }
         if wifi["networks"].as_array().is_none_or(Vec::is_empty) && !scan {
             rows.push(
-                panel(16., y, 388., 92., 8., CARD)
-                    .child(center(194., 25., 350., L::t("wifi.empty"), 12., SUB))
+                panel(16., y, 520., 92., 8., CARD)
+                    .child(center(260., 25., 470., L::t("wifi.empty"), 12., SUB))
                     .child(click(
-                        lbutton(146., 46., 96., 30., L::t("wifi.rescan"), false),
+                        button(212., 46., 96., 30., L::t("wifi.rescan"), false),
                         937,
                         cx,
                         |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-scan"}))),
                     )),
             );
-            y += 98.;
+            y += 104.;
         }
         for (i, n) in wifi["networks"]
             .as_array()
@@ -564,25 +568,25 @@ impl Ui {
             let mut row = panel(
                 16.,
                 y,
-                388.,
+                520.,
                 if expanded { 136. } else { 58. },
                 6.,
                 if n["connected"] == true { TINT } else { CARD },
             )
             .child(icon(20., 28., bars, 15., SUB))
             .child(
-                at(37., 9., 268., 22.)
+                at(37., 9., 400., 22.)
                     .flex()
                     .items_center()
                     .gap(px(5.))
                     .child(
                         label(name.clone(), 13., INK)
-                            .max_w(px(190.))
+                            .max_w(px(322.))
                             .overflow_hidden()
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .when(!open, |v| {
-                        v.child(label("\u{e72e}", 10., SUB).font_family("Segoe Fluent Icons"))
+                        v.child(label("\u{e72e}", 10., SUB).font_family(icon_face()))
                     })
                     .when(saved, |v| {
                         v.child(
@@ -602,10 +606,10 @@ impl Ui {
                 SUB,
             ));
             if n["connected"] == true {
-                row = row.child(strong(txt(328., 29., 49., L::t("wifi.connected"), 12., TEAL)))
+                row = row.child(strong(txt(460., 29., 49., L::t("wifi.connected"), 12., TEAL)))
             } else {
                 row = row.child(click(
-                    lbutton(322., 13., 54., 30., L::t("wifi.connect"), false),
+                    button(454., 13., 54., 30., L::t("wifi.connect"), false),
                     10000 + i,
                     cx,
                     move |s, _, cx| {
@@ -622,7 +626,7 @@ impl Ui {
                 if expanded {
                     row = row
                         .child(
-                            at(12., 59., 302., 32.)
+                            at(12., 59., 434., 32.)
                                 .child(fields[0].clone())
                                 .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
                                     if e.keystroke.key == "enter" {
@@ -631,13 +635,13 @@ impl Ui {
                                 })),
                         )
                         .child(click(
-                            lbutton(322., 59., 52., 32., L::t("wifi.connect"), true),
+                            button(454., 59., 52., 32., L::t("wifi.connect"), true),
                             16000 + i,
                             cx,
                             |s, _, cx| s.submit_wifi(false, cx),
                         ))
                         .child(click(
-                            pages::toggle(12., 99., self.wlan.auto),
+                            pages::toggle(12., 99., self.wlan.auto,self.still),
                             18000 + i,
                             cx,
                             |s, _, _| s.wlan.auto = !s.wlan.auto,
@@ -646,7 +650,7 @@ impl Ui {
                 }
             }
             rows.push(row);
-            y += if expanded { 141. } else { 63. };
+            y += if expanded { 148. } else { 70. };
         }
         if let Some(known) = wifi["known"].as_array() {
             rows.push(strong(txt(
@@ -668,7 +672,7 @@ impl Ui {
                     panel(
                         16.,
                         y,
-                        388.,
+                        520.,
                         44.,
                         6.,
                         if connected && name == ssid {
@@ -680,14 +684,14 @@ impl Ui {
                     .child(strong(txt(
                         12.,
                         22.,
-                        104.,
-                        fit(w, &name, 103., 12., FontWeight::SEMIBOLD),
+                        236.,
+                        fit(w, &name, 235., 12., FontWeight::SEMIBOLD),
                         12.,
                         INK,
                     )))
-                    .child(txt(120., 22., 127., L::t("wifi.autoConnect"), 11., SUB))
+                    .child(txt(252., 22., 127., L::t("wifi.autoConnect"), 11., SUB))
                     .child(click(
-                        pages::toggle(251., 11., auto),
+                        pages::toggle(383., 11., auto,self.still),
                         12000 + i,
                         cx,
                         move |s, _, _| {
@@ -697,10 +701,10 @@ impl Ui {
                         },
                     ))
                     .child(if current {
-                        strong(txt(291., 22., 56., L::t("wifi.connected"), 11., TEAL))
+                        strong(txt(423., 22., 56., L::t("wifi.connected"), 11., TEAL))
                     } else {
                         div().child(click(
-                            lbutton(293., 9., 53., 25., L::t("wifi.connect"), false),
+                            button(425., 9., 53., 25., L::t("wifi.connect"), false),
                             20000 + i,
                             cx,
                             move |s, _, _| {
@@ -709,7 +713,7 @@ impl Ui {
                         ))
                     })
                     .child(click(
-                        txt(348., 22., 37., L::t("wifi.forget"), 11., RED),
+                        txt(480., 22., 37., L::t("wifi.forget"), 11., RED),
                         14000 + i,
                         cx,
                         move |_s, w, cx| {
@@ -724,16 +728,10 @@ impl Ui {
                         },
                     )),
                 );
-                y += 49.;
+                y += 56.;
             }
         }
-        d.child(
-            at(0., top, 420., 636. - top)
-                .id("wifi-list")
-                .track_scroll(&self.scroll)
-                .overflow_y_scroll()
-                .child(div().relative().w_full().h(px(y + 10.)).children(rows)),
-        )
+        pane(d.child(at(0.,top,forms::WIDTH,y).children(rows)),top+y)
     }
 }
 

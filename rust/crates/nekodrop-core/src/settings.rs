@@ -63,6 +63,8 @@ pub const KNOWN_SETTINGS_KEYS: &[&str] = &[
     "Receive",
     "DeviceView",
     "Accent",
+    "ColorMode",
+    "CardRadius",
     "MtaOn",
     "LocalSendOn",
     "QuickShareOn",
@@ -150,6 +152,9 @@ pub struct Settings {
     pub receive: String,
     pub device_view: String,
     pub accent: String,
+    /// Window color scheme, independent of the selected theme pack.
+    pub color_mode: String,
+    pub card_radius: Option<u8>,
     pub mta_on: bool,
     pub local_send_on: bool,
     pub quick_share_on: bool,
@@ -219,6 +224,8 @@ impl Default for Settings {
             receive: "everyone".to_string(),
             device_view: "radar".to_string(),
             accent: String::new(),
+            color_mode:"system".into(),
+            card_radius: None,
             mta_on: false,
             local_send_on: false,
             quick_share_on: false,
@@ -562,6 +569,22 @@ mod tests {
         second.device_name = "Round Trip 2".to_string();
         second.save(&path).unwrap();
         assert_eq!(Settings::load(&path).device_name, "Round Trip 2");
+    }
+
+    #[test]
+    fn color_mode_is_persisted_independently_of_the_accent(){
+        let dir=test_dir("window-mode");
+        let repo=SettingsRepository(dir.join("settings.json"));
+        assert_eq!(Settings::default().color_mode,"system");
+        for radius in [Some(0u8),Some(20),None] {
+            repo.update(&serde_json::json!({"CardRadius":radius})).unwrap();
+            assert_eq!(repo.load().unwrap().card_radius,radius);
+        }
+        for mode in ["dark","light","system"] {
+            repo.update(&serde_json::json!({"ColorMode":mode})).unwrap();
+            repo.update(&serde_json::json!({"Accent":"teal"})).unwrap();
+            assert_eq!(repo.load().unwrap().color_mode,mode);
+        }
     }
 
     #[test]

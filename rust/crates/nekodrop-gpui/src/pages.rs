@@ -20,9 +20,9 @@ fn fallback_char_width(ch: char, size: f32) -> f32 {
 /// shaped through DirectWrite's system fallback, which `TextSystem::advance`
 /// does not expose per character, so those codepoints use an em-width
 /// estimate instead.
-fn measure_text(cx: &App, text: &str, size: f32, weight: FontWeight) -> f32 {
+pub(super) fn measure_text(cx: &App, text: &str, size: f32, weight: FontWeight) -> f32 {
     let ts = cx.text_system();
-    let mut font = TextStyle::default().font();
+    let mut font = font(ui_face());
     font.weight = weight;
     let font_id = ts.resolve_font(&font);
     text.chars()
@@ -41,7 +41,7 @@ fn measure_text(cx: &App, text: &str, size: f32, weight: FontWeight) -> f32 {
 
 /// `Ui::field` takes a `&'static str` hint. Cache the localized hint per
 /// (key, locale) so render loops do not leak a new string every frame.
-fn field_hint(key: &'static str) -> &'static str {
+pub(super) fn field_hint(key: &'static str) -> &'static str {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<(&'static str, &'static str), &'static str>>> =
@@ -163,7 +163,7 @@ fn locale_choices() -> Vec<(String, String)> {
     v
 }
 
-fn language_label(code: &str) -> String {
+pub(super) fn language_label(code: &str) -> String {
     let choices = locale_choices();
     choices
         .iter()
@@ -264,10 +264,8 @@ impl Ui {
     ) -> Div {
         let h = if full {
             56.
-        } else if r.failed {
-            32.
         } else {
-            42.
+            44.
         };
         let c = if r.failed { RED } else { TEAL };
         let glyph = if r.failed {
@@ -316,14 +314,14 @@ impl Ui {
             let id = r.id.clone();
             row = row
                 .child(strong(txt(39., 19., text_w, r.name.clone(), 13., INK)))
-                .child(txt(
+                .child(numeric(txt(
                     39.,
-                    37.,
+                    38.,
                     text_w,
                     r.detail.clone(),
-                    11.,
+                    12.,
                     if r.failed { RED } else { SUB },
-                ))
+                )))
                 .child(click(
                     at(width - 46., 8., 44., 40.)
                         .child(icon(22., 20., "\u{e711}", 8., SUB)),
@@ -339,12 +337,12 @@ impl Ui {
                 ))
         } else {
             row = row.child(
-                at(34., 0., width - 114., h)
+                at(34., 0., (strip_x-40.).max(0.), h-2.)
                     .flex()
                     .items_center()
                     .overflow_hidden()
-                    .child(strong(label(r.peer.clone(), 12., INK)))
-                    .child(label(format!(" · {}", r.name), 12., SUB))
+                    .child(label(r.peer.clone(), 12., INK).font_weight(FontWeight::MEDIUM).max_w(px(108.)).truncate().flex_none())
+                    .child(label(format!(" · {}", r.name), 12., SUB).min_w_0().truncate())
                     .when(r.failed, |s| {
                         s.child(label(" · ", 12., SUB))
                             .child(label(L::t("main.incomplete"), 12., RED))
@@ -422,7 +420,7 @@ impl Ui {
         if full && can_resend {
             let id = r.id.clone();
             row = row.child(click(
-                lbutton(width - 41. - resend_w, 13., resend_w, 28., resend_label, false),
+                button(width - 41. - resend_w, 13., resend_w, 28., resend_label, false),
                 4000 + i,
                 cx,
                 move |s, _, cx| {
@@ -442,26 +440,25 @@ impl Ui {
         }
         row
     }
-    pub(super) fn history(&self, mut d: Div, cx: &mut Context<Self>) -> Div {
-        d = d
-            .child(panel(16., 55., 126., 30., 8., CARD))
-            .child(self.field(152., 50., 352., 40., field_hint("hist.search"), cx))
-            .child(at(0., 99., 520., 1.).bg(rgb(EDGE)));
-        let mut filter_x = 19.;
-        for (i, t) in [
-            L::t("hist.all"),
-            L::t("hist.received"),
-            L::t("hist.sent"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let w = 40f32.max(measure_text(cx, &t, 12., FontWeight::SEMIBOLD) + 12.);
+    pub(super) fn history(&self, mut d: Div, win:&mut Window, cx: &mut Context<Self>) -> Div {
+        let labels=[L::t("hist.all"),L::t("hist.received"),L::t("hist.sent")];
+        let widths=labels.each_ref().map(|t|forms::grid(measure_text(cx,t,12.,FontWeight::SEMIBOLD)+16.).clamp(48.,88.));
+        let total=widths.iter().sum::<f32>()+8.;
+        let target=20.+widths[..self.tab].iter().sum::<f32>();
+        let x=motion::slide(win,cx,"history-x",target,self.still);
+        let width=motion::slide(win,cx,"history-width",widths[self.tab],self.still);
+        d=d.child(panel(16.,54.,total,32.,8.,CARD))
+            .child(at(x,58.,width,24.).rounded(px(6.)).bg(rgb(TINT)))
+            .child(self.field(28.+total,54.,476.-total,32.,field_hint("hist.search"),cx))
+            .child(at(0.,99.,520.,1.).bg(rgb(EDGE)));
+        let mut filter_x=20.;
+        for (i,t) in labels.into_iter().enumerate(){
+            let w=widths[i];
             d = d.child(click(
                 at(filter_x, 58., w, 24.)
                     .rounded(px(6.))
                     .when(self.tab == i, |s| {
-                        s.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD)
+                        s.font_weight(FontWeight::SEMIBOLD)
                     })
                     .child(center(
                         w / 2.,
@@ -571,60 +568,33 @@ impl Ui {
             ))
         })
     }
-    pub(super) fn settings(&self, mut d: Div, cx: &mut Context<Self>) -> Div {
-        // Localized tab labels: measure the label text at render time so the
-        // strip, hit regions and active underline follow the actual language.
-        let tab_labels: Vec<String> = [
-            "set.tab.general",
-            "set.tab.network",
-            "set.tab.appleid",
-            "set.tab.mta",
-            "set.tab.plugins",
-            "set.tab.store",
-            "set.tab.hardware",
-            "set.tab.updates",
-        ]
-        .iter()
-        .map(|key| L::t(key))
-        .collect();
-        let tab_left = 16.;
-        let tab_right = 556.; // 4 px breathing room inside the 560 px window
-        let mut tab_layout: Option<(f32, f32, Vec<f32>)> = None;
-        let mut last_widths = Vec::new();
-        'fit: for size in [13., 12., 11., 10., 9., 8.5] {
-            let widths: Vec<f32> = tab_labels
-                .iter()
-                .map(|t| measure_text(cx, t, size, FontWeight::SEMIBOLD) + 1.)
-                .collect();
-            for gap in [20., 18., 16., 14., 12., 10., 8., 6., 4., 2.] {
-                if gap < 4. && size > 9. {
-                    continue;
-                }
-                let total =
-                    tab_left + widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
-                if total <= tab_right {
-                    tab_layout = Some((size, gap, widths.clone()));
-                    break 'fit;
-                }
-            }
-            last_widths = widths;
-        }
-        let (tab_size, tab_gap, tab_widths) =
-            tab_layout.unwrap_or_else(|| (8.5, 2., last_widths));
-        let mut tab_positions: Vec<(f32, f32)> = Vec::with_capacity(tab_widths.len());
-        let mut tab_cursor = tab_left;
-        for raw_width in tab_widths {
-            // Overflow guard: a label that would run past the window edge is
-            // clipped instead of spilling into the next tab; every tab starts
-            // where the previous one ended plus the gap, so labels never overlap.
-            let width = if tab_cursor >= tab_right {
-                0.
-            } else {
-                raw_width.min(tab_right - tab_cursor)
-            };
-            tab_positions.push((tab_cursor, width));
-            tab_cursor += width + tab_gap;
-        }
+    pub(super) fn select_tab(&mut self,i:usize,cx:&mut Context<Self>){
+        self.flush_fields(cx);
+        self.prefs.general.dragging_radius=None;
+        self.prefs.shop.fields.open=None;
+        self.prefs.hardware.open=None;
+        self.prefs.network.picking=false;
+        self.prefs.general.targets.open=false;
+        self.prefs.general.recording=false;
+        self.language_open=None;
+        super::preferences::with_update_source(self, |d| d.open = false);
+        if i==6 {self.fetch_cards()}
+        self.tab=i;
+        if i==5 && self.prefs.shop.catalog.is_null(){self.fetch(cx)}
+        self.scroll=ScrollHandle::new();
+        self.glide=Default::default();
+        self.thumb_drag=None;
+        self.start=Instant::now();
+    }
+    pub(super) fn settings(&self, mut d: Div, win:&mut Window, cx: &mut Context<Self>) -> Div {
+        let size=win.viewport_size();
+        let height=f32::from(size.height);
+        let left=0.;
+        let top=84.;
+        let footer=height-56.;
+        let viewport=(footer-top).max(1.);
+        d=d.child(at(left+16.,top-32.,508.,32.).flex().items_center()
+            .child(strong(label(navigation::title(self.tab),20.,INK))));
         if !self.state.themes.is_empty() {
             d = d.on_drop(cx.listener(|s, drop: &ExternalPaths, _, cx| {
                 let paths = Self::paths(drop);
@@ -637,341 +607,30 @@ impl Ui {
                 }
             }));
         }
-        d = d.child(at(0., 79., 560., 1.).bg(rgb(EDGE)));
-        for (i, ((x, width), t)) in tab_positions.into_iter().zip(tab_labels).enumerate() {
-            if i == self.tab {
-                d = d.child(at(x, 77., width, 2.).bg(rgb(TEAL)))
-            }
-            d = d.child(click(
-                txt(
-                    x,
-                    59.,
-                    width,
-                    t,
-                    tab_size,
-                    if i == self.tab { INK } else { SUB },
-                )
-                .when(i == self.tab, |s| s.font_weight(FontWeight::SEMIBOLD)),
-                950 + i,
-                cx,
-                move |s, _, cx| {
-                    s.flush_fields(cx);
-                    s.prefs.shop.fields.open = None;
-                    s.prefs.hardware.open=None;
-                    s.prefs.network.picking=false;
-                    s.prefs.general.targets.open=false;
-                    s.language_open=None;
-                    super::preferences::with_update_source(s, |d| d.open = false);
-                    if i==6{s.fetch_cards()}
-                    s.tab = i;
-                    if i == 5 && s.prefs.shop.catalog.is_null() {
-                        s.fetch(cx)
-                    }
-                    s.scroll = ScrollHandle::new();
-                    s.glide = Default::default();
-                    s.start = Instant::now()
-                },
-            ))
-        }
-        let dy = self.theme_extra() + 32.;
-        let show_float = self.prefs.installed["modules"].as_array()
-            .map_or(self.demo, |list| list.iter().any(|v| v == "dragfloat"));
-        let finder_y = 806. + dy + if show_float { 144. } else { 0. };
-        let mut cards = div().relative().w_full().h(px(812. + dy + if show_float { 144. } else { 0. } + 114.));
-        for (y, h, t) in [
-            (16., 109., L::t("set.name")),
-            (135., 65., L::t("set.folder")),
-            (290., 58., L::t("set.language")),
-            (460. + dy, 60., L::t("set.hubIcon")),
-            (530. + dy, 65., L::t("set.trayIcon")),
-        ] {
-            cards = cards
-                .child(panel(16., y, 520., h, 8., CARD))
-                .child(strong(txt(
-                    31.,
-                    y + if h == 60. || h == 58. { 29. } else { 24. },
-                    318.,
-                    t,
-                    13.,
-                    INK,
-                )))
-        }
-        let change_label = L::t("main.change");
-        let change_w = 55f32.max(measure_text(cx, &change_label, 12., FontWeight::NORMAL) + 14.);
-        let change_x = 521. - change_w;
-        let folder_w = (change_x - 39.).clamp(80., 380.);
-        let tray_hint = L::t("set.trayIconHint");
-        let tray_hint_w = measure_text(cx, &tray_hint, 12., FontWeight::NORMAL);
-        let tray_hint_el = if tray_hint_w <= 395. {
-            txt(31., 572. + dy, 395., tray_hint.clone(), 12., SUB)
-        } else {
-            // The English and other translations are much longer than the
-            // Chinese hint; wrap them in the space below the title sidebar.
-            at(31., 566. + dy, 392., 26.)
-                .overflow_hidden()
-                .text_size(px(11.))
-                .line_height(px(13.))
-                .text_color(rgb(SUB))
-                .child(tray_hint.clone())
-        };
-        cards = cards
-            .child(txt(
-                31.,
-                59.,
-                500.,
-                L::t("set.nameHint"),
-                12.,
-                SUB,
-            ))
-            .child(self.field(31., 74., 490., 36., field_hint("set.name"), cx))
-            .child(txt(31., 178., folder_w, self.folder.clone(), 12., SUB))
-            .child(click(
-                lbutton(change_x, 152., change_w, 30., change_label, false),
-                931,
-                cx,
-                |s, w, cx| {
-                    let dialog = rfd::AsyncFileDialog::new().set_directory(&s.folder);
-                    pick_path(w, cx, dialog, true, |s, path, _| {
-                        s.folder = path.to_string_lossy().into_owned();
-                    });
-                },
-            ))
-            .child(panel(16., 210., 520., 70., 8., CARD))
-            .child(strong(txt(31., 230., 400., L::t("set.sortReceivedFiles"), 13., INK)))
-            .child(click(toggle(483., 220., self.sort), 50, cx, |s, _, _| {
-                s.sort = !s.sort
-            }))
-            .child(
-                txt(
-                    31.,
-                    260.,
-                    348.,
-                    nekodrop_core::l10n::L::t("set.sortFolderLanguage"),
-                    11.,
-                    SUB,
-                )
-                .opacity(if self.sort { 1. } else { 0.45 }),
-            )
-            .child(click(
-                panel(
-                    391.,
-                    248.,
-                    130.,
-                    24.,
-                    6.,
-                    if self.language_open == Some(1) { TINT } else { BG },
-                )
-                .opacity(if self.sort { 1. } else { 0.45 })
-                .child(txt(10., 12., 102., language_label(&self.sort_language), 12., INK))
-                .child(icon(115., 12., "\u{e70d}", 8., SUB)),
-                961,
-                cx,
-                |s, _, _| {
-                    if s.sort {
-                        s.language_open = if s.language_open == Some(1) { None } else { Some(1) }
-                    }
-                },
-            ))
-            .child(click(
-                panel(
-                    391.,
-                    305.,
-                    130.,
-                    28.,
-                    6.,
-                    if self.language_open == Some(0) { TINT } else { BG },
-                )
-                .child(txt(10., 14., 102., language_label(&self.language), 12., INK))
-                .child(icon(115., 14., "\u{e70d}", 8., SUB)),
-                960,
-                cx,
-                |s, _, _| {
-                    s.language_open = if s.language_open == Some(0) { None } else { Some(0) }
-                },
-            ))
-            .child(tray_hint_el);
-        if self.tab == 0 {
-            cards = self.launch_controls(self.theme_controls(cards, cx),605.+dy,cx);
-        }
-        // Segment labels ("Automatic", "One colour", ...) are wider than the
-        // Chinese ones. Grow the segment panels leftwards from the original
-        // right edge (521) while keeping the Chinese geometry as minimums.
-        let hub_labels: Vec<String> = ["set.hubIcon.auto", "set.hubIcon.desktop", "set.hubIcon.laptop"]
-            .iter()
-            .map(|key| L::t(key))
-            .collect();
-        let hub_min = [40f32, 64., 66.];
-        let mut hub_size = 12.;
-        let mut hub_widths = Vec::new();
-        let mut hub_panel_w = 182.;
-        for size in [12., 11., 10., 9.] {
-            hub_size = size;
-            hub_widths = hub_labels
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let icon_inset = if matches!(i, 1 | 2) { 21. } else { 0. };
-                    hub_min[i].max(measure_text(cx, t, size, FontWeight::NORMAL) + icon_inset + 4.)
-                })
-                .collect();
-            hub_panel_w =
-                (3. + hub_widths.iter().sum::<f32>() + 3. * 2. + 3.).max(182.);
-            if hub_panel_w <= 361. {
-                break;
-            }
-        }
-        let hub_panel_x = 521. - hub_panel_w;
-        let tray_labels: Vec<String> = ["set.trayIcon.colour", "set.trayIcon.mono"]
-            .iter()
-            .map(|key| L::t(key))
-            .collect();
-        let tray_widths: Vec<f32> = tray_labels
-            .iter()
-            .map(|t| 40f32.max(measure_text(cx, t, 12., FontWeight::NORMAL) + 6.))
-            .collect();
-        let tray_panel_w = (3. + tray_widths.iter().sum::<f32>() + 3.).max(86.);
-        let tray_panel_x = 521. - tray_panel_w;
-        cards = cards
-            .child(panel(hub_panel_x, 475. + dy, hub_panel_w, 30., 8., CARD))
-            .child(panel(tray_panel_x, 548. + dy, tray_panel_w, 30., 8., CARD));
-        let mut options: Vec<(f32, f32, String, f32, f32)> = Vec::new();
-        let mut segment_x = hub_panel_x + 3.;
-        for (i, t) in hub_labels.into_iter().enumerate() {
-            options.push((segment_x, 478. + dy, t, hub_widths[i], hub_size));
-            segment_x += hub_widths[i] + 3.;
-        }
-        let mut segment_x = tray_panel_x + 3.;
-        for (i, t) in tray_labels.into_iter().enumerate() {
-            options.push((segment_x, 551. + dy, t, tray_widths[i], 12.));
-            segment_x += tray_widths[i];
-        }
-        for (i, (x, y, t, w, size)) in options.into_iter().enumerate() {
-            let sel = if i < 3 {
-                self.hub == i
-            } else {
-                self.tray == i - 3
-            };
-            cards = cards.child(click(
-                at(x, y, w, 24.)
-                    .rounded(px(6.))
-                    .when(sel, |s| s.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD))
-                    .child(if matches!(i, 1 | 2) {
-                        let c = if sel { TEAL } else { SUB };
-                        div()
-                            .child(icon(
-                                11.,
-                                12.,
-                                if i == 1 { "\u{e7f4}" } else { "\u{e7f8}" },
-                                12.,
-                                c,
-                            ))
-                            .child(txt(21., 12., w - 21., t, size, c))
-                    } else {
-                        center(w / 2., 12., w, t, size, if sel { TEAL } else { SUB })
-                    }),
-                80 + i,
-                cx,
-                move |s, _, _| if i < 3 { s.hub = i } else { s.tray = i - 3 },
-            ))
-        }
-        if self.tab != 0 {
-            cards = self.section(cx)
-        } else if show_float {
-            use nekodrop_core::l10n::L;
-            let y = 806. + dy;
-            let enabled = self.options.get(13) == Some(&true);
-            let edge = self.float_choice.unwrap_or_else(|| match self.state.float_dock.as_str() {
-                "custom" => "custom", "left" => "left", "top" => "top", "bottom" => "bottom", _ => "right",
-            });
-            let desc = |y, w, key| at(15., y, w, 39.).text_color(rgb(SUB))
-                .text_size(px(11.)).line_height(px(16.)).child(L::t(key));
-            let mut row = at(0., 68., 520., 64.)
-                .child(strong(txt(15., 12., 248., L::t("set.dragFloatDock"), 12., INK)))
-                .child(desc(24., 247., "set.dragFloatDockHint"))
-                .child(panel(272., 12., 233., 30., 8., CARD));
-            for (i, side) in ["right", "left", "top", "bottom"].into_iter().enumerate() {
-                let sel = edge == side;
-                let b = at(275. + i as f32 * 57., 15., 56., 24.).rounded(px(6.))
-                    .when(sel, |b| b.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD))
-                    .child(center(28.,12.,56.,L::t(&format!("set.dragFloatDock.{side}")),12.,if sel { TEAL } else { SUB }));
-                row = if enabled { row.child(click(b, 86500 + i, cx, move |s,_,_| s.float_choice = Some(side))) }
-                    else { row.child(b) };
-            }
-            cards = cards.child(panel(16., y, 520., 134., 8., CARD)
-                .child(strong(txt(15., 21., 425., L::t("set.dragFloat"), 13., INK)))
-                .child(desc(34., 439., "set.dragFloatHint"))
-                .child(row.opacity(if enabled {1.} else {0.45})))
-                .child(self.switch(13,y+16.,cx));
-        }
-        if self.tab == 0 {
-            use nekodrop_core::l10n::L;
-            cards = cards
-                .child(panel(16., finder_y, 520., 104., 8., CARD))
-                .child(strong(txt(31., finder_y + 26., 400., L::t("set.finderLook"), 13., INK)))
-                .child(
-                    at(31., finder_y + 40., 420., 56.)
-                        .overflow_hidden()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(rgb(SUB))
-                        .child(L::t("set.finderLookHint")),
-                )
-                .child(click(
-                    toggle(483., finder_y + 16., self.finder_look),
-                    87,
-                    cx,
-                    move |s, _, _| s.finder_look = !s.finder_look,
-                ));
-        }
-        if self.tab==0 {
-            cards=self.target_card(cards,finder_y + 114.,cx);
-        }
+        let (cards,anchors)=if self.tab==0 {self.general_page(cx)}else{(self.section(cx),[0.;2])};
+        let root=d;
+        let mut d=at(left,0.,forms::WIDTH,height);
         let pending = self.tab == 4 && self.pending_modules().is_some();
         let cancel_label = if pending { L::t("store.discard") } else { L::t("set.cancel") };
         let save_label = if pending { L::t("store.apply") } else { L::t("set.save") };
-        let save_w = 57f32.max(measure_text(cx, &save_label, 12., FontWeight::SEMIBOLD) + 14.);
-        let cancel_w = 58f32.max(measure_text(cx, &cancel_label, 12., FontWeight::NORMAL) + 14.);
-        let save_x = 545. - save_w;
+        let save_w = 80f32.max(measure_text(cx, &save_label, 12., FontWeight::SEMIBOLD) + 14.);
+        let cancel_w = 80f32.max(measure_text(cx, &cancel_label, 12., FontWeight::NORMAL) + 14.);
+        let save_x = 536. - save_w;
         let cancel_x = save_x - 8. - cancel_w;
         let footer_msg_w = (cancel_x - 24.).max(120.);
-        let admin_h = if self.tab == 0 { admin_hint_height() } else { 0. };
-        if admin_h > 0. {
-            use nekodrop_core::l10n::L;
-            let inner_h = 812. + dy + if show_float { 144. } else { 0. } + 114.;
-            cards = div()
-                .relative()
-                .w_full()
-                .h(px(inner_h + admin_h))
-                .child(panel(16., 16., 520., admin_h, 8., CARD))
-                .child(icon(31., 33., "\u{e7ba}", 14., 0xd08010))
-                .child(
-                    at(55., 26., 466., admin_h - 20.)
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(rgb(SUB))
-                        .child(L::t("set.adminDrag")),
-                )
-                .child(at(0., admin_h, 560., inner_h).child(cards));
-        }
         let overflow=f32::from(self.scroll.max_offset().height);
-        let thumb=(584.*584./(584.+overflow)).max(28.);
+        let thumb=(viewport*viewport/(viewport+overflow)).max(28.);
         d = d.child(
-            at(0., 80., 560., 584.)
+            at(0., top, forms::WIDTH, viewport)
                 .id("cards")
                 .track_scroll(&self.scroll)
                 .overflow_y_scroll()
                 .child(cards.on_scroll_wheel(cx.listener(Self::wheel))),
         )
-        .child(self.scrollbar(553., 5., 80., 584., thumb, cx))
-        .child(
-            at(0., 664., 560., 56.)
-                .bg(rgb(CARD))
-                .border_t_1()
-                .border_color(rgb(EDGE)),
-        )
-        .child(txt(16., 692., footer_msg_w, self.prefs.message.clone(), 12., SUB))
+        .child(self.scrollbar(546., 5., top, viewport, thumb, cx))
+        .child(txt(16., footer+28., footer_msg_w, self.prefs.message.clone(), 12., SUB))
         .child(click(
-            lbutton(cancel_x, 675., cancel_w, 35., cancel_label, false),
+            button(cancel_x, footer+12., cancel_w, 32., cancel_label, false),
             40,
             cx,
             |s, w, cx| {
@@ -983,11 +642,11 @@ impl Ui {
                     return;
                 }
                 s.flush_fields(cx);
-                w.remove_window()
+                s.finish_editor(w,cx)
             },
         ))
         .child(click(
-            lbutton(save_x, 675., save_w, 35., save_label, true),
+            button(save_x, footer+12., save_w, 32., save_label, true),
             41,
             cx,
             |s, w, cx| {
@@ -1003,30 +662,28 @@ impl Ui {
         ));
         if self.tab == 0 {
             if let Some(which) = self.language_open {
-                d = self.language_overlay(d, which, cx);
+                d = self.language_overlay(d, which, anchors[which as usize]+top, height, cx);
             }
         }
-        d
+        root.child(d)
     }
 
     /// 语言下拉面板：挂在设置窗口根节点上，避免被滚动视口裁剪，
     /// 同时保证它画在页脚和其它卡片之上。
-    fn language_overlay(&self, d: Div, which: u8, cx: &mut Context<Self>) -> Div {
+    fn language_overlay(&self, d: Div, which: u8, anchor:f32, height:f32, cx: &mut Context<Self>) -> Div {
         let choices = locale_choices();
         let scroll = f32::from(self.scroll.offset().y);
-        let trigger_top = 80. + if which == 0 { 305. } else { 248. } + admin_hint_height() + scroll;
-        let h = 8. + choices.len() as f32 * 28.;
-        let mut y = trigger_top + if which == 0 { 28. } else { 24. } + 4.;
-        if y + h > 716. {
-            y = (trigger_top - h - 4.).max(44.);
-        }
+        let trigger_top = anchor+scroll;
+        let h = (8.+choices.len() as f32*28.).min((height-56.).max(40.));
+        let below=trigger_top+36.;
+        let y=if below+h<=height-4. {below}else{(trigger_top-h-4.).max(44.)};
         let current = if which == 0 {
             &self.language
         } else {
             &self.sort_language
         };
         let selected = choices.iter().position(|(c, _)| c == current).unwrap_or(0);
-        let mut menu = panel(361., y, 160., h, 6., CARD).shadow_md().occlude();
+        let mut menu = panel(360., y, 160., h, 6., CARD).shadow_md().occlude().id("locale-menu").overflow_y_scroll();
         for (i, (code, name)) in choices.into_iter().enumerate() {
             let sel = i == selected;
             let mut row = at(4., 4. + i as f32 * 28., 152., 28.).rounded(px(5.));
@@ -1046,7 +703,7 @@ impl Ui {
             let text = if sel { strong(text) } else { text };
             menu = menu.child(entry.child(text));
         }
-        let scrim = at(0., 0., 560., 720.).occlude().on_mouse_down(
+        let scrim = at(0., 0., forms::WIDTH, height).occlude().on_mouse_down(
             MouseButton::Left,
             cx.listener(|s, _, _, cx| {
                 s.language_open = None;
@@ -1056,39 +713,22 @@ impl Ui {
         d.child(scrim).child(menu)
     }
 }
-/// Localized variant of `button`: the label is any `SharedString`.
-fn lbutton(
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    t: impl Into<SharedString>,
-    primary: bool,
-) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { skin::DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center()
-    .child(
-        label(t, 12., if primary { ON_ACCENT } else { INK })
-            .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
-}
 
-pub(super) fn toggle(x: f32, y: f32, on: bool) -> Div {
-    panel(x, y, 38., 20., 10., if on { TEAL } else { CARD }).child(
-        at(if on { 20. } else { 3. }, 3., 12., 12.)
-            .rounded_full()
-            .bg(rgb(if on { ON_ACCENT } else { SUB })),
-    )
+// Render under the caller's stable control id. Each switch can reverse
+// direction in place without keeping a timer alive after the thumb settles.
+#[derive(IntoElement)]
+struct Thumb { on:bool, still:bool }
+impl RenderOnce for Thumb {
+    fn render(self,w:&mut Window,cx:&mut App)->impl IntoElement{
+        let t=motion::slide(w,cx,"switch-position",if self.on{1.}else{0.},self.still);
+        at(3.+17.*t,3.,12.,12.).rounded_full()
+            .bg(rgb(if self.on{ON_ACCENT}else{SUB}))
+    }
+}
+pub(super) fn toggle(x:f32,y:f32,on:bool,still:bool)->Div{
+    panel(x,y,38.,20.,10.,if on{TEAL}else{CARD})
+        .border_color(rgb(if on{TEAL}else{EDGE}))
+        .child(Thumb{on,still})
 }
 
 #[cfg(test)]

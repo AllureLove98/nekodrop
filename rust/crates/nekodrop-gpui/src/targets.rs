@@ -90,32 +90,18 @@ impl Ui {
             mta_on: on(5),
             ..Default::default()
         };
-        let mut row = 116.;
-        let mut content = div()
-            .child(strong(txt(
-                15.,
-                23.,
-                380.,
-                L::t("set.defaultDevices"),
-                13.,
-                INK,
-            )))
-            .child(
-                at(15., 35., 490., 37.)
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(rgb(SUB))
-                    .child(L::t("set.defaultDevicesHint")),
-            );
-        if list.is_empty() {
-            content = content.child(
-                at(15., 117., 490., 35.)
-                    .text_size(px(11.))
-                    .line_height(px(15.))
-                    .text_color(rgb(SUB))
-                    .child(L::t("def.empty")),
-            );
-            row += 34.;
+        let hint=L::t("set.defaultDevicesHint");
+        let detail=forms::height(cx,&hint,488.);
+        let pick_y=44.+detail;
+        let mut row=pick_y+44.;
+        let mut content=div()
+            .child(strong(txt(15.,23.,380.,L::t("set.defaultDevices"),13.,INK)))
+            .child(forms::note(15.,35.,488.,detail,hint));
+        if list.is_empty(){
+            let text=L::t("def.empty");
+            let h=forms::height(cx,&text,488.);
+            content=content.child(forms::note(15.,row,488.,h,text));
+            row+=h+4.;
         } else {
             let all = list.clone();
             content = content.child(click(
@@ -147,7 +133,7 @@ impl Ui {
             content = content.child(item);
             row += h + 6.;
         }
-        let select = panel(15., 77., 416., 29., skin::button_radius(), skin::DIALOG)
+        let select = panel(15.,pick_y,416.,32., skin::button_radius(), skin::DIALOG)
             .child(txt(
                 10.,
                 14.,
@@ -158,7 +144,7 @@ impl Ui {
                 INK,
             ))
             .child(icon(398., 14., "\u{e70d}", 9., SUB));
-        let add = panel(439., 77., 66., 29., skin::button_radius(), skin::DIALOG).child(center(
+        let add = panel(439.,pick_y,66.,32., skin::button_radius(), skin::DIALOG).child(center(
             33.,
             14.,
             64.,
@@ -178,10 +164,10 @@ impl Ui {
                 }));
             if draft.open {
                 let h = nearby.len().min(5) as f32 * 30. + 8.;
-                let top = if y + 77. + f32::from(self.scroll.offset().y) > h {
-                    74. - h
+                let top = if y + pick_y + f32::from(self.scroll.offset().y) > h {
+                    pick_y-4.-h
                 } else {
-                    109.
+                    pick_y+36.
                 };
                 let mut menu = panel(15., top, 416., h, 6., CARD)
                     .shadow_md()

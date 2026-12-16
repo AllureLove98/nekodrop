@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 use radar::{arc, disc, node, pointer};
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(x, y, w, h, skin::button_radius().min(h / 2.), if primary { TEAL } else { skin::DIALOG })
-        .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-        .flex()
-        .items_center()
-        .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-        )
-}
 fn default_badge(x:f32,y:f32)->Div{
     disc(x,y,8.,TEAL).border(px(1.5)).border_color(rgb(BG)).child(icon(6.5,6.5,"\u{e735}",8.,ON_ACCENT))
 }
-fn field<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
+pub(super) fn field<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
+pub(super) fn peer_status(peer: &serde_json::Value) -> &str {
+    let ask=&peer["ask"];
+    if peer["confirmCancel"]==true { "再次点击取消" }
+    else if !field(ask,"id").is_empty() {
+        field(ask,if ask["receiving"]==true {"status"}else{"wants"})
+    }else{
+        let status=field(peer,"status");
+        if status.is_empty(){field(peer,"protocolLabel")}else{status}
+    }
+}
+
 // Place side offers outside the central computer's 80px exclusion zone.
 fn offer_span(w:f32, h:f32, x:f32, top:f32, height:f32, wide:bool) -> (f32,f32) {
     let mid = w * 0.5;
@@ -84,12 +87,11 @@ impl Ui {
         let radar = self.mode == 0 && n <= 8;
         let grid = self.mode == 2;
         let mut list = div().relative().w(px(w)).h(px(if grid {
-            n.div_ceil(2) as f32 * 150. + 12.
+            n.div_ceil(2) as f32*156.-12.
         } else {
-            n as f32 * 66. + 12.
+            n as f32*72.-12.
         }));
         let mut bubbles = vec![];
-        let mut rx = None;
         for (i, p) in peers.iter().enumerate() {
             let id = field(p, "id");
             let ask = &p["ask"];
@@ -103,7 +105,8 @@ impl Ui {
                 "tablet" => "\u{e70a}",
                 _ => "\u{e8ea}",
             };
-            let done = p["state"] == "sent";
+            let receiving = incoming && !waiting;
+            let done = !incoming && p["state"] == "sent";
             let busy = p["busy"] == true;
             let color = if done {
                 GREEN
@@ -120,72 +123,56 @@ impl Ui {
             };
             let track = self.tracks.get(id);
             let animated = !self.still;
+            let hover=track.map_or(0.,|p|p.highlight(!animated));
             let age = track.map_or(1., |t| t.born.elapsed().as_secs_f32());
             let offer = track.map_or(1., |t| t.offer.elapsed().as_secs_f32());
             let enter = if animated {
-                motion::ease(age / 0.4)
+                motion::ease(age / 0.2)
             } else {
                 1.
             };
             let fade = if animated {
-                motion::ease(offer / 0.26)
+                motion::ease(offer / 0.2)
             } else {
                 1.
             };
-            let progress = track.map_or(0., |t| t.value(false, !animated));
-            if incoming && !waiting && rx.is_none() {
-                rx = Some((
-                    track.map_or(0., |t| t.value(true, !animated)),
-                    if animated { offer } else { 0. },
-                ))
-            }
-            let status = if p["confirmCancel"] == true {
-                "再次点击取消"
-            } else if incoming {
-                field(ask, if waiting { "wants" } else { "status" })
-            } else {
-                let status = field(p, "status");
-                if status.is_empty() { field(p, "protocolLabel") } else { status }
-            }
-            .to_owned();
+            let progress = track.map_or(0., |t| t.value(receiving, !animated));
+            let status=peer_status(p).to_owned();
             if animated
-                && win.is_window_active()
                 && ((radar
-                    && (waiting
-                        || busy && progress <= 0.
-                        || rx.is_some_and(|(p, _)| p <= 0.)
-                        || age < 0.4))
+                    && (waiting && offer < 2.4
+                        || win.is_window_active() && (busy || receiving) && progress <= 0.
+                        || age < 0.2))
                     || track.is_some_and(motion::Peer::moving))
             {
                 win.request_animation_frame()
             }
             if radar {
                 let (dx, dy) = track.map_or_else(|| node(i, n, r), |t| t.position(r, self.still));
-                let dx = dx
-                    - if self.page == Main && w > 384. {
-                        4.
-                    } else {
-                        0.
-                    };
+                let dx = dx * super::radar::peer_x_scale(w,r,n);
+                let label_width=super::radar::caption_width(dx,w,n);
                 let (x, y) = (w / 2. + dx, h / 2. + dy);
                 let t = if done && animated {
                     track.map_or(1., |p| p.completed.elapsed().as_secs_f32())
                 } else {
                     1.
                 };
-                let scale = (0.8 + 0.2 * enter)
+                let scale = (0.9 + 0.1 * enter)
                     * track.map_or(1., |p| p.grow(!animated))
                     * motion::peer_pop(t);
                 let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true {
                     0.45
                 } else {
-                    if animated { (age / 0.25).min(1.) } else { 1. }
+                    if animated { (age / 0.2).min(1.) } else { 1. }
                 });
+                if hover>0. && !waiting {
+                    item=item.child(disc(56.,29.,31.*scale,TINT).opacity(hover));
+                }
                 if waiting {
                     item = item.child(disc(
                         56.,
                         29.,
-                        32.5 * if animated { motion::breathe(offer) } else { 1. },
+                        32.5 * if animated && offer<2.4 { motion::breathe(offer) } else { 0.94 },
                         0xe0eceb,
                     ))
                 }
@@ -221,11 +208,11 @@ impl Ui {
                     } else {
                         1.
                     }))
-                    .child(strong(center(56., 66., 112., name, 12., INK)));
+                    .child(center(56., 67., label_width.min(124.), name, 12.5, INK).font_weight(FontWeight::MEDIUM));
                 if !waiting {
-                    item = item.child(center(56., 83., 128., status, 11., color))
+                    item = item.child(numeric(center(56., 85., label_width, status, 11.5, color)))
                 }
-                if busy && !done {
+                if receiving || busy && !done {
                     item = item.child(super::radar::ring(
                         56.,
                         29.,
@@ -237,17 +224,17 @@ impl Ui {
                 if p["isDefault"]==true {item=item.child(default_badge(56.+19.*scale,29.-19.*scale));}
                 d = d.child(self.device(item, i, p, cx));
                 if waiting {
-                    let k = 0.85 + 0.15 * fade;
+                    let k = 0.93 + 0.07 * fade;
                     let alpha = if animated { (offer / 0.2).min(1.) } else { 1. };
                     let text = field(ask, "wants");
                     let wide = text.chars().count() > 11;
                     let bh = if wide { 94. } else { 70. };
                     let below = y < bh + if self.page == Main { 55. } else { 35. };
-                    let top = if below { y + 59. } else { y - 36. - bh };
+                    let top = if below { y + 55. } else { y - 36. - bh };
                     let (left, bw) = offer_span(w, h, x, top, bh, wide);
                     // With a single sender, point sideways at the avatar instead
                     // of letting the tail float over an empty part of the orbit.
-                    let side = n == 1 && x + 39. + bw <= w - 5.;
+                    let side = (n == 1 || (dx.abs()<1. && dy<0.)) && x + 39. + bw <= w - 5.;
                     let left = if side { x + 39. } else { left + bw * (1. - k) * 0.5 };
                     let top = if side {
                         (y - bh * k * 0.5).max(30.)
@@ -268,8 +255,8 @@ impl Ui {
                             .overflow_hidden()
                             .text_center()
                             .text_color(rgb(INK))
-                            .text_size(px(11. * k))
-                            .line_height(px(15. * k))
+                            .text_size(px(12. * k))
+                            .line_height(px(17. * k))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(text.to_string()),
                         )
@@ -304,54 +291,57 @@ impl Ui {
             } else {
                 let (x, y, width, height) = if grid {
                     (
-                        10. + (i % 2) as f32 * w / 2.,
-                        10. + (i / 2) as f32 * 150.,
-                        w / 2. - 20.,
-                        142.,
+                        (i%2) as f32*(w+12.)/2.,
+                        (i/2) as f32*156.,
+                        (w-12.)/2.,
+                        144.,
                     )
                 } else {
-                    (10., 10. + i as f32 * 66., w - 20., 58.)
+                    (0.,i as f32*72.,w,60.)
                 };
-                let mut row = panel(x, y, width, height, 8., if waiting { TINT } else { CARD })
+                let mut row = panel(x, y + 4.*(1.-enter), width, height, 8., if waiting { TINT } else { CARD })
                     .border_color(rgb(if waiting { TEAL } else { EDGE }))
                     .opacity(enter);
+                if hover>0. && !waiting {
+                    row=row.child(at(0.,0.,width-2.,height-2.).rounded(px(7.)).bg(rgb(TINT)).opacity(hover*0.6));
+                }
                 let a = if grid { width / 2. } else { 30. };
                 row = row
-                    .child(disc(a, 29., 18., TINT))
-                    .child(icon(a, 29., glyph, 14., TEAL));
+                    .child(disc(a, 29., 18.*(0.9+0.1*enter), TINT))
+                    .child(icon(a, 29., glyph, 15.*(0.9+0.1*enter), TEAL));
                 if grid {
                     if p["isDefault"]==true {row=row.child(default_badge(a+13.,16.));}
                     row = row
                         .child(strong(center(a, 62., width, name, 13., INK)))
-                        .child(center(a, 81., width, status, 11., color))
+                        .child(numeric(center(a, 82., width-8., status, 12., color)))
                 } else {
                     let pinned=p["isDefault"]==true;
                     let mut title=at(60.,8.,width-184.,22.).flex().items_center().gap(px(5.)).overflow_hidden();
-                    if pinned {title=title.child(div().font_family("Segoe Fluent Icons").child(label("\u{e735}",11.,TEAL)));}
+                    if pinned {title=title.child(div().font_family(icon_face()).child(label("\u{e735}",11.,TEAL)));}
                     title=title.child(label(name,13.,INK).font_weight(FontWeight::SEMIBOLD).truncate());
                     if pinned {title=title.child(div().flex_none().px(px(5.)).rounded(px(4.)).bg(rgb(TINT)).child(label(nekodrop_core::l10n::L::t("def.badge"),10.,TEAL)));}
                     row = row
                         .child(title)
-                        .child(txt(
+                        .child(numeric(txt(
                             60.,
-                            37.,
+                            39.,
                             width - 184.,
                             if status.is_empty() {
                                 field(p, "protocolLabel").into()
                             } else {
                                 status
                             },
-                            11.,
+                            12.,
                             color,
-                        ))
+                        )))
                 }
-                let by = if grid { 101. } else { 15. };
+                let by = if grid { 102. } else { 16. };
                 let action_x = if grid { (width - 106.) / 2. } else { width - 118. };
                 if waiting {
                     row = row
                         .child(self.answer(i, rid, true, action_x, by, 48., 1., cx))
                         .child(self.answer(i, rid, false, action_x + 56., by, 50., 1., cx))
-                } else if busy {
+                } else if receiving || busy {
                     row = row.child(
                         at(if grid { a - 48. } else { width - 110. }, by + 10., 96., 6.)
                             .bg(rgb(EDGE))
@@ -362,7 +352,7 @@ impl Ui {
                     row = row.child(icon(if grid { a } else { width - 36. },
                         by + 12., "\u{e73e}", 15., GREEN))
                 } else if !incoming {
-                    row = row.child(label_button(
+                    row = row.child(button(
                         if grid { a - 32. } else { width - 75. }, by, 64., 26.,
                         nekodrop_core::l10n::L::t("dev.send"), false,
                     ))
@@ -375,21 +365,13 @@ impl Ui {
             }
         }
         if !radar {
-            return at(0., 0., w, h).child(
+            return d.child(
                 at(0., 0., w, h)
                     .id("peers")
                     .track_scroll(&self.peers)
                     .overflow_y_scroll()
                     .child(list.on_scroll_wheel(cx.listener(Self::wheel_peer))),
             );
-        }
-        if let Some((share, t)) = rx.filter(|_| {
-            !self
-                .state
-                .stored
-                .is_some_and(|at| at.elapsed().as_secs_f32() < 3.)
-        }) {
-            d = d.child(super::radar::ring(w / 2., h / 2., 32.5, share, t))
         }
         d.children(bubbles)
     }

@@ -11,7 +11,7 @@ fn items(v: &Value) -> &[Value] {
 fn command(plugin: &str, source: &str, action: &Value, peer: Option<&str>) -> Value {
     json!({"pluginId":plugin,"source":source,"actionId":action["id"],"peerId":peer})
 }
-struct BarTip(String);
+pub(super) struct BarTip(pub(super) String);
 impl Render for BarTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -72,6 +72,7 @@ impl Ui {
         root: Div,
         top: f32,
         height: f32,
+        column: f32,
         cx: &mut Context<Self>,
     ) -> (Div, f32) {
         if self.state.bars.is_empty() {
@@ -87,12 +88,12 @@ impl Ui {
                 "error" => RED,
                 _ => SUB,
             };
-            let mut row = at(0., i as f32 * 43., 420., 43.)
+            let mut row = at(0., i as f32 * 43., column, 43.)
                 .bg(rgb(CARD))
                 .border_b_1()
                 .border_color(rgb(EDGE))
                 .child(radar::disc(19.5, 21., 3.5, color));
-            let mut x = 404.;
+            let mut x = column - 16.;
             for (j, a) in items(&bar["actions"]).iter().enumerate().rev() {
                 let name = string(a, "label");
                 let w = width(name);
@@ -134,7 +135,7 @@ impl Ui {
         }
         (
             root.child(
-                at(0., top, 420., h)
+                at(0., top, column, h)
                     .id("plugin-bars")
                     .overflow_y_scroll()
                     .child(list),
@@ -246,7 +247,7 @@ impl Render for Prompt {
             .relative()
             .size_full()
             .bg(material::background(w, cx))
-            .font_family("Segoe UI Variable Text")
+            .font_family(ui_face())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 // Escape closes without an answer. Enter is the default button, which
@@ -315,7 +316,7 @@ impl Render for Prompt {
         d = d
             .child(click(
                 at(18., 254., 404., 30.)
-                    .child(pages::toggle(0., 5., self.block))
+                    .child(pages::toggle(0., 5., self.block,!motion::enabled()))
                     .child(txt(
                         47.,
                         15.,

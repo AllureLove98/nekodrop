@@ -20,14 +20,6 @@ const KEYS: [&str; 14] = [
     "AutoCopyReceivedText",
     "DragFloatWindow",
 ];
-fn copy(x: f32, y: f32, w: f32, h: f32, t: String) -> Div {
-    at(x, y, w, h)
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(rgb(SUB))
-        .child(t)
-}
-
 /// Wrapped-text height estimate for the GPUI `Div` rows: CJK glyphs are about
 /// one em wide, Latin about 0.55 em. Used to grow fixed description boxes when
 /// another locale's text needs more lines than the Chinese original.
@@ -51,25 +43,6 @@ pub(super) fn text_height(t: &str, w: f32, size: f32, line: f32) -> f32 {
     lines as f32 * line
 }
 
-/// `&'static str` view of an l10n string for helpers whose signatures still
-/// take `&'static str` (e.g. `button`, `xiaomi_card`). One allocation per
-/// (key, locale), so rendering does not leak on every frame.
-fn static_t(key: &'static str) -> &'static str {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<(&'static str, &'static str), &'static str>>> = OnceLock::new();
-    let code = L::code();
-    let mut cache = CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = cache.get(&(key, code)) {
-        return v;
-    }
-    let leaked: &'static str = Box::leak(L::t(key).into_boxed_str());
-    cache.insert((key, code), leaked);
-    leaked
-}
 impl Ui {
     pub fn save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // Saving commits the recorded draft, so leave the recorder idle even
@@ -77,6 +50,9 @@ impl Ui {
         self.prefs.general.recording = false;
         let mut patch = json!({});
         self.prefs.general.patch(&self.state,&mut patch);
+        if let Some(radius)=self.prefs.general.radius {
+            if radius!=self.state.card_radius{patch["CardRadius"]=json!(radius)}
+        }
         let name = self.edit.text.trim();
         if !name.is_empty() && name != self.name && name.chars().count() <= 64 {
             patch["DeviceName"] = json!(name);
@@ -172,7 +148,8 @@ impl Ui {
             }
         }
         if (patch == json!({}) && commands.is_empty()) || self.demo {
-            w.remove_window();
+            if self.demo{self.preview_saved_geometry(cx)}
+            self.finish_editor(w,cx);
             return;
         }
         let Some(l) = self.live.clone() else { return };
@@ -196,7 +173,7 @@ impl Ui {
                             d.base = d.source.clone();
                             d.open = false;
                         });
-                        w.remove_window()
+                        ui.finish_editor(w,cx)
                     }
                     Err(e) => {
                         ui.prefs.message = e;
@@ -210,7 +187,7 @@ impl Ui {
     pub(super) fn switch(&self, index: usize, y: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.options.get(index).copied().unwrap_or(false);
         click(
-            pages::toggle(483., y, on),
+            pages::toggle(482., y, on,self.still),
             800 + index,
             cx,
             move |s, _, _| {
@@ -222,76 +199,48 @@ impl Ui {
     }
     pub fn section(&self, cx: &mut Context<Self>) -> Div {
         let mut list = div().relative().w_full().h(px(584.));
-        let card = |y, h, title| {
-            panel(16., y, 520., h, 8., CARD).child(strong(txt(14., 23., 464., title, 13., INK)))
-        };
         match self.tab {
             1 => return self.network_page(cx),
             2 => return self.apple_section(cx),
             3 => {
                 let has=|id:&str|self.prefs.installed["modules"].as_array().map_or(self.demo,|v|v.iter().any(|m|m==id));
                 let mut top=16.;
-                for (key, module, base_h, title_key, desc_key) in [
-                    (5, "mta", 82., "mta.on", "mta.onHint"),
-                    (1, "localsend", 81., "ls.on", "ls.onHint"),
-                    (2, "quickshare", 97., "qs.on", "qs.hint"),
-                    (3, "huaweishare", 97., "hw.on", "hw.hint"),
-                    (4, "xiaomi", 129., "mx.on", "mx.onHint"),
-                ] {
+                for (key,module,title_key,desc_key) in [
+                    (5,"mta","mta.on","mta.onHint"),
+                    (1,"localsend","ls.on","ls.onHint"),
+                    (2,"quickshare","qs.on","qs.hint"),
+                    (3,"huaweishare","hw.on","hw.hint"),
+                    (4,"xiaomi","mx.on","mx.onHint"),
+                ]{
                     if !has(module){continue}
-                    let title = format!("{}\u{3000} {}", L::t(title_key), L::t("aid.experimental"));
-                    let desc = L::t(desc_key);
-                    let y=top;
-                    if module=="xiaomi"{
-                        let (next,height)=self.xiaomi_card(
-                            list,
-                            y,
-                            title,
-                            desc,
-                            cx,
-                        );
-                        list=next;
-                        top+=height+10.;
+                    let title=L::t(title_key);
+                    let desc=L::t(desc_key);
+                    let badge=L::t("aid.experimental");
+                    if module=="xiaomi" {
+                        let (next,height)=self.xiaomi_card(list,top,format!("{title}  ·  {badge}"),desc,cx);
+                        list=next; top+=height+forms::GAP;
                         continue
                     }
-                    let base_h: f32 = base_h;
-                    let desc_h = text_height(&desc, 432., 12., 16.);
-                    let copy_h = desc_h.max(32.);
-                    let h: f32 = base_h.max(36. + desc_h + 8.);
-                    top+=h+10.;
-                    list = list
-                        .child(card(y, h, title))
-                        .child(copy(31., y + 36., 432., copy_h, desc))
-                        .child(self.switch(key, y + h / 2. - 10., cx));
-                    if module == "mta" {
-                        // SettingsWindow.xaml MtaBody: the BLE diagnostic card sits
-                        // directly under the MTA switch. Action::Report runs the
-                        // same 8 s scan plus save dialog; live.rs exposes no
-                        // progress/completion state, so the button is the whole
-                        // reachable UI (no fake scanning/saved text).
-                        let diag_title = L::t("mta.diagTitle");
-                        let diag_desc = L::t("mta.diagHint");
-                        let desc_h = text_height(&diag_desc, 432., 12., 16.).max(32.);
-                        let h = 36. + desc_h + 10. + 30. + 16.;
-                        let dy = top;
-                        top += h + 10.;
-                        list = list
-                            .child(card(dy, h, diag_title))
-                            .child(copy(31., dy + 36., 432., desc_h, diag_desc))
-                            .child(click(
-                                button(
-                                    31.,
-                                    dy + 36. + desc_h + 10.,
-                                    224.,
-                                    30.,
-                                    static_t("mta.diagButton"),
-                                    false,
-                                ),
-                                80600,
-                                cx,
-                                |s, _, _| s.dispatch(live::Action::Report),
-                            ));
+                    let mut protocol=forms::Group::new();
+                    let detail=forms::height(cx,&desc,432.);
+                    protocol.append(48.+detail,div()
+                        .child(at(32.,12.,432.,20.).flex().items_center().gap(px(8.))
+                            .child(strong(label(title,13.,INK)).min_w_0().truncate())
+                            .child(label(badge,11.,SUB).flex_none().px(px(6.)).rounded(px(4.)).bg(rgb(BG))))
+                        .child(forms::note(32.,36.,432.,detail,desc))
+                        .child(self.switch(key,12.,cx)));
+                    if module=="mta" {
+                        // This scan can diagnose a disabled protocol too.
+                        let hint=L::t("mta.diagHint");
+                        let h=forms::height(cx,&hint,464.);
+                        protocol.append(92.+h,div()
+                            .child(forms::rule(56.,0.))
+                            .child(txt(56.,22.,464.,L::t("mta.diagTitle"),13.,INK))
+                            .child(forms::note(56.,36.,464.,h,hint))
+                            .child(click(button(56.,44.+h,232.,32.,L::t("mta.diagButton"),false),
+                                80600,cx,|s,_,_|s.dispatch(live::Action::Report))));
                     }
+                    list=protocol.place(list,&mut top);
                 }
                 if has("relay"){
                     let (next,height)=self.relay_card(list,top,cx);
@@ -316,67 +265,28 @@ impl Ui {
             6 => return self.hardware_page(cx),
             7 => {
                 let release = self.state.update_tag.clone();
-                list = list
-                    .child(card(16., 344., format!("nekodrop {}", nekodrop_core::APP_VERSION)))
-                    .child(txt(
-                        31.,
-                        61.,
-                        290.,
-                        if self.state.update_status.is_empty() {
-                            "Windows 10 / 11 x64".to_owned()
-                        } else {
-                            self.state.update_status.clone()
-                        },
-                        12.,
-                        SUB,
-                    ))
-                    .child(click(
-                        button(
-                            330.,
-                            46.,
-                            199.,
-                            30.,
-                            if release.is_some() {
-                                static_t("update.now")
-                            } else {
-                                static_t("store.checkUpdates")
-                            },
-                            release.is_some(),
-                        ),
-                        930,
-                        cx,
-                        move |ui, _, _| ui.dispatch(live::Action::Update(release.clone())),
-                    ))
-                    .child(at(31., 80., 490., 1.).bg(rgb(EDGE)))
-                    .child(txt(31., 102., 420., "自动检查更新", 13., INK))
-                    .child(self.switch(7, 92., cx))
-                    .child(txt(31., 134., 420., "包括预览版", 13., INK))
-                    .child(self.switch(8, 124., cx))
-                    .child(copy(
-                        31.,
-                        145.,
-                        430.,
-                        68.,
-                        "只提示，不会自行安装。安装前会核对 GitHub 公布的 SHA-256。".to_owned(),
-                    ))
-                    .child(txt(31., 181., 330., "更新下载源", 13., INK))
-                    .child(copy(
-                        31.,
-                        194.,
-                        330.,
-                        68.,
-                        "自动先试 GitHub，失败再依次试镜像源。".to_owned(),
-                    ))
-                    .child(at(31., 236., 490., 1.).bg(rgb(EDGE)))
-                    .child(txt(31., 257., 430., "安装完成后自动删除安装包", 13., INK))
-                    .child(self.switch(9, 255., cx))
-                    .child(copy(
-                        31.,
-                        270.,
-                        435.,
-                        68.,
-                        "只在安装成功时删除，安装失败或中途取消时保留。".to_owned(),
-                    ));
+                let mut top=16.;
+                let mut about=forms::Group::new();
+                let status=if self.state.update_status.is_empty(){"Windows 10 / 11  ·  x64".into()}else{self.state.update_status.clone()};
+                let h=forms::height(cx,&status,268.);
+                about.append(60.+h,div()
+                    .child(radar::disc(52.,40.,20.,TINT)).child(radar::mark(52.,40.,TEAL))
+                    .child(strong(txt(84.,28.,252.,format!("nekodrop  {}",nekodrop_core::APP_VERSION),15.,INK)))
+                    .child(forms::note(84.,44.,268.,h,status))
+                    .child(click(button(360.,24.,160.,32.,L::t(if release.is_some(){"update.now"}else{"store.checkUpdates"}),release.is_some()),
+                        930,cx,move|s,_,_|s.dispatch(live::Action::Update(release.clone())))));
+                list=about.place(list,&mut top);
+                let mut checks=forms::Group::new();
+                for (i,key,hint) in [(7,"set.checkUpdates",L::t("set.updates.hint")),(8,"set.previewUpdates",String::new())]{
+                    let cy=checks.row(cx,L::t(key),hint,40.,false);
+                    checks.child(self.switch(i,cy-10.,cx));
+                }
+                list=checks.place(list,&mut top);
+                let mut install=forms::Group::new();
+                let source_y=top+install.row(cx,L::t("set.updateSource"),L::t("set.updateSourceHint"),160.,false)-16.;
+                let cy=install.row(cx,L::t("set.deleteInstaller"),L::t("set.deleteInstallerHint"),40.,false);
+                install.child(self.switch(9,cy-10.,cx));
+                list=install.place(list,&mut top).h(px(top+12.));
                 // 更新下载源（同 WPF UpdateSourceBox）：auto / github / mirrors。
                 // Snapshot has no update_source field, so the draft reads the
                 // saved value from settings.json (same as RelayDraft::load).
@@ -390,22 +300,10 @@ impl Ui {
                 list = list
                     .child(click(
                         panel(
-                            379.,
-                            178.,
-                            142.,
-                            26.,
-                            6.,
-                            if open { TINT } else { BG },
+                            360.,source_y,160.,32.,6.,if open{TINT}else{skin::DIALOG},
                         )
-                        .child(txt(
-                            10.,
-                            13.,
-                            112.,
-                            choices[selected].1.clone(),
-                            12.,
-                            INK,
-                        ))
-                        .child(icon(126., 13., "\u{e70d}", 8., SUB)),
+                        .child(txt(12.,16.,120.,choices[selected].1.clone(),12.,INK))
+                        .child(icon(144.,16.,"\u{e70d}",9.,SUB)),
                         931_000,
                         cx,
                         move |s, _, _| {
@@ -415,13 +313,13 @@ impl Ui {
                 if open {
                     let n = choices.len();
                     let mh = 8. + n as f32 * 28.;
-                    let mut menu = panel(379., 208., 142., mh, 6., CARD)
+                    let mut menu = panel(360.,source_y-4.-mh,160.,mh,6.,CARD)
                         .shadow_md()
                         .occlude()
                         .id(("update-source-picker", 0usize));
                     for (i, (value, name)) in choices.into_iter().enumerate() {
                         let sel = i == selected;
-                        let mut row = at(4., 4. + i as f32 * 28., 134., 28.).rounded(px(5.));
+                        let mut row = at(4., 4. + i as f32 * 28., 152., 28.).rounded(px(5.));
                         if sel {
                             row = row.bg(rgb(TINT));
                         }
@@ -432,12 +330,12 @@ impl Ui {
                                 d.open = false;
                             });
                         });
-                        let text = txt(8., 14., 118., name, 12., if sel { TEAL } else { INK });
+                        let text = txt(8., 14., 136., name, 12., if sel { TEAL } else { INK });
                         let text = if sel { strong(text) } else { text };
                         menu = menu.child(entry.child(text));
                     }
                     list = list
-                        .child(at(16., 16., 520., 344.).occlude().on_mouse_down(
+                        .child(at(0.,0.,forms::WIDTH,top+12.).occlude().on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|s, _, _, cx| {
                                 with_update_source(s, |d| d.open = false);
@@ -502,20 +400,24 @@ impl Ui {
             rules_h = 26.;
         }
 
-        let fy = y + 88.;
+        let hint=L::t("relay.hint");
+        let detail=forms::height(cx,&hint,432.);
+        let fy = y + 52.+detail;
         let rules_y = fy + flow_h + 10.;
         let py = rules_y + rules_h + 10.;
         let by = py + 38.;
         let sy = by + 36.;
         let sep = sy + 38.;
         let ky = sep + 12.;
-        let h = ky + 64. - y;
+        let on = draft.on.unwrap_or(self.state.relay_on);
+        let keep_hint=L::t("mta.keepLocalHint");
+        let keep_h=forms::height(cx,&keep_hint,408.);
+        let h = if on {ky+40.+keep_h-y}else{48.+detail};
 
         list = list.child(panel(16., y, 520., h, 8., CARD));
         list = list.child(strong(txt(X, y + 22., 340., L::t("relay.title"), 13., INK)));
-        let on = draft.on.unwrap_or(self.state.relay_on);
         list = list.child(click(
-            pages::toggle(X + 436., y + 13., on),
+            pages::toggle(482., y + 12., on,self.still),
             ID + 5,
             cx,
             move |s, _, _| {
@@ -525,7 +427,8 @@ impl Ui {
                 })
             },
         ));
-        list = list.child(para(X, y + 34., 440., 48., L::t("relay.hint"), 11., SUB));
+        list=list.child(forms::note(32.,y+36.,432.,detail,hint));
+        if !on {return (list,h)}
 
         // 列标题与流程图
         if no_rules {
@@ -667,11 +570,6 @@ impl Ui {
             let rh = if why.is_empty() { 34. } else { 52. };
             let line = if why.is_empty() { 17. } else { 15. };
             list = list.child(panel(X, ry, W, rh, 6., PANEL));
-            list = list.child(
-                at(X, ry + 7., 3., rh - 14.)
-                    .rounded(px(2.))
-                    .bg(rgb(PALETTE[i % PALETTE.len()])),
-            );
             list = list.child(txt(
                 X + 13.,
                 ry + line,
@@ -821,24 +719,15 @@ impl Ui {
         list = list.child(at(X, sep, W, 1.).bg(rgb(EDGE)));
         let keep = draft.keep;
         list = list.child(click(
-            pages::toggle(X, ky, keep),
+            pages::toggle(482., ky, keep,self.still),
             ID + 6,
             cx,
             move |s, _, _| {
                 with_relay(s, |d| d.keep = !d.keep);
             },
         ));
-        list = list.child(strong(txt(X + 50., ky + 10., 430., L::t("mta.keepLocal"), 12., INK)));
-        list = list.child(para(
-            X + 50.,
-            ky + 24.,
-            430.,
-            38.,
-            L::t("mta.keepLocalHint"),
-            11.,
-            SUB,
-        ));
-
+        list=list.child(txt(56.,ky+10.,408.,L::t("mta.keepLocal"),13.,INK))
+            .child(forms::note(56.,ky+24.,408.,keep_h,keep_hint));
         // 设备下拉：列出全部端点，放不下时限制在卡片内滚动（同 WPF ComboBox）。
         if let Some(which) = draft.open {
             let pick_x = if which == 0 { X } else { 266. };

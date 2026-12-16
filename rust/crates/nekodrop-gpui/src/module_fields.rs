@@ -13,7 +13,7 @@ pub(super) fn wrapped_height(cx: &App, text: &str, width: f32, size: f32) -> f32
     }
     let mut wrapper = cx
         .text_system()
-        .line_wrapper(font("Segoe UI Variable Text"), px(size));
+        .line_wrapper(font(ui_face()), px(size));
     let lines = text
         .split('\n')
         .map(|line| {
@@ -281,8 +281,8 @@ impl Ui {
             .left(px(16.))
             .top(px(top))
             .w(px(520.))
-            .rounded(px(8.))
-            .bg(rgb(CARD))
+            .rounded(px(skin::card_radius(11.)))
+            .bg(material::surface(CARD))
             .border_1()
             .border_color(rgb(EDGE))
             .child(strong(txt(14., 22., title_w, title, 13., INK)));
@@ -297,7 +297,7 @@ impl Ui {
             let plugin_id = id.clone();
             let enabled = plugin["enabled"] == true;
             d = d.child(click(
-                pages::toggle(466., 12., enabled),
+                pages::toggle(466., 12., enabled,self.still),
                 base,
                 cx,
                 move |s, _, cx| {
@@ -353,7 +353,7 @@ impl Ui {
                 Some("switch") => {
                     let on = f.saved == "true";
                     d = d.child(click(
-                        pages::toggle(466., y + 6., on),
+                        pages::toggle(466., y + 6., on,self.still),
                         token,
                         cx,
                         move |s, _, cx| s.put_option(key.clone(), (!on).to_string(), cx),

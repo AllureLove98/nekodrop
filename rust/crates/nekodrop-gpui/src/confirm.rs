@@ -30,7 +30,7 @@ struct Confirm {
 
 fn text_w(w: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
     let mut style = w.text_style();
-    style.font_family = "Segoe UI Variable Text".into();
+    style.font_family = ui_face().into();
     style.font_weight = weight;
     let line = w
         .text_system()
@@ -135,11 +135,11 @@ impl Render for Confirm {
         let cancel = L::t("set.cancel");
         let cancel_w = (text_w(w, &cancel, 12., FontWeight::NORMAL) + 30.)
             .ceil()
-            .max(66.);
+            .max(80.);
         let ok_w = (text_w(w, &self.primary, 12., FontWeight::SEMIBOLD) + 30.)
             .ceil()
-            .max(78.);
-        let btn_h = 31.;
+            .max(80.);
+        let btn_h = 32.;
         let btn_y = h - FOOTER + 1. + (FOOTER - 1. - btn_h) / 2.;
         let ok_x = WIDTH - 16. - ok_w;
         let cancel_x = ok_x - 8. - cancel_w;
@@ -152,7 +152,7 @@ impl Render for Confirm {
             .relative()
             .overflow_hidden()
             .bg(material::background(w, cx))
-            .font_family("Segoe UI Variable Text")
+            .font_family(ui_face())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(
                 |s, e: &KeyDownEvent, w, cx| match e.keystroke.key.as_str() {

@@ -49,21 +49,6 @@ fn text_width(t: &str, size: f32) -> f32 {
         .map(|c| if (c as u32) >= 0x2E80 { size } else { 0.55 * size })
         .sum()
 }
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { skin::DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
-}
 fn button_w(t: &str) -> f32 {
     text_width(t, 12.) + 16.
 }
@@ -162,14 +147,13 @@ impl Ui {
         let orig = strings(&installed["modules"]);
         let want = self.prefs.shop.pending.as_ref().unwrap_or(&orig);
         let hint = L::t("store.hint");
-        let hint_lines = (text_width(&hint, 12.) / 490.).ceil().max(1.) as usize;
-        let hint_h = hint_lines as f32 * 16.;
-        let header_h = 52. + hint_h;
+        let hint_h=forms::height(cx,&hint,488.);
+        let header_h=52.+hint_h;
         let mut d=div().relative().w_full()
-     .child(panel(16.,16.,520.,header_h,8.,CARD))
-     .child(strong(txt(31.,38.,310.,L::t("store.installedTitle"),13.,INK)))
-     .child(at(31.,49.,490.,hint_h).text_size(px(12.)).line_height(px(15.)).text_color(rgb(SUB)).child(hint));
-        let mut y = 16. + header_h + 10.;
+            .child(forms::surface(16.,header_h))
+            .child(strong(txt(32.,40.,310.,L::t("store.installedTitle"),13.,INK)))
+            .child(forms::note(32.,52.,488.,hint_h,hint));
+        let mut y=16.+header_h+forms::GAP;
         if !plugins.is_empty() {
             let updates = items(&self.prefs.shop.catalog["plugins"])
                 .iter()
@@ -179,7 +163,7 @@ impl Ui {
             let check_label = L::t("store.checkUpdates");
             let check_w = button_w(&check_label);
             d = d.child(click(
-                label_button(16., y, check_w, 29., check_label, false),
+                button(16., y, check_w, 29., check_label, false),
                 2350,
                 cx,
                 |s, _, cx| s.fetch(cx),
@@ -188,7 +172,7 @@ impl Ui {
                 let update_label = L::f("store.updateAll", &[&updates.len()]);
                 let update_w = button_w(&update_label);
                 d = d.child(click(
-                    label_button(16. + check_w + 6., y, update_w, 29., update_label, true),
+                    button(16. + check_w + 6., y, update_w, 29., update_label, true),
                     2351,
                     cx,
                     move |_s, w, cx| {
@@ -210,34 +194,24 @@ impl Ui {
             }
             y += 39.;
         }
-        d = d.child(panel(16., y, 520., 30., 8., CARD));
-        let mut chip_x = 16.;
-        for (i, (_, key)) in CATS.iter().enumerate() {
-            let on = self.prefs.shop.category == i;
-            let label = L::t(key);
-            let chip_w = (text_width(&label, 12.) + 18.).max(39.);
-            d = d.child(click(
-                center(
-                    chip_x + chip_w / 2.,
-                    y + 15.,
-                    chip_w,
-                    label,
-                    12.,
-                    if on { TEAL } else { INK },
-                )
-                .when(on, |s| {
-                    s.bg(rgb(TINT))
-                        .rounded(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                }),
-                2000 + i,
-                cx,
-                move |s, _, _| s.prefs.shop.category = i,
-            ));
-            chip_x += chip_w;
+        let mut x=16.;
+        for (i,(_,key)) in CATS.iter().enumerate(){
+            let active=self.prefs.shop.category==i;
+            let title=L::t(key);
+            let width=forms::grid(pages::measure_text(cx,&title,12.,FontWeight::SEMIBOLD)+24.).max(56.);
+            if x+width>536. { x=16.;y+=36.; }
+            let item=at(x,y,width,28.).rounded(px(6.))
+                .when(active,|d|strong(d.bg(rgb(TINT))))
+                .when(!active,|d|d.hover(|s|s.bg(rgb(PANEL))))
+                .child(center(width/2.,14.,width,title,12.,if active{TEAL}else{SUB}));
+            d=d.child(press(item,2000+i,cx,move |s,_,_|s.prefs.shop.category=i));
+            x+=width+4.;
         }
-        y += 40.;
+        y+=40.;
         let cat = CATS[self.prefs.shop.category].0;
+        if installed.is_null(){
+            return d.child(txt(32.,y+24.,488.,L::t("store.online.loading"),12.,SUB)).h(px(y+64.));
+        }
         for (i, v) in official().iter().enumerate() {
             if !cat.is_empty() && text(v, "category") != cat {
                 continue;
@@ -247,49 +221,19 @@ impl Ui {
             let desc = L::t(text(v, "description").trim_start_matches('@'));
             let on = want.contains(&id);
             let changed = orig.contains(&id) != on;
-            let heading = at(31., y + 13., 294., 20.)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .overflow_hidden()
-                .child(
-                    strong(label(title, 13., INK))
-                        .min_w_0()
-                        .truncate(),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .child(label(L::t("store.firstParty"), 11., SUB)),
-                );
-            let (body, lines) = card_text(cx, y + 35., 431., desc, 12.);
-            let h = 48. + lines.max(17.);
+            let heading=strong(txt(32.,y+22.,388.,title,13.,INK));
+            let (body, lines) = card_text(cx, y + 36., 388., desc, 12.);
+            let h = forms::grid(48. + lines.max(17.));
             d = d
-                .child(panel(16., y, 520., h, 8., CARD))
+                .child(panel(16., y, 520., h, 8., CARD).when(changed,|d|d.border_color(rgb(TEAL))))
                 .child(heading)
                 .child(body)
-                .child(txt(
-                    330.,
-                    y + 13.,
-                    141.,
-                    if installed.is_null() {
-                        L::t("store.online.loading")
-                    } else if changed {
-                        "待应用".to_owned()
-                    } else if on {
-                        L::t("store.installed")
-                    } else {
-                        "未安装".to_owned()
-                    },
-                    11.,
-                    SUB,
-                ))
                 .child(click(
-                    label_button(
-                        473.,
-                        y + 18.,
-                        48.,
-                        30.,
+                    button(
+                        440.,
+                        y + h/2.-16.,
+                        80.,
+                        32.,
                         if changed {
                             L::t("store.discard")
                         } else if on {
@@ -297,7 +241,7 @@ impl Ui {
                         } else {
                             L::t("store.add")
                         },
-                        !on && !changed,
+                        false,
                     ),
                     2100 + i,
                     cx,
@@ -353,7 +297,7 @@ impl Ui {
             if !v["error"].is_string() {
                 let key = id.clone();
                 d = d.child(click(
-                    label_button(
+                    button(
                         400.,
                         y + 9.,
                         56.,
@@ -374,7 +318,7 @@ impl Ui {
             }
             let remove = id.clone();
             d = d.child(click(
-                label_button(458., y + 9., 64., 28., L::t("store.uninstall"), false),
+                button(458., y + 9., 64., 28., L::t("store.uninstall"), false),
                 base + 1,
                 cx,
                 move |_s, w, cx| {
@@ -395,7 +339,7 @@ impl Ui {
                 d = d
                     .child(txt(31., top + 10., 360., perm.clone(), 12., INK))
                     .child(click(
-                        pages::toggle(483., top, allow),
+                        pages::toggle(483., top, allow,self.still),
                         base + 2 + j,
                         cx,
                         move |s, _, cx| {
@@ -415,7 +359,7 @@ impl Ui {
             }
         }
         d.child(click(
-            label_button(16., y, 154., 33., L::t("store.fromFile"), false),
+            button(16., y, 154., 33., L::t("store.fromFile"), false),
             2200,
             cx,
             |s, w, cx| s.package_file(w, cx),
@@ -462,15 +406,14 @@ impl Ui {
     }
     pub fn store(&self, cx: &mut Context<Self>) -> Div {
         let hint = L::t("store.online.hint");
-        let hint_lines = (text_width(&hint, 12.) / 474.).ceil().max(1.) as usize;
-        let hint_h = hint_lines as f32 * 16.;
+        let hint_h = forms::height(cx,&hint,474.);
         let header_h = 74. + hint_h;
         let refresh = L::t("store.refresh");
         let refresh_w = button_w(&refresh);
-        let refresh_x = 524. - refresh_w;
+        let refresh_x = 520. - refresh_w;
         let from_file = L::t("store.fromFile");
         let from_file_w = button_w(&from_file);
-        let from_file_x = refresh_x - 6. - from_file_w;
+        let from_file_x = refresh_x - 8. - from_file_w;
         let mut d = div()
             .relative()
             .w_full()
@@ -484,21 +427,21 @@ impl Ui {
                 INK,
             )))
             .child(click(
-                label_button(from_file_x, 25., from_file_w, 29., from_file, false),
+                button(from_file_x, 24., from_file_w, 32., from_file, false),
                 2250,
                 cx,
                 |s, w, cx| s.package_file(w, cx),
             ))
             .child(click(
-                label_button(refresh_x, 25., refresh_w, 29., refresh, false),
+                button(refresh_x, 24., refresh_w, 32., refresh, false),
                 2251,
                 cx,
                 |s, _, cx| s.fetch(cx),
             ))
             .child(
-                at(31., 58., 474., hint_h)
+                at(32., 60., 474., hint_h)
                     .text_size(px(12.))
-                    .line_height(px(15.))
+                    .line_height(px(17.))
                     .text_color(rgb(SUB))
                     .child(hint),
             )
@@ -536,7 +479,7 @@ impl Ui {
             d = d
                 .child(txt(31., y + 14., 380., repo.clone(), 12., INK))
                 .child(click(
-                    label_button(460., y, 60., 27., L::t("store.source.remove"), false),
+                    button(460., y, 60., 27., L::t("store.source.remove"), false),
                     60000 + i,
                     cx,
                     move |s, _, cx| s.perform("save", json!({"StoreSources":next}), cx),
@@ -547,7 +490,7 @@ impl Ui {
             d = d
                 .child(at(31., y, 391., 35.).child(field.clone()))
                 .child(click(
-                    label_button(430., y, 91., 35., L::t("store.source.add"), false),
+                    button(430., y, 91., 35., L::t("store.source.add"), false),
                     2252,
                     cx,
                     |s, _, cx| {
@@ -619,7 +562,7 @@ impl Ui {
                 .child(body)
                 .child(metadata);
             if has && !update {
-                d = d.child(txt(453., y + 23., 68., L::t("store.installed"), 12., SUB))
+                d = d.child(icon(487.,y+23.,"\u{e73e}",14.,TEAL))
             } else {
                 let (label, x, w) = if update {
                     (L::f("store.update", &[&text(v, "version")]), 400., 120.)
@@ -627,7 +570,7 @@ impl Ui {
                     (L::t("store.add"), 454., 66.)
                 };
                 d = d.child(click(
-                    label_button(x, y + 10., w, 28., label.clone(), true),
+                    button(x, y + 10., w, 28., label.clone(), true),
                     100000 + i,
                     cx,
                     move |s, w, cx| {
@@ -678,7 +621,7 @@ impl Ui {
                         SUB,
                     ));
                 if local.is_some_and(|v| v["version"] == t["version"]) {
-                    d = d.child(txt(453., y + 33., 68., L::t("store.installed"), 12., SUB));
+                    d = d.child(icon(487.,y+33.,"\u{e73e}",14.,TEAL));
                 } else {
                     let (label, x, w) = if local.is_some() {
                         (L::f("store.update", &[&text(t, "version")]), 400., 120.)
@@ -686,7 +629,7 @@ impl Ui {
                         (L::t("store.add"), 454., 66.)
                     };
                     d = d.child(click(
-                        label_button(x, y + 19., w, 28., label.clone(), true),
+                        button(x, y + 19., w, 28., label.clone(), true),
                         200000 + i,
                         cx,
                         move |s, w, cx| {
@@ -719,7 +662,7 @@ mod tests {
     #[ignore = "requires a Windows desktop text system"]
     fn shop_cards_measure_full_descriptions() {
         gpui::Application::new().run(|cx| {
-            for w in [431., 490.] {
+            for w in [388.,431.,490.] {
                 for text in ["Taildrop".into(), "line one\nline two\nline three".into(),
                     "通过内嵌 Tailscale Taildrop 在设备间收发文件。".repeat(7),
                     "This plugin shares files with your other devices. ".repeat(8)] {

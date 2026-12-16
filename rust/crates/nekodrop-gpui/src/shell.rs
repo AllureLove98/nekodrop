@@ -286,7 +286,7 @@ async fn drive(
                             if s.panel.shown.elapsed() > Duration::from_millis(600) {
                                 s.close_panel(w, cx);
                             } else if s.panel.closing.is_none() {
-                                w.activate_window();
+                                placement::show_main(w,cx);
                             }
                         });
                     } else if main_closed

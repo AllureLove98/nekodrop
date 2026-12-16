@@ -33,6 +33,23 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub const WM_TRAY_CALLBACK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 101;
 const TRAY_ICON_ID: u32 = 1;
 
+// Resolve the notification icon at open time: the pointer may already be
+// over a different display by the time the tray callback reaches the UI.
+static TRAY_OWNER:std::sync::atomic::AtomicIsize=std::sync::atomic::AtomicIsize::new(0);
+pub fn notification_point()->Option<windows::Win32::Foundation::POINT>{
+    use windows::Win32::UI::Shell::{Shell_NotifyIconGetRect,NOTIFYICONIDENTIFIER};
+    let owner=TRAY_OWNER.load(std::sync::atomic::Ordering::Acquire);
+    if owner==0{return None}
+    let id=NOTIFYICONIDENTIFIER{
+        cbSize:size_of::<NOTIFYICONIDENTIFIER>() as u32,
+        hWnd:HWND(owner as _),uID:TRAY_ICON_ID,..Default::default()
+    };
+    let rect=unsafe{Shell_NotifyIconGetRect(&id)}.ok()?;
+    (rect.right>rect.left&&rect.bottom>rect.top).then(||windows::Win32::Foundation::POINT{
+        x:rect.left+(rect.right-rect.left)/2,y:rect.top+(rect.bottom-rect.top)/2,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayReceiveState {
     Idle,
@@ -546,6 +563,7 @@ impl TrayIconHost {
         let nid = self.make_nid((NIF_MESSAGE | NIF_ICON | NIF_TIP).0, Some(tip));
         unsafe {
             self.added = Shell_NotifyIconW(NIM_ADD, &nid).as_bool();
+            if self.added{TRAY_OWNER.store(self.hwnd.0 as isize,std::sync::atomic::Ordering::Release);}
         }
     }
 
@@ -618,6 +636,8 @@ impl TrayIconHost {
     }
 
     pub fn remove(&mut self) {
+        use std::sync::atomic::Ordering;
+        let _=TRAY_OWNER.compare_exchange(self.hwnd.0 as isize,0,Ordering::AcqRel,Ordering::Acquire);
         if self.added {
             let nid = self.make_nid(0, None);
             unsafe {

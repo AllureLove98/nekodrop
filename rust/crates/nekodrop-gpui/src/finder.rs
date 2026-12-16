@@ -28,7 +28,7 @@ pub struct Finder {
 /// the shaped width of the title itself (views.css:1422 caps it at 100% - 180px).
 fn measure(w: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
     let mut style = w.text_style();
-    style.font_family = "Segoe UI Variable Text".into();
+    style.font_family = ui_face().into();
     style.font_weight = weight;
     let line = w
         .text_system()
@@ -184,7 +184,7 @@ impl Render for Finder {
             .relative()
             .overflow_hidden()
             .bg(material::background(w, cx))
-            .font_family("Segoe UI Variable Text")
+            .font_family(ui_face())
             .on_drop(cx.listener(|s: &mut Finder, e: &ExternalPaths, _, cx| {
                 let files = Ui::paths(e);
                 if !files.is_empty() {

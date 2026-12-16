@@ -12,21 +12,6 @@ const FLAGS: [(&str, &str); 5] = [
     ("highThroughput", "high-throughput"),
 ];
 const CHANNELS: [u64; 4] = [0, 6, 44, 149];
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { skin::DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
-}
 #[cfg(test)]
 mod tests {
     use super::{json, Options, CHANNELS, FLAGS};
@@ -232,9 +217,7 @@ fn copy(x: f32, y: f32, width: f32, h: f32, text: String) -> Div {
 }
 impl Ui {
     pub fn fetch_cards(&mut self) {
-        self.prefs.hardware.card = None;
-        self.prefs.hardware.model = None;
-        self.prefs.hardware.pending = false;
+        if self.prefs.hardware.pending {return;}
         self.dispatch(live::Action::Service(json!({"do":"cards"})))
     }
     /// Sends one `card-manual` frame, then asks the service for the card list
@@ -375,6 +358,10 @@ impl Ui {
         } else {
             card.to_owned()
         };
+        let hint=L::t("set.card.hint");
+        let hint_h=forms::height(cx,&hint,488.);
+        let combo_top=96.+hint_h;
+        let manual_h=combo_top+108.+if !self.state.card_message.is_empty() || frame.is_null() || self.state.cards["candidates"].as_array().is_some_and(Vec::is_empty){32.}else{0.};
         let mut d = div()
             .relative()
             .w_full()
@@ -382,7 +369,7 @@ impl Ui {
                 16.,
                 16.,
                 520.,
-                if show { 234. } else { 82. },
+                if show { manual_h } else { 84. },
                 8.,
                 CARD,
             ))
@@ -418,11 +405,11 @@ impl Ui {
                 String::new()
             };
             d = d
-                .child(txt(31., 93., 490., L::t("set.card.hint"), 12., SUB))
-                .child(self.combo(0, 31., 109., 490., cx))
-                .child(self.combo(1, 31., 145., 490., cx))
+                .child(forms::note(32.,84.,488.,hint_h,hint))
+                .child(self.combo(0,32.,combo_top,488.,cx))
+                .child(self.combo(1,32.,combo_top+36.,488.,cx))
                 .child(click(
-                    label_button(31., 183., 160., 30., L::t("set.card.apply"), true),
+                    button(32.,combo_top+76.,160.,32., L::t("set.card.apply"), true),
                     80301,
                     cx,
                     |s, _, cx| {
@@ -434,7 +421,7 @@ impl Ui {
                     },
                 ))
                 .child(click(
-                    label_button(199., 183., 130., 30., L::t("set.card.auto"), false),
+                    button(200.,combo_top+76.,132.,32., L::t("set.card.auto"), false),
                     80302,
                     cx,
                     |s, _, cx| {
@@ -443,9 +430,9 @@ impl Ui {
                         s.send_card(cx, json!({"do":"card-manual","hw":"","model":""}))
                     },
                 ))
-                .child(txt(31., 231., 490., msg, 12., SUB));
+                .child(txt(32.,combo_top+128.,488.,msg,12.,SUB));
         }
-        let base = if show { 260. } else { 108. };
+        let base=if show{manual_h+28.}else{112.};
         let mut y = base + 43.;
         let mut controls = div().child(strong(txt(
             31.,
@@ -470,13 +457,13 @@ impl Ui {
             let enabled = supported(frame, key);
             let title = L::t(&format!("set.{key}"));
             let hint = L::t(&format!("set.{key}.short"));
-            let lines = wrapped_height(cx, &hint, 440., 12.).max(17.) * 16. / 17.;
-            let height = lines + 19.;
+            let lines = wrapped_height(cx, &hint, 432., 12.).max(17.) * 16. / 17.;
+            let height = lines + 24.;
             let on = options.flags[i].unwrap_or_else(|| current(frame, i));
-            let toggle = pages::toggle(483., y + height / 2. - 10., on);
+            let toggle = pages::toggle(482., y + height / 2. - 10., on,self.still);
             let mut row = div()
                 .child(txt(31., y + 8., 438., title, 13., INK))
-                .child(copy(31., y + 19., 440., lines, hint));
+                .child(copy(31., y + 24., 432., lines, hint));
             if enabled {
                 row = row.child(click(toggle, 80400 + i, cx, move |s, _, _| {
                     s.prefs.hardware.flags[i] = (!on != current(&s.state.wifi, i)).then_some(!on)
@@ -487,7 +474,7 @@ impl Ui {
             controls = controls
                 .child(row)
                 .child(at(31., y + height + 12., 490., 1.).bg(rgb(EDGE)));
-            y += height + 25.;
+            y += height + 28.;
         }
         let hint = L::t("set.pinChannel.short");
         let lines = wrapped_height(cx, &hint, 334., 12.).max(34.) * 16. / 17.;
@@ -512,7 +499,7 @@ impl Ui {
                 INK,
             )))
             .child(click(
-                label_button(356., y + 25., 165., 30., L::t("tray.report"), false),
+                button(356., y + 25., 165., 30., L::t("tray.report"), false),
                 80500,
                 cx,
                 |s, _, _| s.dispatch(live::Action::Report),
@@ -522,7 +509,7 @@ impl Ui {
                 return self.picker(d, 2, 377., channel_y, 144., extent, cx);
             }
             if show {
-                return self.picker(d, i, 31., 109. + 36. * i as f32, 490., extent, cx);
+                return self.picker(d, i,32.,combo_top+36.*i as f32,488., extent, cx);
             }
         }
         d

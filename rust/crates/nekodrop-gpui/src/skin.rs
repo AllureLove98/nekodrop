@@ -176,8 +176,8 @@ impl Palette {
             line,
             stripe,
             frame: color("Frame", color("BorderStrong", ink)),
-            radius: radius("cardRadius", 8.),
-            button_radius: radius("buttonRadius", 6.),
+            radius: radius("cardRadius", 11.),
+            button_radius: radius("buttonRadius", 7.),
             failed: color("Failed", if colourful { error } else { text3 }),
             declined: color(
                 "Declined",
@@ -247,7 +247,7 @@ impl Palette {
 // all windows (including text editors and modal dialogs) share this palette.
 thread_local! {static CURRENT:Cell<Option<Palette>>=const{Cell::new(None)};}
 pub fn changed(prev: &live::Snapshot, s: &live::Snapshot) -> bool {
-    prev.accent != s.accent
+    prev.accent != s.accent || prev.color_mode!=s.color_mode
         || prev.system != s.system
         || prev.materials != s.materials
         || !std::sync::Arc::ptr_eq(&prev.themes, &s.themes)
@@ -258,10 +258,19 @@ fn selected(s: &live::Snapshot) -> &Value {
         .find(|t| id(t).eq_ignore_ascii_case(&s.accent))
         .unwrap_or(&Value::Null)
 }
+fn appearance(s:&live::Snapshot)->(bool,u32){
+    // Palette::with_material still honors a fixed-tone theme's own mode.
+    let dark=match s.color_mode.as_str(){
+        "light"=>false,
+        "dark"=>true,
+        _=>s.system.0,
+    };
+    (dark,s.system.1)
+}
 pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTokens {
     use nekodrop_win_shell::contract::{NativeThemeTokens as Tokens, RgbaColor};
     let t = selected(s);
-    let p = Palette::with_material(t, s.system, s.materials);
+    let p = Palette::with_material(t, appearance(s), s.materials);
     let dark = p.style.dark;
     let mut v = if p.mac {
         Tokens::macos(dark)
@@ -314,7 +323,7 @@ pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTo
 }
 pub fn activate(s: &live::Snapshot) -> bool {
     let t = selected(s);
-    let next = Some(Palette::with_material(t, s.system, s.materials));
+    let next = Some(Palette::with_material(t, appearance(s), s.materials));
     CURRENT.replace(next) != next
 }
 pub fn style() -> material::Style {
@@ -336,9 +345,18 @@ pub fn mac() -> bool {
 pub fn button_radius() -> f32 {
     CURRENT.get().map_or(6., |p| p.button_radius)
 }
+// Scope a draft to one render. Other windows keep the saved radius.
+thread_local! { static RADIUS:Cell<Option<u8>>=const{Cell::new(None)}; }
+pub struct RadiusScope(Option<u8>);
+impl Drop for RadiusScope {
+    fn drop(&mut self){RADIUS.set(self.0);}
+}
+pub fn radius_scope(value:Option<u8>)->RadiusScope{RadiusScope(RADIUS.replace(value))}
+pub fn default_radius()->f32{CURRENT.get().map_or(11.,|p|p.radius)}
+pub fn card_radius(default:f32)->f32{RADIUS.get().map_or(default,|v|f32::from(v.min(20)))}
 pub fn card(d: Div) -> Div {
     let Some(p) = CURRENT.get() else { return d };
-    d.rounded(px(p.radius)).when(p.framed, |s| {
+    d.rounded(px(card_radius(p.radius))).when(p.framed, |s| {
         s.border_color(gpui::rgb(p.frame))
             .border_l(px(p.line[0]))
             .border_t(px(p.line[1]))
@@ -364,21 +382,6 @@ fn text_width(t: &str, size: f32) -> f32 {
     t.chars()
         .map(|c| if (c as u32) >= 0x2E80 { size } else { 0.55 * size })
         .sum()
-}
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
 }
 fn swatch(t: &Value, sys: (bool, u32)) -> Div {
     let v = &t["swatch"];
@@ -473,17 +476,7 @@ fn swatch(t: &Value, sys: (bool, u32)) -> Div {
     dot
 }
 impl Ui {
-    pub fn theme_extra(&self) -> f32 {
-        if self.state.themes.is_empty() {
-            -134.
-        } else {
-            self.state.themes.len().saturating_sub(9).div_ceil(10) as f32 * 30.
-        }
-    }
-    pub fn theme_controls(&self, mut cards: Div, cx: &mut Context<Self>) -> Div {
-        if self.state.themes.is_empty() {
-            return cards;
-        }
+    pub fn theme_controls(&self, cx: &mut Context<Self>) -> (Div,f32) {
         let selected = self
             .state
             .themes
@@ -491,10 +484,10 @@ impl Ui {
             .find(|t| id(t).eq_ignore_ascii_case(&self.accent));
         let choice = selected.map_or("", id);
         let custom = selected.is_some_and(|v| v["_custom"] == true);
-        let dy = self.theme_extra();
+
         let import_label = L::t("set.themeImport");
         let import_w = text_width(&import_label, 12.) + 16.;
-        let import_x = 524. - import_w;
+        let import_x = 520. - import_w;
         let remove_label = if custom {
             Some(L::t("set.themeRemove"))
         } else {
@@ -507,73 +500,19 @@ impl Ui {
         let hint_w = (if custom { remove_x } else { import_x }) - 6. - 31.;
         let system_label = L::t("set.accent.system");
         let system_w = text_width(&system_label, 12.) + 14.;
-        cards = cards
-            .child(
-                panel(16., 358., 520., 124. + dy, 8., CARD).drag_over::<ExternalPaths>(
-                    |style, drop, _, _| {
-                        let paths = Ui::paths(drop);
-                        if paths.len() == 1
-                            && (paths[0].to_ascii_lowercase().ends_with(".nekotheme")
-                                || paths[0].to_ascii_lowercase().ends_with(".nekotheme.json"))
-                        {
-                            style.border_color(rgb(TEAL))
-                        } else {
-                            style
-                        }
-                    },
-                ),
-            )
-            .child(strong(txt(31., 380., 188., L::t("set.accent"), 13., INK)))
-            .child(txt(220., 380., 180., selected.map(title).unwrap_or_default().to_owned(), 12., SUB).justify_end())
-            .child(txt(31., 400., 490., L::t("set.accentHint"), 12., SUB))
-            .child(click(
-                txt(412., 380., 110., L::t("set.themeFolder"), 12., TEAL).justify_end(),
-                17002,
-                cx,
-                |s, _, cx| s.perform("open_themes", Value::Null, cx),
-            ))
-            .child(txt(
-                31.,
-                458. + dy,
-                hint_w,
-                L::t("set.themeDropHint"),
-                11.,
-                SUB,
-            ))
-            .child(click(
-                label_button(import_x, 445. + dy, import_w, 26., import_label, false),
-                17001,
-                cx,
-                |s, _, cx| s.perform("import_theme_dialog", Value::Null, cx),
-            ));
-        if let Some(remove_label) = remove_label {
-            let key = choice.to_owned();
-            let caption = title(selected.unwrap()).to_string();
-            cards = cards.child(click(
-                label_button(remove_x, 445. + dy, remove_w, 26., remove_label, false),
-                17003,
-                cx,
-                move |_s, w, cx| {
-                    let payload = json!({"id": key});
-                    confirm::open(
-                        cx,
-                        w,
-                        L::f("set.themeRemoveAsk", &[&caption]),
-                        L::t("set.themeRemove"),
-                        move |s, cx| s.perform("remove_custom_theme", payload, cx),
-                    );
-                },
-            ));
-        }
-        let mut x = 31.;
-        let mut y = 411.;
-        for (i, t) in self.state.themes.iter().enumerate() {
+        let mut x=32.;
+        let mut y=52.;
+        let mut dots=div();
+        let mut cards=div();
+        // Measure the actual swatches rather than guessing at ten per row.
+
+                for (i, t) in self.state.themes.iter().enumerate() {
             let key = id(t).to_owned();
             let active = key == choice;
             let width = if key.is_empty() { system_w } else { 26. };
-            if x + width > 524. {
-                y += 30.;
-                x = 31.;
+            if x + width > 520. {
+                y += 32.;
+                x = 32.;
             }
             let control = if key.is_empty() {
                 at(x, y, width, 26.)
@@ -594,7 +533,7 @@ impl Ui {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(swatch(t, self.state.system))
+                    .child(swatch(t, appearance(&self.state)))
             };
             x += width
                 + if key == "colourful" {
@@ -604,11 +543,62 @@ impl Ui {
                 } else {
                     6.
                 };
-            cards = cards.child(click(control, 18000 + i, cx, move |s, _, _| {
+            dots = dots.child(click(control, 18000 + i, cx, move |s, _, _| {
                 s.accent = key.clone()
             }));
         }
-        cards
+        let dy=y-52.;
+        let h=124.+dy;
+        cards=cards.child(at(0.,0.,forms::WIDTH,h)
+             .drag_over::<ExternalPaths>(|style,drop,_,_| {
+                 let paths=Ui::paths(drop);
+                 if paths.len()==1 && [".nekotheme",".nekotheme.json"].iter().any(|ext|paths[0].to_ascii_lowercase().ends_with(ext)){
+                     style.bg(rgb(TINT))
+                 }else{style}
+             })).child(forms::rule(32.,0.)).child(dots)
+            .child(strong(txt(32., 20., 188., L::t("set.accent"), 13., INK)))
+            .child(txt(220., 20., 180., selected.map(title).unwrap_or_default().to_owned(), 12., SUB).justify_end())
+            .child(txt(32., 40., 490., L::t("set.accentHint"), 12., SUB))
+            .child(click(
+                txt(410., 20., 110., L::t("set.themeFolder"), 12., TEAL).justify_end(),
+                17002,
+                cx,
+                |s, _, cx| s.perform("open_themes", Value::Null, cx),
+            ))
+            .child(txt(
+                31.,
+                100. + dy,
+                hint_w,
+                L::t("set.themeDropHint"),
+                11.,
+                SUB,
+            ))
+            .child(click(
+                button(import_x, 86. + dy, import_w, 28., import_label, false),
+                17001,
+                cx,
+                |s, _, cx| s.perform("import_theme_dialog", Value::Null, cx),
+            ));
+        if let Some(remove_label) = remove_label {
+            let key = choice.to_owned();
+            let caption = title(selected.unwrap()).to_string();
+            cards = cards.child(click(
+                button(remove_x, 86. + dy, remove_w, 28., remove_label, false),
+                17003,
+                cx,
+                move |_s, w, cx| {
+                    let payload = json!({"id": key});
+                    confirm::open(
+                        cx,
+                        w,
+                        L::f("set.themeRemoveAsk", &[&caption]),
+                        L::t("set.themeRemove"),
+                        move |s, cx| s.perform("remove_custom_theme", payload, cx),
+                    );
+                },
+            ));
+        }
+        (cards,h)
     }
 }
 
@@ -645,6 +635,18 @@ mod tests {
                         .unwrap();
                     }
                 }
+            }
+        }
+    }
+    #[test]
+    fn explicit_color_mode_and_windows_changes(){
+        let mut s=crate::live::Snapshot::default();
+        for dark in [true,false]{
+            s.system=(dark,0x778899);
+            for (mode,expected) in [("dark",true),("light",false),("system",dark),("",dark)]{
+                s.color_mode=mode.into();
+                assert_eq!(super::native(&s).dark,expected);
+                assert_eq!(super::appearance(&s).1,0x778899);
             }
         }
     }

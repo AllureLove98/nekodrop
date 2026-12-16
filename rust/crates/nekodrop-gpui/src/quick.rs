@@ -78,7 +78,7 @@ impl Ui {
         let mut menu = div()
             .child(strong(txt(12., 22., 190., L::t("tray.receive"), 12., INK)))
             .child(click(
-                pages::toggle(212., 12., allow),
+                pages::toggle(212., 12., allow,self.still),
                 71101,
                 cx,
                 move |s, _, _| {
@@ -92,7 +92,7 @@ impl Ui {
             .child(strong(txt(12., 50., 190., L::t("set.autoAccept"), 12., INK)))
             .child(txt(12., 66., 190., description, 11., SUB))
             .child(click(
-                pages::toggle(212., 48., accept),
+                pages::toggle(212., 48., accept,self.still),
                 71102,
                 cx,
                 move |s, w, cx| {
@@ -127,7 +127,7 @@ impl Ui {
                     SUB,
                 ))
                 .child(click(
-                    pages::toggle(212., 90., on),
+                    pages::toggle(212., 90., on,self.still),
                     71103,
                     cx,
                     move |s, _, _| s.dispatch(live::Action::Settings(json!({"RelayOn":!on}))),
@@ -156,20 +156,20 @@ impl Ui {
         .enumerate()
         {
             let on = key == mode;
-            let mut row = at(12., y, 292., 32.).rounded(px(6.)).child(
+            let mut row = at(12., y, 238., 32.).rounded(px(6.)).child(
                 at(8., 10., 12., 12.)
                     .rounded_full()
                     .border(px(1.5))
                     .border_color(rgb(if on { TEAL } else { SUB })),
             );
-            let text = txt(28., 16., 262., label, 12., if on { TEAL } else { INK });
+            let text = txt(28., 16., 208., label, 12., if on { TEAL } else { INK });
             row = if on {
                 row.child(radar::disc(14., 16., 3., TEAL))
                     .child(strong(text))
             } else {
                 row.child(text)
             };
-            menu = menu.child(click(row, 71110 + i, cx, move |s, _, _| {
+            menu = menu.child(press(row.hover(|s|s.bg(rgb(TINT))), 71110 + i, cx, move |s, _, _| {
                 if s.demo {
                     s.state.wifi["mode"] = json!(key)
                 } else {
@@ -206,7 +206,7 @@ impl Ui {
             }),
         ))
         .child(
-            panel(110., 47., 316., y + 54., 12., BG)
+            panel(if skin::mac(){188.}else{134.}, 44.-6.*(1.-motion::ease(fade)), 264., y + 54., 12., BG)
                 .occlude()
                 .shadow_lg()
                 .opacity(fade)
@@ -225,7 +225,7 @@ mod tests {
         let mut frame = json!({"radio":"on","mode":"concurrent","channel":149});
         assert_eq!(channel_tip(&frame, false), "AirDrop 已开启 · 信道 149");
         frame["channel"] = json!(0);
-        assert_eq!(channel_tip(&frame, false), "已就绪，可收发");
+        assert_eq!(channel_tip(&frame, false), "已就绪");
         frame["mode"] = json!("off");
         assert_eq!(channel_tip(&frame, false), "已暂停");
         assert_eq!(channel_tip(&frame, true), "已暂停");

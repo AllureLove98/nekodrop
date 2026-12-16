@@ -57,6 +57,13 @@ impl Ui {
         .detach()
     }
     pub fn apply(&mut self, state: Snapshot) {
+        if !self.demo {
+            self.still=self.frozen || state.reduced_motion;
+            if self.still {
+                self.glide=Default::default();
+                self.peer_glide=Default::default();
+            }
+        }
         if !self.demo && self.state.update_tag != state.update_tag {
             self.banner = state.update_tag.is_some();
         }
@@ -162,7 +169,9 @@ impl Ui {
         let hover_id = id.clone();
         let busy = peer["canCancel"] == true;
         let available = peer["forAsk"] != true && peer["stale"] != true;
-        click(d, 5000 + i, cx, move |s, _, _| {
+        press(d.when(available && !busy,|d|d.drag_over::<ExternalPaths>(|s,_,_,_|{
+            s.rounded(px(10.)).bg(rgb(TINT)).border_color(rgb(TEAL))
+        })), 5000 + i, cx, move |s, _, _| {
             if busy {
                 s.dispatch(Action::Transfer(
                     "arm_or_cancel_transfer",

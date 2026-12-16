@@ -63,7 +63,7 @@ impl Ui {
             2
         };
         let mut root = root.child(click(
-            at(if skin::mac(){66.}else{8.}, 5.5, 28., 28.).child(radar::mark(
+            at(if skin::mac(){96.}else{42.}, 5.5, 28., 28.).child(radar::mark(
                 14.,
                 14.,
                 if mode == 0 { 0x888888 } else { TEAL },
@@ -118,10 +118,10 @@ impl Ui {
             if on {
                 row = row.child(radar::disc(14., 16., 3., TEAL))
             }
-            menu = menu.child(click(row, 71010 + i, cx, move |s, _, cx| {
+            menu = menu.child(click(row, 71010 + i, cx, move |s, w, cx| {
                 s.recv_popup = None;
                 if i == 1 && !s.state.apple_present {
-                    s.open_tab(Settings, Some(2), cx);
+                    s.navigate(Some(2),w,cx);
                     return;
                 }
                 if s.demo {
@@ -161,7 +161,7 @@ impl Ui {
             }),
         ));
         root.child(
-            panel(16., 47., 264., y + 12., 12., BG)
+            panel(12., 44.-6.*(1.-motion::ease(fade)), 264., y + 12., 12., BG)
                 .occlude()
                 .shadow_lg()
                 .opacity(fade)

@@ -4,17 +4,10 @@ use input::Edit;
 use nekodrop_win_shell::chrome;
 use nekodrop_core::l10n::L;
 use serde_json::{Value, json};
-fn lbutton(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: bool) -> Div {
-    panel(x, y, w, h, skin::button_radius().min(h / 2.), if primary { TEAL } else { skin::DIALOG })
-        .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-        .flex()
-        .items_center()
-        .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-        )
-}
 #[derive(Clone, Default)]
 pub struct Profile {
     pub general:general::General,
+    pub advanced_headers:bool,
     pub network:network::Preferences,
     pub hardware:hardware::Options,
     pub headers: Option<[Entity<Edit>; 2]>,
@@ -28,6 +21,9 @@ pub struct Profile {
 }
 impl Ui {
     pub fn profile_init(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            self.prefs.installed=json!({"modules":["themes","dragfloat","finder","radar","list","grid","quickshare","huaweishare","xiaomi","localsend","mta","relay"]});
+        }
         self.prefs.general.focus=Some(cx.focus_handle());
         if self.tab==6{self.fetch_cards()}
         self.prefs.shop.source = Some(Edit::make(cx, String::new(), false));
@@ -155,62 +151,19 @@ impl Ui {
         let p = &self.prefs.identity;
         let signed = p["signedIn"] == true;
         let enabled = self.options.get(10).copied().unwrap_or(false);
-        let mut d=div().relative().w_full().h(px(if enabled{960.}else{118.}))
-            .child(panel(16.,16.,520.,90.,8.,CARD))
-            .child(strong(txt(31.,40.,200.,L::t("aid.on"),13.,INK)))
-            .child(txt(238.,40.,80.,L::t("aid.experimental"),11.,SUB))
-            .child(at(31.,52.,489.,48.).overflow_hidden().text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child(L::t("aid.onHint")))
-            .child(self.switch(10,47.,cx));
-        if !enabled {
-            return d;
+        let mut top=16.;
+        let mut d=div().relative().w_full();
+        let mut account=forms::Group::new();
+        let y=account.row(cx,format!("{}  ·  {}",L::t("aid.on"),L::t("aid.experimental")),L::t("aid.onHint"),40.,false);
+        account.child(self.switch(10,y-10.,cx));
+        d=account.place(d,&mut top);
+        if !enabled { return d.h(px(top)); }
+        let mut who=forms::Group::new().title(L::t("aid.who"));
+        for (i,key) in ["aid.everyone","aid.contacts"].into_iter().enumerate(){
+            who.choice(L::t(key),L::t(&format!("{key}Hint")),(i==1)==self.contacts,i==1&&!signed,1800+i,cx,move|s,_,_|s.contacts=i==1);
         }
-        d = d
-            .child(panel(16., 108., 520., 195., 8., CARD))
-            .child(strong(txt(31., 132., 465., L::t("aid.who"), 13., INK)));
-        for (i, (y, h, label, hint)) in [
-            (
-                150.,
-                57.,
-                L::t("aid.everyone"),
-                L::t("aid.everyoneHint"),
-            ),
-            (
-                215.,
-                73.,
-                L::t("aid.contacts"),
-                L::t("aid.contactsHint"),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let active = (i == 1) == self.contacts;
-            let row = panel(31., y, 490., h, 8., if active { TINT } else { CARD })
-                .border_color(rgb(if active { TEAL } else { EDGE }))
-                .child(icon(
-                    18.,
-                    20.,
-                    if active { "\u{eccb}" } else { "\u{ecca}" },
-                    14.,
-                    if active { TEAL } else { SUB },
-                ))
-                .child(strong(txt(35., 20., 425., label, 13., INK)))
-                .child(
-                    at(35., 31., 447., 39.)
-                        .overflow_hidden()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(rgb(SUB))
-                        .child(hint),
-                );
-            d = if i == 1 && !signed {
-                d.child(row.opacity(0.45))
-            } else {
-                d.child(click(row, 1800 + i, cx, move |ui, _, _| {
-                    ui.contacts = i == 1
-                }))
-            };
-        }
+        who.height+=4.;
+        d=who.place(d,&mut top);
         let summary = if signed {
             let mut summary = if let Some(who) = p["email"].as_str().filter(|s| !s.is_empty()) {
                 L::f("aid.signedIn", &[&who])
@@ -230,24 +183,26 @@ impl Ui {
         } else {
             L::t("aid.none")
         };
-        d = d
-            .child(panel(16., 313., 520., 151., 8., CARD))
-            .child(strong(txt(31., 341., 460., L::t("aid.identity"), 13., INK)))
-            .child(txt(31., 366., 489., summary, 12., SUB));
+        let lines=forms::height(cx,&summary,488.);
+        d=d.child(forms::surface(top,136.+lines))
+            .child(strong(txt(32.,top+24.,460.,L::t("aid.identity"),13.,INK)))
+            .child(forms::note(32.,top+36.,488.,lines,summary));
+        let buttons=top+48.+lines;
+        top+=136.+lines+forms::GAP;
         for (i, (x, y, width, t)) in [
-            (31., 386., 155., L::t("aid.signInButton")),
-            (194., 386., 155., L::t("aid.importMac")),
-            (357., 386., 164., L::t("aid.importContacts")),
-            (31., 436., 134., L::t("aid.exportLog")),
-            (175., 436., 118., L::t("aid.signOut")),
-            (303., 436., 110., "刷新身份".to_string()),
-            (423., 436., 98., "重置 ADI".to_string()),
+            (31., buttons, 155., L::t("aid.signInButton")),
+            (194., buttons, 155., L::t("aid.importMac")),
+            (357., buttons, 164., L::t("aid.importContacts")),
+            (31., buttons+40., 134., L::t("aid.exportLog")),
+            (175., buttons+40., 118., L::t("aid.signOut")),
+            (303., buttons+40., 110., "刷新身份".to_string()),
+            (423., buttons+40., 98., "重置 ADI".to_string()),
         ]
         .into_iter()
         .enumerate()
         {
             let b = if i < 3 {
-                lbutton(x, y, width, 30., t, i == 0)
+                button(x, y, width, 30., t, i == 0)
             } else {
                 center(x + width / 2., y + 16., width, t, 12., SUB)
             };
@@ -278,31 +233,33 @@ impl Ui {
                 _ => {}
             }));
         }
-        d=d.child(panel(16.,474.,520.,224.,8.,CARD)).child(strong(txt(31.,490.,480.,L::t("aid.headers"),13.,INK)))
-            .child(at(31.,502.,489.,48.).overflow_hidden().text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child(L::t("aid.headersHint")));
-        if let Some(fields) = &self.prefs.headers {
-            for (i, t) in ["Client Info (X-MMe-Client-Info)", "User Agent"]
-                .into_iter()
-                .enumerate()
-            {
-                let y = 566. + i as f32 * 70.;
-                d = d
-                    .child(txt(31., y, 470., t, 12., SUB))
-                    .child(at(31., y + 11., 490., 35.).child(fields[i].clone()))
+        let expanded=self.prefs.advanced_headers;
+        let hint=L::t("aid.headersHint");
+        let detail=forms::height(cx,&hint,488.);
+        let h=if expanded {204.+detail}else{52.};
+        d=d.child(forms::surface(top,h))
+            .child(click(at(16.,top,520.,52.).rounded(px(8.))
+                .child(txt(16.,26.,456.,L::t("aid.headers"),13.,INK))
+                .child(icon(488.,26.,if expanded{"\u{e70e}"}else{"\u{e70d}"},10.,SUB)),
+                1840,cx,move|s,_,_|s.prefs.advanced_headers=!expanded));
+        if expanded{
+            d=d.child(forms::note(32.,top+48.,488.,detail,hint));
+            if let Some(fields)=&self.prefs.headers{
+                for (i,t) in ["Client Info (X-MMe-Client-Info)", "User Agent"].into_iter().enumerate(){
+                    let y=top+detail+68.+i as f32*64.;
+                    d=d.child(txt(32.,y,470.,t,12.,SUB))
+                        .child(at(32.,y+12.,488.,32.).child(fields[i].clone()));
+                }
             }
         }
-        d = d.child(panel(16., 708., 520., 236., 8., CARD));
-        for (i, key) in ["aid.howAppleId", "aid.howMac"].into_iter().enumerate() {
-            d = d.child(
-                at(31., [732., 830.][i], 490., [86., 102.][i])
-                    .overflow_hidden()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
-                    .text_color(rgb(SUB))
-                    .child(L::t(key)),
-            )
+        top+=h+forms::GAP;
+        for key in ["aid.howAppleId","aid.howMac"] {
+            let text=L::t(key);
+            let h=forms::height(cx,&text,488.);
+            d=d.child(forms::note(32.,top+8.,488.,h,text));
+            top+=h+12.;
         }
-        d
+        d.h(px(top+12.))
     }
     fn open_login(&self, mac: bool, owner: &mut Window, cx: &mut Context<Self>) {
         let Some(live) = self.live.clone() else {
@@ -523,7 +480,7 @@ impl Render for Login {
         } else {
             L::t("aid.signInHint")
         };
-        let mut d=div().size_full().bg(material::background(w, cx)).font_family("Segoe UI Variable Text").relative()
+        let mut d=div().size_full().bg(material::background(w, cx)).font_family(ui_face()).relative()
             .child(at(0.,0.,378.,39.).window_control_area(WindowControlArea::Drag))
             .child(icon(22.,20.,"\u{e77b}",13.,INK))
             .child(strong(txt(38.,20.,337.,title,13.,INK)))
@@ -558,7 +515,7 @@ impl Render for Login {
                 );
             if browse {
                 d = d.child(click(
-                    lbutton(329., y + 12., 73., 36., L::t("aid.browse"), false),
+                    button(329., y + 12., 73., 36., L::t("aid.browse"), false),
                     20 + i,
                     cx,
                     move |_, w, cx| {
@@ -596,13 +553,13 @@ impl Render for Login {
                     .border_color(rgb(EDGE)),
             )
             .child(click(
-                lbutton(282., end + 11., 58., 34., L::t("set.cancel"), false),
+                button(282., end + 11., 58., 34., L::t("set.cancel"), false),
                 2,
                 cx,
                 |_, w, _| w.remove_window(),
             ))
             .child(click(
-                lbutton(
+                button(
                     348.,
                     end + 11.,
                     56.,

@@ -3,14 +3,22 @@ use super::*;
 use nekodrop_win_shell::chrome::{self, PixelRect};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-
 pub fn target(width: f32, height: f32, main: bool) -> (PixelRect, f32, u32) {
-    let pt = chrome::cursor_position();
+    let pt = if main {
+        nekodrop_win_shell::tray::notification_point()
+    } else {
+        None
+    }
+    .unwrap_or_else(chrome::cursor_position);
     let area = chrome::dock_area_at(pt);
     let scale = chrome::dpi_scale_at(pt, Default::default()) as f32;
     let (screen, work) = chrome::monitor_rects_at(pt);
     let edge = chrome::taskbar_edge(screen, work);
     (layout(area, scale, edge, width, height, main), scale, edge)
+}
+
+pub(super) fn tray_gap(scale: f32) -> i32 {
+    (12. * scale).round() as i32
 }
 
 fn layout(
@@ -21,11 +29,7 @@ fn layout(
     height: f32,
     main: bool,
 ) -> PixelRect {
-    let gap = if main {
-        (12. * scale).round() as i32
-    } else {
-        0
-    };
+    let gap = if main { tray_gap(scale) } else { 0 };
     let w = ((width * scale).round() as i32).min((area.width() - gap * 2).max(1));
     let h = ((height * scale).round() as i32).min((area.height() - gap * 2).max(1));
     let left = if !main {
@@ -65,10 +69,218 @@ pub fn place(win: &Window, rect: PixelRect) {
     }
 }
 
+// The DWM client bounds clip a DirectComposition visual. Keep the larger
+// swap chain while revealing either page; only the HWND changes per tick.
+// Do not suppress size events from another window, user resize or DPI move.
+thread_local! {
+    static MOVING: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+pub(super) fn reveal(hwnd: isize, rect: PixelRect) -> bool {
+    let previous = MOVING.replace(hwnd);
+    let ok = chrome::place_client_window(hwnd, rect);
+    MOVING.set(previous);
+    ok
+}
+pub(super) fn surface_size(hwnd: isize, width: i32, height: i32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SIZE_RESTORED, SendMessageW, WM_SIZE};
+    unsafe {
+        SendMessageW(
+            hwnd as _,
+            WM_SIZE,
+            SIZE_RESTORED as usize,
+            width as isize | (height as isize) << 16,
+        );
+    }
+}
+pub(super) fn present(hwnd: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_PAINT};
+    unsafe {
+        SendMessageW(hwnd as _, WM_PAINT, 0, 0);
+    }
+}
+
+// GPUI can fall back to a centered initial placement on another DPI.
+// Show the already-positioned native popup without replaying that placement.
+pub fn show_main(win: &Window, cx: &mut App) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOP, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    };
+    let hwnd = handle(win);
+    cx.foreground_executor()
+        .spawn(async move {
+            if hwnd != 0 && chrome::client_rect(hwnd).is_some() {
+                unsafe {
+                    // open_window builds a scene, but only a paint presents it.
+                    // Warm the hidden surface before showing its DWM backdrop.
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{
+                        IsWindowVisible, SendMessageW, WM_PAINT,
+                    };
+                    if IsWindowVisible(hwnd as _) == 0 {
+                        SendMessageW(hwnd as _, WM_PAINT, 0, 0);
+                    }
+                    SetWindowPos(
+                        hwnd as _,
+                        HWND_TOP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                    );
+                    SetForegroundWindow(hwnd as _);
+                }
+            }
+        })
+        .detach();
+}
+
+// Width belongs to a presentation. Height belongs to the single window.
+// Store logical pixels, not monitor-specific outer bounds or the DWM frame.
+const MAIN: usize = 1;
+const WIDE: usize = 2;
+const DEMO: usize = 4;
+const COMPACT: usize = 8;
+const MIN_HEIGHT: f32 = 420.;
+fn geometry_file(demo: bool) -> Option<std::path::PathBuf> {
+    Some(AppPaths::data_dir().ok()?.join(if demo {
+        "panel-demo.json"
+    } else {
+        "panel.json"
+    }))
+}
+fn read_size(path: Option<&std::path::Path>, wide: bool) -> (f32, f32) {
+    let data: serde_json::Value = path
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let get = |key: &str, fallback: f32, min: f32| {
+        data[key]
+            .as_f64()
+            .map(|v| v as f32)
+            .filter(|v| (min..=8192.).contains(v))
+            .unwrap_or(fallback)
+    };
+    let width = if wide {
+        get("settings", navigation::FULL, 600.)
+    } else {
+        get("home", navigation::HOME, navigation::HOME)
+    };
+    (width, get("height", 700., MIN_HEIGHT))
+}
+pub fn panel_size(demo: bool, wide: bool, hidden: bool) -> (f32, f32) {
+    let (width, height) = read_size(geometry_file(demo).as_deref(), wide);
+    (width - rail_discount(wide, hidden), height)
+}
+// Store the width including the icon strip. This keeps existing preferences
+// compatible and makes a compact/normal round trip lossless.
+fn rail_discount(wide: bool, hidden: bool) -> f32 {
+    if !wide && hidden {
+        navigation::RAIL
+    } else {
+        0.
+    }
+}
+fn remember_size(
+    path: &std::path::Path,
+    wide: bool,
+    width: Option<f32>,
+    height: Option<f32>,
+) -> std::io::Result<()> {
+    let (mut home, h) = read_size(Some(path), false);
+    let (mut settings, _) = read_size(Some(path), true);
+    if let Some(value) = width {
+        if wide {
+            settings = value.max(600.);
+        } else {
+            home = value.max(navigation::HOME);
+        }
+    }
+    let hidden = rail_hidden_at(path);
+    let data = serde_json::json!({"home":home,"settings":settings,"height":height.unwrap_or(h).max(MIN_HEIGHT),"hideRail":hidden});
+    save_panel(path, &data)
+}
+fn rail_hidden_at(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|data| data["hideRail"] == true)
+}
+pub fn rail_hidden(demo: bool) -> bool {
+    geometry_file(demo).is_some_and(|path| rail_hidden_at(&path))
+}
+pub fn set_hidden(demo: bool, hidden: bool) {
+    if let Some(path) = geometry_file(demo) {
+        let (home, height) = read_size(Some(&path), false);
+        let (settings, _) = read_size(Some(&path), true);
+        if let Err(e) = save_panel(
+            &path,
+            &serde_json::json!({"home":home,"settings":settings,"height":height,"hideRail":hidden}),
+        ) {
+            eprintln!("Saving navigation state: {e}");
+        }
+    }
+}
+fn save_panel(path: &std::path::Path, data: &serde_json::Value) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(data.to_string().as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn manual_dimensions_survive_reopen_and_switches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("panel.json");
+    let read = |wide| read_size(Some(&path), wide);
+    assert_eq!(read(false), (468., 700.));
+    assert_eq!(read(false).0 - rail_discount(false, true), 420.);
+    assert_eq!(rail_discount(true, true), 0.);
+    let compact_width = 472.;
+    remember_size(
+        &path,
+        false,
+        Some(compact_width + rail_discount(false, true)),
+        None,
+    )
+    .unwrap();
+    assert_eq!(read(false).0 - rail_discount(false, true), compact_width);
+    remember_size(&path, false, Some(520.), Some(632.)).unwrap();
+    remember_size(&path, true, Some(786.), None).unwrap();
+    assert_eq!(read(false), (520., 632.));
+    assert_eq!(read(true), (786., 632.));
+    remember_size(&path, true, None, Some(664.)).unwrap();
+    assert_eq!(read(false), (520., 664.));
+    assert_eq!(read(true), (786., 664.));
+    std::fs::write(&path, b"not json").unwrap();
+    assert_eq!(read(true), (728., 700.));
+}
+
+pub fn install_caption(win: &Window, main: bool, settings: bool) {
+    install(
+        win,
+        if main {
+            MAIN
+        } else if settings {
+            WIDE
+        } else {
+            0
+        },
+    );
+}
+pub fn install_main(win: &Window, wide: bool, demo: bool, hidden: bool) {
+    install(
+        win,
+        MAIN | (wide as usize) * WIDE | (demo as usize) * DEMO | (hidden as usize) * COMPACT,
+    );
+}
 // GPUI 0.2.2 consults the previous mouse-move position during WM_NCHITTEST.
 // Resolve the *current* screen point instead, including the first touch/press.
 #[cfg(windows)]
-pub fn install_caption(win: &Window, main: bool, settings: bool) {
+fn install(win: &Window, kind: usize) {
     type Proc = unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize;
     #[link(name = "comctl32")]
     unsafe extern "system" {
@@ -87,19 +299,112 @@ pub fn install_caption(win: &Window, main: bool, settings: bool) {
         _: usize,
         kind: usize,
     ) -> isize {
+        // Only a user sizing gesture writes geometry. A programmatic page
+        // change, a drag, or a temporary work-area clamp must never save it.
+        let main = kind & MAIN != 0;
+        if main
+            && msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_SIZE
+            && MOVING.get() == hwnd
+        {
+            return 0;
+        }
+        if main {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                GetWindowRect, MINMAXINFO, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+            };
+            thread_local! {
+                static START: std::cell::Cell<Option<(isize,PixelRect,u32)>> = const { std::cell::Cell::new(None) };
+            }
+            let wide = kind & WIDE != 0;
+            let discount = rail_discount(wide, kind & COMPACT != 0);
+            match msg {
+                WM_ENTERSIZEMOVE => {
+                    let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                    START.set(chrome::client_rect(hwnd).map(|r| (hwnd, r, dpi)));
+                }
+                WM_EXITSIZEMOVE => {
+                    if let Some((old, start, dpi)) = START.take()
+                        && old == hwnd
+                        && dpi == unsafe { GetDpiForWindow(hwnd) }
+                        && let Some(end) = chrome::client_rect(hwnd)
+                        && (start.width() != end.width() || start.height() != end.height())
+                        && let Some(path) = geometry_file(kind & DEMO != 0)
+                    {
+                        let scale = dpi as f32 / 96.;
+                        let width = (start.width() != end.width())
+                            .then(|| end.width() as f32 / scale + discount);
+                        let height =
+                            (start.height() != end.height()).then(|| end.height() as f32 / scale);
+                        if let Err(err) = remember_size(&path, wide, width, height) {
+                            eprintln!("Saving window size: {err}");
+                        }
+                    }
+                }
+                WM_GETMINMAXINFO if lp != 0 && START.get().is_some() => {
+                    let result = unsafe { DefSubclassProc(hwnd, msg, wp, lp) };
+                    let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.;
+                    let mut outer = windows_sys::Win32::Foundation::RECT {
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                    };
+                    if let Some(rect) = chrome::client_rect(hwnd)
+                        && unsafe { GetWindowRect(hwnd as _, &mut outer) } != 0
+                    {
+                        let info = unsafe { &mut *(lp as *mut MINMAXINFO) };
+                        let min_w = if wide {
+                            600.
+                        } else {
+                            navigation::HOME - discount
+                        };
+                        info.ptMinTrackSize.x = (min_w * scale).round() as i32 + outer.right
+                            - outer.left
+                            - rect.width();
+                        info.ptMinTrackSize.y = (MIN_HEIGHT * scale).round() as i32 + outer.bottom
+                            - outer.top
+                            - rect.height();
+                    }
+                    return result;
+                }
+                _ => {}
+            }
+        }
         if msg == 0x84 {
-            if let Some(rect) = chrome::client_rect(hwnd) {
+            let client = chrome::client_rect(hwnd);
+            if let Some(rect) = client {
                 let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.;
                 let x = (lp as i16 as i32 - rect.left) as f32 / scale;
                 let y = ((lp >> 16) as i16 as i32 - rect.top) as f32 / scale;
                 let width = rect.width() as f32 / scale;
+                if main {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{
+                        HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
+                        HTTOPRIGHT,
+                    };
+                    let height = rect.height() as f32 / scale;
+                    let edge = match (x < 4., x >= width - 1., y < 4., y >= height - 4.) {
+                        (true, _, true, _) => HTTOPLEFT,
+                        (_, true, true, _) => HTTOPRIGHT,
+                        (true, _, _, true) => HTBOTTOMLEFT,
+                        (_, true, _, true) => HTBOTTOMRIGHT,
+                        (_, _, true, _) => HTTOP,
+                        (_, _, _, true) => HTBOTTOM,
+                        (true, _, _, _) => HTLEFT,
+                        (_, true, _, _) => HTRIGHT,
+                        _ => 0,
+                    };
+                    if edge != 0 {
+                        return edge as isize;
+                    }
+                }
                 if x >= 0. && x < width && (0.0..40.).contains(&y) {
                     let mac = kind != 0 && skin::mac();
-                    let drag = if kind == 1 {
+                    let drag = if main {
                         if mac {
-                            (94.0..160.).contains(&x) || (286.0..290.).contains(&x)
+                            (124.0..190.).contains(&x) || (312.0..width - 40.).contains(&x)
                         } else {
-                            (36.0..102.).contains(&x) || (228.0..252.).contains(&x)
+                            (70.0..136.).contains(&x) || (258.0..width - 76.).contains(&x)
                         }
                     } else if mac {
                         x >= 64.
@@ -118,23 +423,12 @@ pub fn install_caption(win: &Window, main: bool, settings: bool) {
     let hwnd = handle(win);
     if hwnd != 0 {
         unsafe {
-            SetWindowSubclass(
-                hwnd,
-                caption,
-                0x4e44,
-                if main {
-                    1
-                } else if settings {
-                    2
-                } else {
-                    0
-                },
-            );
+            SetWindowSubclass(hwnd, caption, 0x4e44, kind);
         }
     }
 }
 #[cfg(not(windows))]
-pub fn install_caption(_: &Window, _: bool, _: bool) {}
+fn install(_: &Window, _: usize) {}
 
 #[derive(Clone)]
 pub struct Panel {
@@ -177,16 +471,13 @@ pub(crate) fn bezier(x: f32, (a, b, c, d): (f32, f32, f32, f32)) -> f32 {
     let (mut lo, mut hi) = (0., 1.);
     for _ in 0..18 {
         let m = (lo + hi) * 0.5;
-        if bez(m, a, c) < x {
-            lo = m
-        } else {
-            hi = m
-        }
+        if bez(m, a, c) < x { lo = m } else { hi = m }
     }
     bez((lo + hi) * 0.5, b, d)
 }
 impl Ui {
     pub fn close_panel(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.flush_editor(cx);
         if self.page != Main || self.still {
             if self.page == Settings {
                 self.flush_fields(cx);
@@ -198,7 +489,10 @@ impl Ui {
         cx.notify();
     }
     pub fn panel_frame(&self, content: Div, w: &mut Window) -> Div {
-        if self.page != Main || self.still {
+        if self.still {
+            if self.panel.closing.is_some() {
+                w.remove_window();
+            }
             return content;
         }
         let (opacity, y) = if let Some(t) = self.panel.closing {
@@ -208,11 +502,18 @@ impl Ui {
             }
             (1. - progress, progress * 14.)
         } else {
-            let progress = fluent(self.panel.shown.elapsed().as_secs_f32() / 0.26, true);
+            let main = self.page == Main;
+            let progress = fluent(
+                self.panel.shown.elapsed().as_secs_f32() / if main { 0.26 } else { 0.18 },
+                true,
+            );
             if progress >= 1. {
                 return content;
             }
-            (progress, (1. - progress) * 18.)
+            (
+                if main { 1. } else { progress },
+                (1. - progress) * if main { 7. } else { 10. },
+            )
         };
         w.request_animation_frame();
         div().size_full().overflow_hidden().child(
@@ -225,7 +526,7 @@ impl Ui {
 }
 #[cfg(test)]
 mod tests {
-    use super::{fluent, layout, PixelRect};
+    use super::{PixelRect, fluent, layout};
     #[test]
     fn dock_all_edges_negative_monitor_and_short_displays() {
         let a = PixelRect {
@@ -263,8 +564,10 @@ mod tests {
         for out in [true, false] {
             assert_eq!(fluent(0., out), 0.);
             assert_eq!(fluent(1., out), 1.);
-            assert!((1..=100)
-                .all(|n| fluent(n as f32 / 100., out) > fluent((n - 1) as f32 / 100., out)));
+            assert!(
+                (1..=100)
+                    .all(|n| fluent(n as f32 / 100., out) > fluent((n - 1) as f32 / 100., out))
+            );
         }
         assert!(fluent(0.5, true) > 0.95 && fluent(0.5, false) < 0.2);
     }

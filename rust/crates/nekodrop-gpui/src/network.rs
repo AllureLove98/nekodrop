@@ -1,26 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 use nekodrop_core::l10n::L;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const MODES: [&str; 3] = ["concurrent", "ondemand", "off"];
 const ACCEPT: [&str; 3] = ["off", "contacts", "everyone"];
 const IDLE: [u64; 4] = [15, 30, 60, 90];
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { skin::DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
-}
 
 #[derive(Clone, Default)]
 pub struct Preferences {
@@ -94,25 +79,18 @@ impl Preferences {
         }
     }
 }
-fn paragraph(x: f32, y: f32, w: f32, h: f32, key: &str) -> Div {
-    at(x, y, w, h)
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(rgb(SUB))
-        .child(L::t(key))
-}
 fn segment(
     x: f32,
     y: f32,
-    width: f32,
-    items: &[(String, f32)],
+    widths: &[f32],
+    items: &[String],
     chosen: usize,
     group: usize,
     cx: &mut Context<Ui>,
 ) -> Div {
-    let mut bar = panel(x, y, width, 30., 8., CARD);
+    let mut bar = panel(x, y, widths.iter().sum::<f32>() + 6., 30., 8., skin::DIALOG);
     let mut left = 2.;
-    for (i, (title, size)) in items.iter().enumerate() {
+    for (i, (title, size)) in items.iter().zip(widths).enumerate() {
         let selected = chosen == i;
         let row = at(left, 2., *size, 24.)
             .rounded(px(6.))
@@ -150,34 +128,22 @@ impl Ui {
                 .position(|k| frame["mode"] == *k)
                 .unwrap_or_default()
         });
-        let mut d = div()
-            .relative()
-            .w_full()
-            .child(panel(16., 16., 520., 522., 8., CARD))
-            .child(strong(txt(31., 40., 460., L::t("set.network"), 13., INK)));
-        for (i, (y, h)) in [(59., 73.), (140., 89.), (237., 57.)]
-            .into_iter()
-            .enumerate()
-        {
-            let key = format!("mode.{}", MODES[i]);
-            let on = i == selected;
-            let mut row = panel(31., y, 490., h, 8., if on { TINT } else { CARD })
-                .border_color(rgb(if on { TEAL } else { EDGE }))
-                .child(
-                    at(11., 12., 14., 14.)
-                        .rounded_full()
-                        .border(px(1.5))
-                        .border_color(rgb(if on { TEAL } else { SUB })),
-                )
-                .child(strong(txt(34., 19., 438., L::t(&key), 13., INK)))
-                .child(paragraph(34., 30., 445., h - 31., &format!("{key}.hint")));
-            if on {
-                row = row.child(radar::disc(18., 19., 3., TEAL))
-            }
-            d = d.child(click(row, 83100 + i, cx, move |s, _, _| {
-                s.prefs.network.mode = Some(i)
-            }));
+        let mut top = 16.;
+        let mut d = div().relative().w_full();
+        let mut modes = forms::Group::new().title(L::t("set.network"));
+        for (i, mode) in MODES.into_iter().enumerate() {
+            let key = format!("mode.{mode}");
+            modes.choice(
+                L::t(&key),
+                L::t(&format!("{key}.hint")),
+                i == selected,
+                false,
+                83100 + i,
+                cx,
+                move |s, _, _| s.prefs.network.mode = Some(i),
+            );
         }
+        modes.height += 4.;
         let keep = n.keep.unwrap_or(frame["keepWindowsMac"] != false);
         let quick = n.quick.unwrap_or(frame["quickReleaseOnDemand"] == true);
         let idle = n.idle.unwrap_or_else(|| {
@@ -185,32 +151,56 @@ impl Ui {
                 .position(|v| *v >= frame["idleSeconds"].as_u64().unwrap_or(90))
                 .unwrap_or(3)
         });
-        for (i, (key, y)) in [
-            ("set.keepMac", 306.),
-            ("set.quickRelease", 382.),
-            ("set.idleTimeout", 458.),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            d = d
-                .child(at(31., y, 490., 1.).bg(rgb(EDGE)))
-                .child(txt(
-                    31.,
-                    y + 22.,
-                    if i == 2 { 338. } else { 436. },
-                    L::t(key),
-                    13.,
-                    INK,
-                ))
-                .child(paragraph(
-                    31.,
-                    y + 32.,
-                    if i == 2 { 336. } else { 440. },
-                    42.,
-                    &format!("{key}.short"),
+        match selected {
+            0 => {
+                let y = modes.row(
+                    cx,
+                    L::t("set.keepMac"),
+                    L::t("set.keepMac.short"),
+                    40.,
+                    true,
+                );
+                modes.child(click(
+                    pages::toggle(482., y - 10., keep, self.still),
+                    83110,
+                    cx,
+                    move |s, _, _| s.prefs.network.keep = Some(!keep),
                 ));
+            }
+            1 => {
+                let y = modes.row(
+                    cx,
+                    L::t("set.quickRelease"),
+                    L::t("set.quickRelease.short"),
+                    40.,
+                    true,
+                );
+                modes.child(click(
+                    pages::toggle(482., y - 10., quick, self.still),
+                    83111,
+                    cx,
+                    move |s, _, _| s.prefs.network.quick = Some(!quick),
+                ));
+                let y = modes.row(
+                    cx,
+                    L::t("set.idleTimeout"),
+                    L::t("set.idleTimeout.short"),
+                    150.,
+                    true,
+                );
+                modes.child(segment(
+                    370.,
+                    y - 15.,
+                    &[36.; 4],
+                    &IDLE.map(|n| format!("{n}s")),
+                    idle,
+                    0,
+                    cx,
+                ));
+            }
+            _ => {}
         }
+        d = modes.place(d, &mut top);
         let accept = n.accept.unwrap_or_else(|| {
             ACCEPT
                 .iter()
@@ -219,140 +209,131 @@ impl Ui {
         });
         let original = n.original.unwrap_or(state.original_media);
         let heic = n.heic.unwrap_or(state.heic);
-        d = d
-            .child(click(
-                pages::toggle(483., 318., keep),
-                83110,
-                cx,
-                move |s, _, _| s.prefs.network.keep = Some(!keep),
-            ))
-            .child(click(
-                pages::toggle(483., 394., quick),
-                83111,
-                cx,
-                move |s, _, _| s.prefs.network.quick = Some(!quick),
-            ))
-            .child(segment(
-                380.,
-                482.,
-                141.,
-                &[
-                    ("15s".to_owned(), 34.),
-                    ("30s".to_owned(), 34.),
-                    ("60s".to_owned(), 34.),
-                    ("90s".to_owned(), 33.),
-                ],
-                idle,
-                0,
-                cx,
-            ))
-            .child(panel(16., 548., 520., 100., 8., CARD))
-            .child(strong(txt(
-                31.,
-                578.,
-                303.,
-                L::t("set.autoAccept"),
-                13.,
-                INK,
-            )))
-            .child(segment(
-                306.,
-                563.,
-                215.,
-                &[
-                    (L::t("set.autoAccept.off"), 48.),
-                    (L::t("set.autoAccept.contacts"), 78.),
-                    (L::t("set.autoAccept.everyone"), 87.),
-                ],
-                accept,
+        let mut receive = forms::Group::new();
+        let mut media = forms::Group::new().title(L::t("set.mediaTitle"));
+        for (group, parent, key, values, chosen) in [
+            (
                 1,
-                cx,
-            ))
-            .child(paragraph(31., 598., 490., 45., "set.autoAcceptHint"))
-            .child(panel(16., 658., 520., 344., 8., CARD))
-            .child(strong(txt(
-                31.,
-                682.,
-                465.,
-                L::t("set.mediaTitle"),
-                13.,
-                INK,
-            )))
-            .child(segment(
-                335.,
-                706.,
-                186.,
-                &[
-                    (L::t("set.media.compatible"), 92.),
-                    (L::t("set.media.original"), 88.),
-                ],
-                usize::from(original),
+                &mut receive,
+                "set.autoAccept",
+                ACCEPT
+                    .map(|v| L::t(&format!("set.autoAccept.{v}")))
+                    .to_vec(),
+                accept,
+            ),
+            (
                 2,
+                &mut media,
+                "set.mediaFormat",
+                vec![L::t("set.media.compatible"), L::t("set.media.original")],
+                usize::from(original),
+            ),
+        ] {
+            let widths: Vec<_> = values
+                .iter()
+                .map(|v| {
+                    forms::grid(pages::measure_text(cx, v, 12., FontWeight::SEMIBOLD) + 24.)
+                        .clamp(56., 144.)
+                })
+                .collect();
+            let w = widths.iter().sum::<f32>() + 6.;
+            let y = parent.height;
+            let label = L::t(key);
+            let stack = pages::measure_text(cx, &label, 13., FontWeight::SEMIBOLD) + w > 472.;
+            let offset = if stack { 40. } else { 0. };
+            let hint = L::t(&format!("{key}Hint"));
+            let lines = forms::height(cx, &hint, 488.);
+            parent.append(
+                offset + 60. + lines,
+                div()
+                    .child(strong(txt(
+                        32.,
+                        26.,
+                        if stack { 488. } else { 476. - w },
+                        label,
+                        13.,
+                        INK,
+                    )))
+                    .child(forms::note(32., 44. + offset, 488., lines, hint)),
+            );
+            parent.child(segment(
+                if stack { 32. } else { 520. - w },
+                y + 11. + offset,
+                &widths,
+                &values,
+                chosen,
+                group,
                 cx,
             ));
-        for (i, (key, y)) in [
-            ("set.mediaFormat", 705.),
-            ("set.autoHeic", 778.),
-            ("set.autoCopyText", 853.),
-            ("set.preserveTimestamps", 928.),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if i > 0 {
-                d = d.child(at(31., y - 11., 490., 1.).bg(rgb(EDGE)))
-            }
-            d = d
-                .child(txt(
-                    31.,
-                    y + 8.,
-                    if i == 0 { 295. } else { 436. },
-                    L::t(key),
-                    13.,
-                    INK,
-                ))
-                .child(paragraph(
-                    31.,
-                    y + 20.,
-                    if i == 0 { 292. } else { 438. },
-                    42.,
-                    &format!("{key}Hint"),
-                ));
         }
-        d = d
-            .child(click(
-                pages::toggle(483., 779., heic),
-                83112,
-                cx,
-                move |s, _, _| s.prefs.network.heic = Some(!heic),
-            ))
-            .child(self.switch(12, 854., cx))
-            .child(self.switch(11, 929., cx));
+        for (key, index) in [
+            ("set.autoHeic", 0),
+            ("set.autoCopyText", 12),
+            ("set.preserveTimestamps", 11),
+        ] {
+            let mid = media.row(cx, L::t(key), L::t(&format!("{key}Hint")), 40., false);
+            if index == 0 {
+                media.child(click(
+                    pages::toggle(482., mid - 10., heic, self.still),
+                    83112,
+                    cx,
+                    move |s, _, _| s.prefs.network.heic = Some(!heic),
+                ));
+            } else {
+                media.child(self.switch(index, mid - 10., cx));
+            }
+        }
+        d = receive.place(d, &mut top);
+        let trusted_top = top;
         let list = n.devices(state);
-        let bottom = 1076. + list.len().max(1) as f32 * 36.;
+        let trusted_bottom = trusted_top + 64. + list.len().max(1) as f32 * 36.;
+        top = trusted_bottom + forms::GAP;
+        d = media.place(d, &mut top);
+        let bottom = top;
         d = d
             .h(px(bottom + 16.))
-            .child(panel(16., 1012., 520., bottom - 1012., 8., CARD))
+            .child(panel(
+                16.,
+                trusted_top,
+                520.,
+                trusted_bottom - trusted_top,
+                8.,
+                CARD,
+            ))
             .child(strong(txt(
                 31.,
-                1041.,
+                trusted_top + 28.,
                 385.,
                 L::f("set.trustedCount", &[&list.len()]),
                 13.,
                 INK,
             )))
             .child(click(
-                label_button(464., 1027., 57., 28., L::t("set.trustedAdd"), false),
+                button(
+                    464.,
+                    trusted_top + 14.,
+                    57.,
+                    28.,
+                    L::t("set.trustedAdd"),
+                    false,
+                ),
                 83200,
                 cx,
                 |s, _, _| s.prefs.network.picking = true,
             ));
         if list.is_empty() {
-            d = d.child(txt(31., 1080., 480., L::t("set.trustedNone"), 12., SUB))
+            d = d.child(txt(
+                31.,
+                trusted_top + 68.,
+                480.,
+                L::t("set.trustedNone"),
+                12.,
+                SUB,
+            ))
         }
         for (i, device) in list.iter().enumerate() {
             let key = device.clone();
-            let y = 1062. + i as f32 * 36.;
+            let y = trusted_top + 52. + i as f32 * 36.;
             d = d
                 .child(txt(
                     31.,
@@ -383,9 +364,12 @@ impl Ui {
                 .take(8)
                 .collect::<Vec<_>>();
             let h = recent.len().max(1) as f32 * 32. + 8.;
-            let mut popup = panel(231., 1024. - h, 290., h, 8., CARD)
-                .shadow_lg()
-                .occlude();
+            let menu_y = if trusted_top + f32::from(self.scroll.offset().y) > h {
+                trusted_top + 10. - h
+            } else {
+                trusted_top + 46.
+            };
+            let mut popup = panel(231., menu_y, 290., h, 8., CARD).shadow_lg().occlude();
             if recent.is_empty() {
                 popup = popup.child(txt(12., 19., 268., L::t("set.trustedAddNone"), 12., SUB))
             }
@@ -425,7 +409,7 @@ impl Ui {
 }
 #[cfg(test)]
 mod tests {
-    use super::{json, Preferences};
+    use super::{Preferences, json};
     #[test]
     fn saves_explicit_edits_only() {
         let mut s = crate::live::Snapshot::default();

@@ -140,21 +140,6 @@ pub fn open(parent: &Ui, cx: &mut App) {
 }
 
 /// 自绘小按钮（标签来自运行时本地化字符串）。
-fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
-    panel(
-        x,
-        y,
-        w,
-        h,
-        skin::button_radius().min(h / 2.),
-        if primary { TEAL } else { skin::DIALOG },
-    )
-    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
-    .flex()
-    .items_center()
-    .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
-    )
-}
 
 struct Pairing {
     /// 父窗口不被持有：窗口关闭不依赖主窗口存活；保留引用是为了与 Finder 的
@@ -384,7 +369,7 @@ impl Render for Pairing {
         let mut root = div()
             .size_full()
             .bg(material::background(_window, cx))
-            .font_family("Segoe UI Variable Text")
+            .font_family(ui_face())
             .relative()
             .overflow_hidden()
             .child(at(0., 0., 420., 4.).bg(rgb(0xff6900)))
@@ -430,7 +415,7 @@ impl Render for Pairing {
             .child(txt(16., 338., 300., L::t("mx.networkKey"), 11., SUB))
             .child(at(16., 348., 332., 30.).child(self.key.clone()))
             .child(click(
-                label_button(
+                button(
                     354.,
                     348.,
                     50.,
@@ -474,7 +459,7 @@ impl Render for Pairing {
                     .child(label(self.status.clone(), 11., status_color)),
             )
             .child(click(
-                label_button(196., 476., 104., 32., L::t("mx.refresh"), false),
+                button(196., 476., 104., 32., L::t("mx.refresh"), false),
                 982,
                 cx,
                 |this, _, cx| {
@@ -482,7 +467,7 @@ impl Render for Pairing {
                 },
             ))
             .child(click(
-                label_button(308., 476., 96., 32., L::t("dialog.confirm"), true),
+                button(308., 476., 96., 32., L::t("dialog.confirm"), true),
                 983,
                 cx,
                 |_, window, _| window.remove_window(),

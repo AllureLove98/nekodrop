@@ -9,11 +9,13 @@ use nekodrop_core::{
 use std::{f32::consts::TAU, time::Instant};
 mod identity;
 mod general;
+mod forms;
 mod targets;
 mod hardware;
 mod network;
 mod module_fields;
 mod pages;
+mod navigation;
 mod placement;
 mod quick;
 mod radar;
@@ -38,11 +40,12 @@ fn at(x: f32, y: f32, w: f32, h: f32) -> Div {
     div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
 }
 fn panel(x: f32, y: f32, w: f32, h: f32, r: f32, c: u32) -> Div {
+    let surface=w>=200. && h>=40. && r>=8. && matches!(c,CARD|PANEL);
     let d=at(x, y, w, h)
-        .bg(if w >= 200. && h >= 40. && r >= 8. && matches!(c, CARD | PANEL) {
+        .bg(if surface {
             material::surface(c)
         } else { solid_background(rgb(c)) })
-        .rounded(px(r))
+        .rounded(px(if surface{skin::card_radius(r)}else{r}))
         .border_1()
         .border_color(rgb(EDGE));
     if c==CARD && r==8. && w>=200. { skin::card(d) } else { d }
@@ -73,8 +76,20 @@ fn icon(x: f32, y: f32, t: &'static str, sz: f32, c: u32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .font_family("Segoe Fluent Icons")
+        .font_family(icon_face())
         .child(label(t, sz, c).line_height(px(sz)))
+}
+fn modern_faces()->bool {
+    static MODERN:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *MODERN.get_or_init(||nekodrop_win_shell::chrome::windows_build_number()>=22000)
+}
+fn ui_face()->&'static str{if modern_faces(){"Segoe UI Variable Text"}else{"Segoe UI"}}
+fn icon_face()->&'static str{if modern_faces(){"Segoe Fluent Icons"}else{"Segoe MDL2 Assets"}}
+fn numeric(d:Div)->Div {
+    static FEATURES: std::sync::OnceLock<FontFeatures> = std::sync::OnceLock::new();
+    let mut face=font(ui_face());
+    face.features=FEATURES.get_or_init(||FontFeatures(std::sync::Arc::new(vec![("tnum".into(),1)]))).clone();
+    d.font(face)
 }
 fn strong(d: Div) -> Div {
     d.font_weight(FontWeight::SEMIBOLD)
@@ -133,9 +148,20 @@ fn click<T: 'static>(
     cx: &mut Context<T>,
     f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Stateful<Div> {
+    // Keep the label opaque; give filled controls a quiet edge on hover.
+    let mut d=d;
+    let filled=d.style().background.is_some();
+    let hover=if filled { d.hover(|s|s.border_color(rgb(SUB)).opacity(0.96)) }
+        else {d.hover(|s|s.opacity(0.8))};
+    press(hover,id,cx,f)
+}
+fn press<T:'static>(
+    d:Div,id:usize,cx:&mut Context<T>,
+    f:impl Fn(&mut T,&mut Window,&mut Context<T>)+'static,
+)->Stateful<Div>{
     d.id(("control", id))
         .cursor_pointer()
-        .hover(|s| s.opacity(0.78))
+        .active(|s|s.opacity(0.82))
         .on_click(cx.listener(move |s, _, w, c| {
             f(s, w, c);
             c.notify()
@@ -169,6 +195,7 @@ struct Ui {
     tracks: motion::Tracks,
     panel: placement::Panel,
     prefs: identity::Profile,
+    nav:navigation::Nav,
     still: bool,
     options: Vec<bool>,
 
@@ -189,6 +216,8 @@ struct Ui {
     thumb_drag: Option<pages::ThumbDrag>,
     peers: ScrollHandle,
     peer_glide: motion::Glide,
+    #[cfg(test)]
+    render_count:usize,
     frames: Option<Vec<Instant>>,
     sort: bool,
     quick_popup: Option<Instant>,
@@ -217,6 +246,7 @@ impl Ui {
             tracks: Default::default(),
             panel: Default::default(),
             prefs: Default::default(),
+            nav:Default::default(),
             still: has("--snapshot") || !motion::enabled(),
             options: if demo { vec![true; 14] } else { vec![] },
             page: if has("--history") {
@@ -252,6 +282,8 @@ impl Ui {
             thumb_drag: None,
             peers: ScrollHandle::new(),
             peer_glide: Default::default(),
+            #[cfg(test)]
+            render_count:0,
             frames: (demo && has("--measure")).then(Vec::new),
             sort: false,
             quick_popup: None,
@@ -270,13 +302,16 @@ impl Ui {
             language_open: None,
         };
         if demo {
+            if let Some(code)=args.iter().find_map(|arg| arg.strip_prefix("--locale=")){L::use_lang(code);}
             ui.state.themes = std::sync::Arc::new(skin::builtins());
             ui.state.accent = "teal".into();
             ui.state.system = (has("--dark"), 0x0067c0);
+            if has("--dark") { ui.state.color_mode="dark".into(); }
             ui.state.materials = !ui.frozen && material::supported();
             if let Some(theme) = args.iter().find_map(|arg|arg.strip_prefix("--theme=")) {
                 ui.state.accent = theme.to_owned();
             }
+            ui.accent=ui.state.accent.clone();
             skin::activate(&ui.state);
             ui.fixture(ui.response);
             if has("--one-peer") {
@@ -375,6 +410,8 @@ impl Ui {
         self.open_tab(page, None, cx)
     }
     fn open_tab(&self, page: Page, tab: Option<usize>, cx: &mut App) {
+        let settings=match page {Settings=>Some(tab.unwrap_or(0)),Wifi=>Some(navigation::WIFI),_=>None};
+        let page=if settings.is_some(){Main}else{page};
         if let Some(existing) = cx
             .windows()
             .iter()
@@ -382,27 +419,21 @@ impl Ui {
             .find(|h| h.read(cx).is_ok_and(|u| u.page == page))
         {
             let _ = existing.update(cx, |ui, w, cx| {
-                if let Some(i) = tab {
-                    ui.prefs.hardware.open=None;
-                    if i==6{ui.fetch_cards()}
-                    ui.tab = i;
-                    ui.scroll = ScrollHandle::new();
-                    ui.glide = Default::default();
-                    cx.notify();
+                if page==Main {
+                    ui.navigate(settings,w,cx);
                 }
                 // Do not replay the reveal or move a panel the user already dragged.
                 if page == Main && ui.panel.closing.is_some() {
                     return;
                 }
-                w.activate_window()
+                if page==Main{placement::show_main(w,cx)}else{w.activate_window()}
             });
             return;
         }
-        if page == Page::Settings {
-            preferences::reset_drafts();
-        }
         let mut child = self.clone();
         child.page = page;
+        child.nav=Default::default();
+        if page==Main && !self.frozen{child.nav.hidden=placement::rail_hidden(self.demo);}
         child.scroll = ScrollHandle::new();
         child.peers = ScrollHandle::new();
         child.glide = Default::default();
@@ -414,19 +445,16 @@ impl Ui {
         child.recv_popup = None;
         child.quick_popup = None;
         child.language_open = None;
-        child.tab = tab.unwrap_or(0);
+        child.tab = 0;
         let (w, h) = match page {
-            Main => (
-                420.,
-                if self.frozen && self.response == 0 {
-                    1000.
-                } else {
-                    700.
-                },
+            Main if self.frozen => (
+                if settings.is_some(){navigation::FULL}else{navigation::HOME},
+                if self.response==0{1000.}else{700.}
             ),
-            Settings => (560., 720.),
+            Main => placement::panel_size(self.demo,settings.is_some(),child.nav.hidden),
+            Settings => unreachable!(),
             History => (520., 620.),
-            Wifi => (420., 640.),
+            Wifi => unreachable!(),
             Send => (440., 650.),
         };
         let (target, scale, edge) = placement::target(w, h, page == Main);
@@ -444,6 +472,7 @@ impl Ui {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                show:page!=Main,
                 titlebar: None,
                 kind: if page == Main {
                     WindowKind::PopUp
@@ -456,7 +485,12 @@ impl Ui {
             },
             move |win, cx| {
                 placement::place(win, target);
-                placement::install_caption(win,page==Main,page==Settings);
+                if page==Main{ placement::install_main(win,settings.is_some(),child.demo,child.nav.hidden); }
+                else { placement::install_caption(win,false,false); }
+                if page==Main{
+                    if settings.is_some(){child.nav.from_settings(target,scale,edge,child.demo)}
+                    placement::show_main(win,cx);
+                }
                 win.set_window_title(if child.demo {
                     "NekoDrop GPUI · 演示预览"
                 } else {
@@ -471,21 +505,10 @@ impl Ui {
                             cx.on_release(move |_:&mut Ui,_|l.send(live::Action::SendVisible(false))).detach();
                         }
                     }
-                    child.edit.init(
-                        cx,
-                        if page == Settings {
-                            child.name.clone()
-                        } else {
-                            String::new()
-                        },
-                    );
+                    child.edit.init(cx,String::new());
                     child.prefs = Default::default();
-                    if page == Settings {
-                        child.profile_init(cx);
-                    }
-                    child.wlan = Default::default();
-                    if page == Wifi {
-                        child.wlan.init(cx)
+                    if let Some(i)=settings{
+                        if i==navigation::WIFI{child.begin_wireless(cx)}else{child.begin_editor(i,cx)}
                     }
                     child.watch(cx);
                     child
@@ -497,11 +520,24 @@ impl Ui {
 }
 impl Render for Ui {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        { self.render_count+=1; }
         if self.page == Settings {
             self.bind_fields(w, cx);
         }
+        let _geometry=skin::radius_scope(self.prefs.general.radius.unwrap_or(self.state.card_radius));
         self.glide.tick(&self.scroll, w);
         self.peer_glide.tick(&self.peers, w);
+        if self.page==Wifi {
+            let root=div().size_full().relative().font_family(ui_face()).text_color(rgb(INK));
+            return self.wireless(root,w,cx);
+        }
+        if self.page==Settings{
+            let root=div().size_full().relative().font_family(ui_face()).text_color(rgb(INK));
+            let view=self.settings(root,w,cx);
+            let view=self.radius_capture(view,cx);
+            return self.track_thumb(view,cx)
+        }
         if let Some(frames) = self.frames.as_mut() {
             let now = Instant::now();
             frames.push(now);
@@ -542,7 +578,7 @@ impl Render for Ui {
             motion::sync(&mut self.tracks, &self.state.devices);
         }
         let size = w.viewport_size();
-        let width = f32::from(size.width);
+        let width = if self.page==Main{self.nav.client.unwrap_or_else(||f32::from(size.width))}else{f32::from(size.width)};
         let height = f32::from(size.height);
         let (glyph, title): (&'static str, String) = match self.page {
             Main => ("\u{e93c}", "nekodrop".into()),
@@ -552,13 +588,13 @@ impl Render for Ui {
             Send => ("\u{e93c}", L::t("send.title")),
         };
         let mac=skin::mac() && matches!(self.page,Main|Settings);
-        let title_x=if !mac{38.}else if self.page==Main{96.}else{width/2.-4.};
+        let title_x=if mac{126.}else if self.page==Main{72.}else{38.};
         let root = div()
             .size_full()
             .relative()
             .overflow_hidden()
             .text_color(rgb(INK))
-            .font_family("Segoe UI Variable Text")
+            .font_family(ui_face())
             .child(
                 at(
                     0.,
@@ -570,7 +606,7 @@ impl Render for Ui {
                 .when(mac && self.page==Settings,|v|v.left(px(64.)))
                 .window_control_area(WindowControlArea::Drag),
             )
-            .child(at(0., 39., width, 1.).bg(rgb(EDGE)))
+            .when(self.page!=Main,|d|d.child(at(0.,39.,width,1.).bg(rgb(EDGE))))
             .child(if matches!(self.page, Main | Send) {
                 if self.page == Main {
                     div()
@@ -609,21 +645,30 @@ impl Render for Ui {
         }
         let root = skin::stripe(root,width);
         let content = match self.page {
-            Main | Send => self.main_view(root, height, w, cx),
-            History => self.history(root, cx),
-            Settings => self.settings(root, cx),
-            Wifi => self.wireless(root, w, cx),
+            Main => self.workspace(root,width,height,w,cx),
+            Send => self.main_view(root, 440., height, w, cx),
+            History => self.history(root, w, cx),
+            Settings => unreachable!(),
+            Wifi => unreachable!(),
         };
         let content = if self.page == Main {
+            let content=self.status_button(content,cx);
+            let content=self.appearance_button(content,width,cx);
             self.quick_menu(self.receive_menu(content, w, cx), w, cx)
         } else {
             content
         };
+        #[cfg(test)]
+        let content=content.when(self.demo && self.page==Main,|d|d.child(
+            at(70.,110.,28.,28.).id("test-drag-source")
+                .on_drag(ExternalPaths::default(),|paths,_,_,cx|cx.new(|_|paths.clone()))
+        ));
         let content=self.peer_options(content,width,height,cx);
         let content = self.note(content, width, cx);
-        let content = self.panel_frame(content, w).bg(material::root(w, cx, matches!(self.page, Main | Send)));
+        let background=material::root(w,cx,matches!(self.page,Main|Send));
+        let content=self.panel_frame(content,w).bg(background);
         let content = self.track_thumb(content, cx);
-        if matches!(self.page, Main | Send) {
+        if self.nav.tab.is_none() && matches!(self.page, Main | Send) {
             // MainWindow.xaml.cs:352 / SendWindow.xaml.cs:74 bind Ctrl+V to paste.
             content.on_key_down(cx.listener(|s, e: &KeyDownEvent, _w, cx| {
                 if e.keystroke.modifiers.control && e.keystroke.key == "v" {

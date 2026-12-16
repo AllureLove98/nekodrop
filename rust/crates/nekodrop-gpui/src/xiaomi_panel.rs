@@ -66,12 +66,12 @@ impl Ui {
         };
         // Long translations (e.g. English/French mx.onHint) need more lines
         // than the Chinese original; grow the card and shift what follows.
-        let desc_h = super::preferences::text_height(&desc, 432., 12., 16.).max(68.);
+        let desc_h = forms::height(cx,&desc,432.);
         let shift = desc_h - 68.;
         let h = (if code.is_some() { 446. } else { 188. }) + shift;
         list = list
             .child(panel(16., y, 520., h, 8., CARD))
-            .child(strong(txt(14., y + 23., 452., title, 13., INK)))
+            .child(strong(txt(32., y + 22., 432., title, 13., INK)))
             .child(self.switch(4, y + 13., cx))
             .child(
                 at(31., y + 36., 432., desc_h)

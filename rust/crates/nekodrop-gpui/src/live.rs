@@ -57,9 +57,12 @@ pub struct Snapshot {
     pub stored: Option<std::time::Instant>,
     pub version: u64,
     pub accent: String,
+    pub color_mode: String,
+    pub card_radius:Option<u8>,
     pub themes: Arc<Vec<Value>>,
     pub system: (bool, u32),
     pub materials: bool,
+    pub reduced_motion: bool,
     pub devices: Vec<Value>,
     pub default_devices: Vec<String>,
     pub history: Arc<Vec<TransferRecord>>,
@@ -323,6 +326,7 @@ async fn run(
         themes: Arc::new(d.themes()),
         system: crate::skin::system(),
         materials: crate::material::supported(),
+        reduced_motion: !crate::motion::enabled(),
         ..Snapshot::default()
     };
     // The public service event is sanitized for plugins. Only the local UI
@@ -874,7 +878,9 @@ async fn run(
                 if counter % 25 == 1 {
                     let system = crate::skin::system();
                     let materials = crate::material::supported();
-                    dirty |= s.system != system || s.materials != materials;
+                    let reduced_motion=!crate::motion::enabled();
+                    dirty |= s.system != system || s.materials != materials || s.reduced_motion!=reduced_motion;
+                    s.reduced_motion=reduced_motion;
                     s.materials = materials;
                     s.system = system;
                     dirty |= tr.sweep();
@@ -920,6 +926,8 @@ async fn run(
                         .to_string_lossy()
                         .into_owned();
                     s.accent = settings.accent.clone();
+                    s.color_mode.clone_from(&settings.color_mode);
+                    s.card_radius=settings.card_radius.map(|v|v.min(20));
                     s.sort = settings.sort_received_files;
                     s.finder_look = settings.finder_look;
                     s.language = settings.language.clone();
