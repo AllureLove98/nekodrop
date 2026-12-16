@@ -10,7 +10,7 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 - **Realtek RTL8852CE**（`nekodrop-radio-rtl.exe`，基于 [winawdl](https://github.com/raph559/winawdl)/[devourer](https://github.com/raph559/devourer)）：按需接管。
 - **Realtek RTL8922AE**（[`nekodrop-radio-rtw89.exe`](RTL8922AE.md)）：实验性，仅按需接管。
 - **Realtek RTL8832CU**（USB，`nekodrop-radio-rtl.exe --usb 2357:0150`，经 WinUSB 绑定）：实验性，仅按需接管。
-- **Realtek RTL8821CU**（USB，`0BDA:C820`，无线功能 `MI_02`，`nekodrop-radio-rtl.exe --usb 0bda:c820`，经 WinUSB 绑定，5 GHz 40 MHz HT MCS7/40 / 2.4 GHz 20 MHz，单空间流）：实验性，仅按需接管。
+- **Realtek RTL8821CU**（USB，`0BDA:C820`，无线功能 `MI_02`，`nekodrop-radio-rtl.exe --usb 0bda:c820`，经 WinUSB 绑定，5 GHz 40 MHz HT MCS7/40 / 2.4 GHz 20 MHz，单空间流）：实验性，仅按需接管。**必须禁用内置 `MI_00` 蓝牙并搭配支持 LE 外设角色的外置 BLE 适配器。**
 - **MediaTek MT7902 / MT7925 / MT7927**（`nekodrop-radio-mt.exe`）和 **MT7921 / MT7922**（`nekodrop-radio-mtk.exe`），从 Linux mt76 移植到用户态：同时连 Wi-Fi（仅 5 GHz）或按需接管（MT7921、MT7927 只能按需）。
 
 哪些在真机上测过，见下表。表外的网卡见[适配新网卡](#适配新网卡)。

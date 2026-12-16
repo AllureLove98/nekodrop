@@ -137,7 +137,9 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | **Realtek** | `devourer` | RTL8821CU（USB，`0BDA:C820`，Jaguar2 C8821C） | 仅按需（WinUSB 接管，5 GHz 40 MHz HT MCS7/40、2.4 GHz 20 MHz，期间不上网） | <img src="docs/badges/tier-bronze.png" alt="Bronze" height="24"><br><sub>🧪 实验性，本地适配（本仓库补丁）</sub> |
 | 其他 | — | 高通 Qualcomm、博通 Broadcom、Lunar Lake 上的 Intel BE211（`8086:A840`）、老款 Intel 9260 / 9560（8–9 代平台）、其他 USB 网卡 | — | <img src="docs/badges/tier-unsupported.png" alt="Unsupported" height="24"> |
 
-> **USB 网卡（实验性）**：Realtek RTL8832CU（USB，`2357:0150`）经 WinUSB 绑定后由 `nekodrop-radio-rtl.exe --usb 2357:0150` 驱动，仅按需接管：绑定与接管需管理员权限，AirDrop 期间该卡不上网，传完交还 Realtek / TP-Link 原厂驱动；断电重插后若停在驱动光盘模式，取卡时自动切回网卡模式。已与 iPhone 实测双向 AirDrop（PC→iPhone 峰值约 7.6 MB/s、iPhone→PC 约 20 MB/s），按需双向稳定、传完正常交还 Wi-Fi，定 Gold。其余 USB 网卡仍待适配。
+> **USB 网卡（实验性）**：Realtek RTL8832CU（USB，`2357:0150`）经 WinUSB 绑定后由 `nekodrop-radio-rtl.exe --usb 2357:0150` 驱动，仅按需接管：绑定与接管需管理员权限，AirDrop 期间该卡不上网，传完交还 Realtek / TP-Link 原厂驱动；断电重插后若停在驱动光盘模式，取卡时自动切回网卡模式。已与 iPhone 实测双向 AirDrop（PC→iPhone 峰值约 7.6 MB/s、iPhone→PC 约 20 MB/s），按需双向稳定、传完正常交还 Wi-Fi，定 Gold。另有 **Realtek RTL8821CU（USB，`0BDA:C820`）**，见下方注意。
+
+> **RTL8821CU 注意**：使用前**必须禁用内置 `MI_00` 蓝牙**，并搭配**支持 LE 外设角色的外置 BLE 适配器**。启用 Realtek 蓝牙驱动后 radio 会停在 `polling FW boot`，且内置蓝牙不支持 LE 外设角色；否则可能“装得上但扫不到设备”。仅按需接管（5 GHz 40 MHz HT MCS7/40、2.4 GHz 20 MHz），实测约 1.5–2.9 MB/s，仍为实验性。
 
 > **晋级与降级**：任一型号在提交对应标准的真机诊断报告与测速记录后即可晋级（Bronze → Silver → Gold → Platinum → Diamond）；若出现严重回归且长期无人维护，将降回对应等级。
 > 未列出的无线网卡暂不支持 AWDL。完整 PCI ID、固件版本与适配新网卡指南见 **[网卡兼容性](docs/COMPATIBILITY.zh-CN.md)** · **[网卡状态与适配新网卡](docs/CARDS.zh-CN.md)**。

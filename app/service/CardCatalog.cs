@@ -298,6 +298,18 @@ public static class CardCatalog
         instanceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
         (instanceId.Length == prefix.Length || instanceId[prefix.Length] is '&' or '\\');
 
+    /// <summary>0BDA:C820 is composite: &amp;MI_02 is its WLAN function; MI_00 is
+    /// Bluetooth and any other interface must not be classified as the Wi-Fi card.</summary>
+    static bool IsRtl8821NonWlanFunction(string instanceId)
+    {
+        const string prefix = "USB\\VID_0BDA&PID_C820&MI_";
+        if (!instanceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var rest = instanceId.Substring(prefix.Length);
+        var cut = rest.IndexOfAny(['&', '\\']);
+        var functionId = cut >= 0 ? rest[..cut] : rest;
+        return functionId.Length == 2 && !functionId.Equals("02", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>8086:A840 on these subsystems is an AX211 (GF radio), not a BE201 (Intel's netwtw6e.inf, #383).</summary>
     static readonly System.Text.RegularExpressions.Regex Ax211BzId = new(
         @"^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)",
@@ -320,6 +332,7 @@ public static class CardCatalog
     {
         if (TryParseBusId(instanceId, out var bus, out var vendor, out var device))
         {
+            if (IsRtl8821NonWlanFunction(instanceId)) return null;
             if (MatchesPrefixId(instanceId, Ax201SofHrId)) return Ax201SofHr;
             if (MatchesPrefixId(instanceId, Ax201SofHr7A70Id)) return Ax201SofHr7A70;
             if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
@@ -493,10 +506,10 @@ public static class CardCatalog
 
         // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8852BE (B852/B85B),
         // RTL8922AE, MT7902, MT7925 and its RZ717 ID (#195), five MT7922/MT7921/MT7920 IDs, three MT7927 IDs
-        // the RTL8832CU USB adapter and the RTL8821CU USB adapter: 38 active profiles.
+        // the RTL8832CU USB adapter and the RTL8821CU USB adapter: 39 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 19, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 19}");
+        Check(ActiveProfiles.Count == intel.Length + 20, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 20}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -817,6 +830,9 @@ public static class CardCatalog
         else
         {
             Check(MatchActive(@"USB\VID_0BDA&PID_C820\123456") == rtl8821, "0BDA:C820 composite device not matched");
+            Check(MatchActive(@"USB\VID_0BDA&PID_C820&MI_00\7&1D92DF5B&0&0001") is null &&
+                  Classify(@"USB\VID_0BDA&PID_C820&MI_00") is null,
+                  "0BDA:C820 Bluetooth function must not be classified as the Wi-Fi card");
             Check(rtl8821.Bus == UsbBus && rtl8821.HardwareId == "USB\\VID_0BDA&PID_C820", $"0BDA:C820 hardware ID {rtl8821.HardwareId}");
             Check(rtl8821.VendorName == "Realtek" && rtl8821.FamilyName == "RTL8821CU (USB, experimental)" && rtl8821.Chip == ChipKind.Rtl8821Usb,
                   $"0BDA:C820 vendor {rtl8821.VendorName} family {rtl8821.FamilyName} backend {rtl8821.Chip}");

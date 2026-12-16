@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Complete 38-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
+//! Complete 39-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
 //! (v2.9.8), plus strict PnP hardware/instance ID parsing, subsystem classification,
 //! manual model overrides, vendor driver matching, and dynamic NPP-Radio v1 plugin profiles.
 
@@ -311,6 +311,18 @@ pub fn parse_pnp_id(instance_id: &str) -> Option<(RadioBus, String, String)> {
     None
 }
 
+/// 0BDA:C820 is composite: &MI_02 is its WLAN function; MI_00 is Bluetooth
+/// and any other interface must not be classified as the Wi-Fi card.
+fn is_rtl8821_non_wlan_function(instance_id: &str) -> bool {
+    const PREFIX: &str = "USB\\VID_0BDA&PID_C820&MI_";
+    let upper = instance_id.to_ascii_uppercase();
+    let Some(rest) = upper.strip_prefix(PREFIX) else {
+        return false;
+    };
+    let function_id = rest.split(|c| c == '&' || c == '\\').next().unwrap_or("");
+    function_id.len() == 2 && function_id != "02"
+}
+
 fn matches_prefix_id(instance_id: &str, prefix: &str) -> bool {
     let bytes = instance_id.as_bytes();
     let pbytes = prefix.as_bytes();
@@ -420,7 +432,7 @@ pub fn is_ax201_sof_hr_7a70(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_7a70_profile()
 }
 
-/// All 38 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
+/// All 39 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
 pub fn builtin_profiles() -> Vec<AdapterProfile> {
     vec![
         // Intel Qu/QuZ CNVi: AX201, 9560 class (7)
@@ -762,6 +774,9 @@ pub fn classify_instance_id_with_plugins(
     plugin_profiles: &[AdapterProfile],
 ) -> Option<AdapterProfile> {
     if let Some((bus, vendor, device)) = parse_pnp_id(instance_id) {
+        if is_rtl8821_non_wlan_function(instance_id) {
+            return None;
+        }
         if matches_prefix_id(instance_id, AX201_SOF_HR_ID) {
             return Some(ax201_sof_hr_profile());
         }
@@ -1064,9 +1079,9 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn catalog_has_38_active_unique_valid_profiles() {
+    fn catalog_has_39_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 38);
+        assert_eq!(profiles.len(), 39);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
@@ -1281,6 +1296,8 @@ mod tests {
         let usb = match_active(id).unwrap();
         // The composite device ID (no MI_##) matches the same profile.
         assert!(match_active(r"USB\VID_0BDA&PID_C820\123456").as_ref().map(|p| p.device_id.as_str()) == Some("C820"));
+        assert!(match_active(r"USB\VID_0BDA&PID_C820&MI_00\7&1D92DF5B&0&0001").is_none());
+        assert!(classify_instance_id(r"USB\VID_0BDA&PID_C820&MI_00").is_none());
         assert_eq!(usb.bus, RadioBus::Usb);
         assert_eq!(usb.hardware_id(), r"USB\VID_0BDA&PID_C820");
         assert_eq!(usb.vendor_name, "Realtek");

@@ -162,7 +162,12 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
     # A USB adapter nekodrop drives (its ID is in the table with a supported
     # kind); every other USB adapter stays unsupported.
     $key = $vendor + ':' + $device
-    if ($vendor -and $WifiChips.ContainsKey($key) -and $WifiChips[$key][0] -like 'supported*') {
+    # 0BDA:C820 is composite: MI_02 is the WLAN function; MI_00 is Bluetooth
+    # and any other interface must not be classified as the Wi-Fi card.
+    $usbFunction = ''
+    if ($id -match '&MI_([0-9A-F]{2})(?=&|\\|$)') { $usbFunction = $Matches[1] }
+    $wifiFunction = -not ($key -eq '0BDA:C820' -and $usbFunction -and $usbFunction -ne '02')
+    if ($vendor -and $WifiChips.ContainsKey($key) -and $WifiChips[$key][0] -like 'supported*' -and $wifiFunction) {
       $kind = $WifiChips[$key][0]; $chip = $WifiChips[$key][1]
     } else { $kind = 'usb' }
   }
@@ -217,11 +222,17 @@ function Test-KnownWifiId([string]$InstanceId) {
 }
 
 function Select-SupportedWifiCard($Devices) {
+  $fallback = $null
   foreach ($dev in $Devices) {
     if ($dev.InstanceId -notlike 'PCI\*' -and $dev.InstanceId -notlike 'USB\*') { continue }
     $kind = (Classify-WifiCard $dev.InstanceId $dev.FriendlyName).Kind
-    if ($kind -like 'supported*' -or $kind -eq 'intel-be-exp') { return $dev }
+    if ($kind -like 'supported*' -or $kind -eq 'intel-be-exp') {
+      # RTL8821CU: prefer the WLAN function MI_02 over the composite parent.
+      if ("$($dev.InstanceId)" -match '^USB\\VID_0BDA&PID_C820&MI_02(?=&|\\|$)') { return $dev }
+      if (-not $fallback) { $fallback = $dev }
+    }
   }
+  return $fallback
 }
 
 # ------------------------------------------------------- discovery timing
@@ -522,6 +533,10 @@ if ($SelfTest) {
   if (Test-KnownWifiId 'USB\VID_0BDA&PID_C8200\1') { $fail += '5-digit PID C8200 matched as a known Wi-Fi ID' }
   $usb8821Ok = [pscustomobject]@{ InstanceId = 'USB\VID_0BDA&PID_C820&MI_02\7&1D92DF5B&0&0002'; FriendlyName = 'Realtek RTL8821CU Wireless LAN 802.11ac USB NIC' }
   if ((Select-SupportedWifiCard @($usbNo, $usbBad, $usb8821Ok)) -ne $usb8821Ok) { $fail += 'expected the RTL8821CU as a supported USB adapter' }
+  $usb8821Bt = [pscustomobject]@{ InstanceId = 'USB\VID_0BDA&PID_C820&MI_00\7&1D92DF5B&0&0000'; FriendlyName = 'Realtek Bluetooth Adapter' }
+  if ((Classify-WifiCard $usb8821Bt.InstanceId $usb8821Bt.FriendlyName).Kind -like 'supported*') { $fail += '0BDA:C820 Bluetooth MI_00 classified as Wi-Fi' }
+  $usb8821Parent = [pscustomobject]@{ InstanceId = 'USB\VID_0BDA&PID_C820\7&1D92DF5B&0&0000'; FriendlyName = 'USB Composite Device' }
+  if ((Select-SupportedWifiCard @($usb8821Bt, $usb8821Parent, $usb8821Ok)) -ne $usb8821Ok) { $fail += 'expected RTL8821CU WLAN MI_02 to win over MI_00/composite parent' }
   $a840Id = 'PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1'
   $be201 = [pscustomobject]@{ InstanceId = $a840Id; FriendlyName = 'Intel(R) Wi-Fi 7 BE201 320MHz' }
   $be211 = [pscustomobject]@{ InstanceId = $a840Id; FriendlyName = 'Intel(R) Wi-Fi 7 BE211 320MHz' }

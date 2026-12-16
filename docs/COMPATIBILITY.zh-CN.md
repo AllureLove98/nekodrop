@@ -55,6 +55,8 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 
 USB 路径不经 PCIe 寄存器代理：`nekodrop-radio-rtl.exe --usb <vid>:<pid>` 通过 libusb（Windows 上为 WinUSB）直接驱动网卡，无 BAR、无内核驱动。`--usb 2357:0150` 驱动 C8852C die（与 PCIe RTL8852CE 同一硅片）；`--usb 0bda:c820` 经 devourer 的 Jaguar2 HAL（由 SYS_CFG2 读出 chip-id 0x09）驱动 RTL8821CU，1T1R（5 GHz 40 MHz HT MCS7/40、2.4 GHz 20 MHz）。绑定 WinUSB 与接管网卡需管理员权限；AirDrop 期间该卡不上网，传完交还 Realtek / TP-Link 原厂驱动。
 
+> **RTL8821CU 注意：必须禁用内置 `MI_00` 蓝牙，并搭配支持 LE 外设角色的外置 BLE 适配器。** 启用 Realtek 蓝牙驱动后 radio 会停在 `polling FW boot`，且内置蓝牙不支持 LE 外设角色，可能装得上但扫不到设备。仅按需接管；5 GHz 40 MHz HT MCS7/40、2.4 GHz 20 MHz；实测约 1.5–2.9 MB/s。
+
 | 网卡 / 系列 | USB ID | 支持模式 | 状态 |
 |---|---|---|---|
 | **Realtek RTL8832CU / RTL8852CU**（C8852C die） | `2357:0150`（TP-Link RTL8832CU，`USB\VID_2357&PID_0150`） | 仅按需接管（WinUSB，需管理员，期间不上网） | ✅ **Gold**，已内置（`nekodrop-radio-rtl.exe --usb 2357:0150`）。已与 iPhone 实测双向 AirDrop（200 MB 随机文件、干净电磁环境）：PC→iPhone 峰值约 7.6 MB/s，iPhone→PC 约 20 MB/s。按需双向稳定，传完正常交还 Realtek / TP-Link 原厂驱动；断电重插后若停在驱动光盘模式（`0BDA:1A2B`），取卡时自动切回网卡模式。发送与手机共用 AWDL 跳信道，速度随信道重叠波动 |
