@@ -577,7 +577,7 @@ impl Ui {
                     hy,
                     172.,
                     if shown == 0 {
-                        self.payload()
+                        wireless::fit(win, &self.payload(), 172., 13., FontWeight::SEMIBOLD)
                     } else {
                         L::t("main.files")
                     },
@@ -790,7 +790,14 @@ impl Ui {
                 let file = path.clone();
                 chips = chips.child(
                     panel(x, y, size, 24., 6., BG)
-                        .child(txt(6., 11., size - 32., name, 11., INK))
+                        .child(txt(
+                            6.,
+                            11.,
+                            size - 32.,
+                            wireless::fit(win, &name, size - 32., 11., FontWeight::NORMAL),
+                            11.,
+                            INK,
+                        ))
                         .child(click(
                             at(size - 23., 1., 20., 20.).child(icon(10., 10., "\u{e711}", 9., SUB)),
                             71200 + i,
@@ -913,7 +920,7 @@ impl Ui {
                 if self.state.files.is_empty() {
                     "拖放文件到这里，或直接拖到上方设".into()
                 } else {
-                    self.payload()
+                    wireless::fit(win, &self.payload(), 202., 12., FontWeight::NORMAL)
                 },
                 12.,
                 SUB,

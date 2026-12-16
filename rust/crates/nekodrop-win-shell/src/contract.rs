@@ -638,6 +638,10 @@ pub struct ShellUiSnapshot {
     pub drag_float_x: f64,
     pub drag_float_y: f64,
     pub drag_float_pinned: bool,
+    /// Staged paths that no longer point at a sendable file (missing, directory or not a regular file).
+    /// Filled by the frontend so the native host stays dumb; not part of the wire shape.
+    #[serde(skip)]
+    pub invalid_staged: Vec<String>,
     pub devices: Vec<ShellPeerCard>,
     /// Requests not selectable as drop targets (temporary peers or stale discovery).
     #[serde(default)]
@@ -667,6 +671,7 @@ impl Default for ShellUiSnapshot {
             drag_float_x: -1.0,
             drag_float_y: -1.0,
             drag_float_pinned: false,
+            invalid_staged: Vec::new(),
             devices: Vec::new(),
             tray_only: Vec::new(),
             default_targets: Vec::new(),
@@ -835,6 +840,10 @@ pub enum ShellEvent {
     },
     DragFloatAddFiles,
     DragFloatClear,
+    /// Remove one staged path (the × on a staged chip).
+    DragFloatRemoveStaged(String),
+    /// Remove every staged path that no longer points at a sendable file.
+    DragFloatStripInvalid,
     DragFloatCancelDevice(String),
     DragFloatPinChanged(bool),
     HotkeyRejected(String),

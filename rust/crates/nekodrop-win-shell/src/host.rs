@@ -175,6 +175,33 @@ enum Panel {
     Expand,
     Staged,
 }
+// Staged-panel chip grid (WPF StagedChipsList): up to 6 chips, two per row, each with a ×.
+const CHIP_MAX: usize = 6;
+const CHIP_W: f32 = 190.;
+const CHIP_H: f32 = 22.;
+const CHIP_STEP: f32 = 26.;
+const CHIP_REMOVE_W: f32 = 24.;
+const BANNER_H: f32 = 30.;
+const BANNER_STEP: f32 = 34.;
+const CHIP_HIT_BASE: usize = 40;
+const STRIP_INVALID_HIT: usize = 31;
+fn chip_count(snap: &ShellUiSnapshot) -> usize {
+    snap.staged.len().min(CHIP_MAX)
+}
+fn staged_chips_bottom(snap: &ShellUiSnapshot) -> f32 {
+    let rows = chip_count(snap).div_ceil(2) as f32;
+    114. + if rows > 0. { rows * CHIP_STEP + 2. } else { 0. }
+}
+fn staged_banner_y(snap: &ShellUiSnapshot) -> f32 {
+    staged_chips_bottom(snap)
+}
+fn staged_pick_y(snap: &ShellUiSnapshot) -> f32 {
+    staged_chips_bottom(snap)
+        + if snap.invalid_staged.is_empty() { 0. } else { BANNER_STEP }
+}
+fn staged_devices_y(snap: &ShellUiSnapshot) -> f32 {
+    staged_pick_y(snap) + 35.
+}
 struct Popup {
     kind: Panel,
     extra: Vec<(String, String, bool)>,
@@ -259,7 +286,7 @@ impl Popup {
                 220.+extra+if snap.devices.is_empty() && snap.air_state!="standby"{0.}else{68.}
             } else { 390. }, 46.),
             Panel::Expand => (414., 242. + 60. * n),
-            Panel::Staged => (414., 212. + 76. * n),
+            Panel::Staged => (414., staged_devices_y(snap) + 76. * n + 63.),
         };
         let w = (width * scale).ceil() as i32;
         let h = (height * scale).ceil() as i32;
@@ -303,10 +330,28 @@ impl Popup {
         let staged = self.kind == Panel::Staged;
         (
             14. + (i % 2) as f32 * 196.,
-            if staged { 149. } else { 79. } + (i / 2) as f32 * if staged { 76. } else { 60. },
+            if staged { staged_devices_y(&self.snap) } else { 79. }
+                + (i / 2) as f32 * if staged { 76. } else { 60. },
             190.,
             if staged { 68. } else { 52. },
         )
+    }
+    /// (index, x, y, w, h) of each visible staged chip, panel-local logical pixels.
+    fn chips(&self) -> Vec<(usize, f32, f32, f32, f32)> {
+        if self.kind != Panel::Staged {
+            return Vec::new();
+        }
+        (0..chip_count(&self.snap))
+            .map(|i| {
+                (
+                    i,
+                    14. + (i % 2) as f32 * 196.,
+                    114. + (i / 2) as f32 * CHIP_STEP,
+                    CHIP_W,
+                    CHIP_H,
+                )
+            })
+            .collect()
     }
     fn menu_top(&self, i: usize) -> f32 {
         6. + i as f32 * 32.
@@ -353,20 +398,45 @@ impl Popup {
         if y > self.height - 52. {
             return Some(if x > 221. { 23 } else { 24 });
         }
-        if self.kind == Panel::Staged && y < 149. {
-            return Some(if y > 110. {
-                if x >= 275. {
+        if self.kind == Panel::Staged {
+            // Summary card row: add / clear on the right, the card body itself sends with defaults.
+            if y <= 110. {
+                return Some(if x >= 352. {
+                    29
+                } else if x >= 288. {
+                    28
+                } else {
+                    30
+                });
+            }
+            // Staged chips: the right-hand × removes that one path, the rest keeps the panel open.
+            for (i, cx, cy, cw, ch) in self.chips() {
+                if x >= cx && x < cx + cw && y >= cy && y < cy + ch {
+                    return Some(if x >= cx + cw - CHIP_REMOVE_W {
+                        CHIP_HIT_BASE + i
+                    } else {
+                        27
+                    });
+                }
+            }
+            if !self.snap.invalid_staged.is_empty() {
+                let by = staged_banner_y(&self.snap);
+                if y >= by && y < by + BANNER_H {
+                    return Some(if x >= 298. && x < 400. {
+                        STRIP_INVALID_HIT
+                    } else {
+                        27
+                    });
+                }
+            }
+            if y < staged_devices_y(&self.snap) {
+                let py = staged_pick_y(&self.snap);
+                return Some(if y > py && x >= 275. {
                     25
                 } else {
                     26
-                }
-            } else if x >= 352. {
-                29
-            } else if x >= 288. {
-                28
-            } else {
-                30
-            });
+                });
+            }
         }
         (0..self.snap.devices.len().min(10))
             .find(|&i| {
@@ -610,14 +680,47 @@ impl Popup {
                     fill(288., 68., 60., 26., 6., fg.with_alpha(0.06));
                     mid(&L::t("drag.add"), 288., 66., 60., 30., fg);
                     mid(&L::t("send.clear"), 352., 66., 48., 30., muted);
-                    label(&L::t("drag.pickDevices"), 14., 112., 170., 34., fg);
+                    // Chips: one per staged path, red when the path no longer resolves; × removes that path.
+                    let error = theme.error;
+                    for (i, cx, cy, cw, ch) in self.chips() {
+                        let path = &self.snap.staged[i];
+                        let bad = self.snap.invalid_staged.contains(path);
+                        fill(cx, cy, cw, ch, 6., if bad { theme.error_bg } else { theme.card_hover });
+                        let name = std::path::Path::new(path)
+                            .file_name()
+                            .map(|v| v.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.clone());
+                        draw_text(
+                            rt,
+                            &name,
+                            &small,
+                            rect_f(cx + 8., cy, cw - 10. - CHIP_REMOVE_W, ch),
+                            if bad { error } else { fg },
+                        );
+                        draw_text(
+                            rt,
+                            "\u{E711}",
+                            &icon,
+                            rect_f(cx + cw - CHIP_REMOVE_W, cy, CHIP_REMOVE_W - 4., ch),
+                            if bad { error } else { muted },
+                        );
+                    }
+                    if !self.snap.invalid_staged.is_empty() {
+                        let by = staged_banner_y(&self.snap);
+                        fill(14., by, 386., BANNER_H, 8., theme.error_bg);
+                        label(&L::t("drag.fixFilesFirst"), 24., by, 250., BANNER_H, error);
+                        fill(298., by + 3., 94., BANNER_H - 6., 6., fg.with_alpha(0.06));
+                        mid(&L::t("drag.removeInvalid"), 298., by, 94., BANNER_H, error);
+                    }
+                    let py = staged_pick_y(&self.snap);
+                    label(&L::t("drag.pickDevices"), 14., py, 170., 34., fg);
                     label(
                         &L::f(
                             "drag.selectedRatio",
                             &[&self.selected.len().to_string(), &n.to_string()],
                         ),
                         170.,
-                        112.,
+                        py,
                         125.,
                         34.,
                         accent,
@@ -629,7 +732,7 @@ impl Popup {
                             "drag.unselectAll"
                         }),
                         303.,
-                        112.,
+                        py,
                         98.,
                         34.,
                         accent,
@@ -792,9 +895,10 @@ impl FirstFrame {
             ));
             if p.kind == Panel::Staged {
                 labels.push(format!(
-                    "{}:{}",
+                    "{}:{}:{:?}",
                     p.snap.drag_float_pinned,
-                    p.snap.staged.len()
+                    p.snap.staged.join("|"),
+                    p.snap.invalid_staged
                 ));
             }
         }
@@ -906,7 +1010,9 @@ fn run(
                             }
                             settings = new;
                             tray.update(&snap, started.elapsed().as_millis() as u64, true);
-                            if snapshot.staged != snap.staged {
+                            if snapshot.staged != snap.staged
+                                || snapshot.invalid_staged != snap.invalid_staged
+                            {
                                 staged_cache = None;
                             }
                             snapshot = snap;
@@ -1117,6 +1223,16 @@ fn run(
                                             selected.push(d.id.clone());
                                         }
                                     }
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Staged, Some(i)) if i >= CHIP_HIT_BASE => {
+                                    if let Some(path) = p.snap.staged.get(i - CHIP_HIT_BASE) {
+                                        emit(ShellEvent::DragFloatRemoveStaged(path.clone()));
+                                    }
+                                    show = Some(Panel::Staged);
+                                }
+                                (Panel::Staged, Some(STRIP_INVALID_HIT)) => {
+                                    emit(ShellEvent::DragFloatStripInvalid);
                                     show = Some(Panel::Staged);
                                 }
                                 _ => {}

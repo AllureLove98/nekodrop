@@ -263,6 +263,35 @@ impl Ui {
                         .child(card(y, h, title))
                         .child(copy(31., y + 36., 432., copy_h, desc))
                         .child(self.switch(key, y + h / 2. - 10., cx));
+                    if module == "mta" {
+                        // SettingsWindow.xaml MtaBody: the BLE diagnostic card sits
+                        // directly under the MTA switch. Action::Report runs the
+                        // same 8 s scan plus save dialog; live.rs exposes no
+                        // progress/completion state, so the button is the whole
+                        // reachable UI (no fake scanning/saved text).
+                        let diag_title = L::t("mta.diagTitle");
+                        let diag_desc = L::t("mta.diagHint");
+                        let desc_h = text_height(&diag_desc, 432., 12., 16.).max(32.);
+                        let h = 36. + desc_h + 10. + 30. + 16.;
+                        let dy = top;
+                        top += h + 10.;
+                        list = list
+                            .child(card(dy, h, diag_title))
+                            .child(copy(31., dy + 36., 432., desc_h, diag_desc))
+                            .child(click(
+                                button(
+                                    31.,
+                                    dy + 36. + desc_h + 10.,
+                                    224.,
+                                    30.,
+                                    static_t("mta.diagButton"),
+                                    false,
+                                ),
+                                80600,
+                                cx,
+                                |s, _, _| s.dispatch(live::Action::Report),
+                            ));
+                    }
                 }
                 if has("relay"){
                     let (next,height)=self.relay_card(list,top,cx);

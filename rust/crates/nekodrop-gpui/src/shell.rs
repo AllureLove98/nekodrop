@@ -16,6 +16,21 @@ impl Render for Anchor {
         div()
     }
 }
+/// Staged paths the drag-float window must flag as unsupported: links stay valid,
+/// everything else must be an existing regular file (WPF `IsInvalidPath` / `SendRules.Check`).
+pub(super) fn invalid_staged(files: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|p| {
+            if nekodrop_core::transfers::is_sendable_url(p) {
+                return false;
+            }
+            let path = std::path::Path::new(p.as_str());
+            path.is_dir() || !path.is_file()
+        })
+        .cloned()
+        .collect()
+}
 pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
     let mut devices = Vec::new();
     let mut tray_only = Vec::new();
@@ -73,6 +88,7 @@ pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
         drag_float_x: s.drag_float_x,
         drag_float_y: s.drag_float_y,
         staged: state.files.clone(),
+        invalid_staged: invalid_staged(&state.files),
         devices,
         tray_only,
         ..Default::default()
@@ -252,6 +268,10 @@ async fn drive(
  E::TraySelectMode(mode)=>l.send(Action::Service(json!({"do":"mode","mode":mode}))),
  E::DragFloatLookingChanged(on)=>{looking=on;l.send(Action::Look(visible||looking,visible))}
  E::DragFloatClear=>l.send(Action::Clear),
+ E::DragFloatRemoveStaged(path)=>l.send(Action::Unstage(path)),
+ E::DragFloatStripInvalid=>{
+ for path in invalid_staged(&ui.state.files){l.send(Action::Unstage(path))}
+ }
  E::DragFloatPinChanged(on)=>l.send(Action::Settings(json!({"DragFloatPinned":on}))),
  // RegisterHotKey failed because another process owns the combo; surface it
  // the way the WPF settings page does instead of silently keeping the old key.
