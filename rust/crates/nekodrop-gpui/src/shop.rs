@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
-use identity::confirm;
 use nekodrop_contracts::plugin_manifest::permissions;
 use nekodrop_core::{l10n::L, modules::Modules, store::StoreCatalog};
 use serde_json::{Value, json};
@@ -154,7 +153,7 @@ impl Ui {
                     label_button(16. + check_w + 6., y, update_w, 29., update_label, true),
                     2351,
                     cx,
-                    move |s, _, cx| {
+                    move |_s, w, cx| {
                         let ask = format!(
                             "{}\n\n{}",
                             L::f("store.updateAsk", &[&updates.len()]),
@@ -164,9 +163,10 @@ impl Ui {
                                 .collect::<Vec<_>>()
                                 .join("\n\n")
                         );
-                        if confirm(&ask) {
-                            s.perform("update_all_plugins", json!({"entries":updates}), cx)
-                        }
+                        let entries = json!({"entries":updates});
+                        confirm::open(cx, w, ask, L::t("store.updateNow"), move |s, cx| {
+                            s.perform("update_all_plugins", entries, cx)
+                        });
                     },
                 ));
             }
@@ -229,7 +229,7 @@ impl Ui {
                     label_button(apply_x, y + 10., apply_w, 32., apply, true),
                     2061,
                     cx,
-                    move |u, _, cx| {
+                    move |u, w, cx| {
                         if !Modules::VIEWS
                             .iter()
                             .any(|v| modules.iter().any(|x| x == v))
@@ -237,9 +237,14 @@ impl Ui {
                             u.prefs.message = L::t("store.needView");
                             return;
                         }
-                        if confirm("应用模块变更？需要管理员权限。") {
-                            u.perform("set_builtin_modules", json!({"modules":modules}), cx)
-                        }
+                        let payload = json!({"modules": modules});
+                        confirm::open(
+                            cx,
+                            w,
+                            "应用模块变更？需要管理员权限。",
+                            L::t("store.apply"),
+                            move |u, cx| u.perform("set_builtin_modules", payload, cx),
+                        );
                     },
                 ));
             y += 62.;
@@ -395,10 +400,15 @@ impl Ui {
                 label_button(458., y + 9., 64., 28., L::t("store.uninstall"), false),
                 base + 1,
                 cx,
-                move |s, _, cx| {
-                    if confirm(&L::f("store.uninstallAsk", &[&name])) {
-                        s.perform("remove_plugin", json!({"id":remove}), cx)
-                    }
+                move |_s, w, cx| {
+                    let payload = json!({"id": remove});
+                    confirm::open(
+                        cx,
+                        w,
+                        L::f("store.uninstallAsk", &[&name]),
+                        L::t("store.uninstall"),
+                        move |s, cx| s.perform("remove_plugin", payload, cx),
+                    );
                 },
             ));
             for (j, perm) in perms.into_iter().enumerate() {
@@ -650,10 +660,10 @@ impl Ui {
                     (L::t("store.add"), 454., 66.)
                 };
                 d = d.child(click(
-                    label_button(x, y + 10., w, 28., label, true),
+                    label_button(x, y + 10., w, 28., label.clone(), true),
                     100000 + i,
                     cx,
-                    move |s, _, cx| {
+                    move |s, w, cx| {
                         if s.prefs.busy {
                             return;
                         }
@@ -662,9 +672,10 @@ impl Ui {
                             L::f("store.installAsk", &[&text(&entry, "name")]),
                             describe(&entry)
                         );
-                        if confirm(&ask) {
-                            s.perform("install_store_plugin", json!({"entry":entry}), cx)
-                        }
+                        let payload = json!({"entry": entry});
+                        confirm::open(cx, w, ask, label.clone(), move |s, cx| {
+                            s.perform("install_store_plugin", payload, cx)
+                        });
                     },
                 ))
             }
@@ -708,20 +719,22 @@ impl Ui {
                         (L::t("store.add"), 454., 66.)
                     };
                     d = d.child(click(
-                        label_button(x, y + 19., w, 28., label, true),
+                        label_button(x, y + 19., w, 28., label.clone(), true),
                         200000 + i,
                         cx,
-                        move |s, _, cx| {
+                        move |s, w, cx| {
                             if s.prefs.busy {
                                 return;
                             }
-                            if confirm(&format!(
-                                "安装并应用主题「{}」？\\n来源：{}",
+                            let ask = format!(
+                                "安装并应用主题「{}」？\n来源：{}",
                                 text(&entry, "name"),
                                 text(&entry, "source")
-                            )) {
-                                s.perform("install_store_theme", json!({"entry":entry}), cx)
-                            }
+                            );
+                            let payload = json!({"entry": entry});
+                            confirm::open(cx, w, ask, label.clone(), move |s, cx| {
+                                s.perform("install_store_theme", payload, cx)
+                            });
                         },
                     ));
                 }

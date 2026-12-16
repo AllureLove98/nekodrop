@@ -712,16 +712,15 @@ impl Ui {
                         txt(348., 22., 37., L::t("wifi.forget"), 11., RED),
                         14000 + i,
                         cx,
-                        move |s, _, _| {
-                            if rfd::MessageDialog::new()
-                                .set_title("NekoDrop")
-                                .set_description(format!("忘记网络 {name}？"))
-                                .set_buttons(rfd::MessageButtons::YesNo)
-                                .show()
-                                == rfd::MessageDialogResult::Yes
-                            {
-                                s.dispatch(Action::Service(json!({"do":"wifi-forget","ssid":name})))
-                            }
+                        move |_s, w, cx| {
+                            let action = Action::Service(json!({"do":"wifi-forget","ssid":name}));
+                            confirm::open(
+                                cx,
+                                w,
+                                format!("忘记网络 {name}？"),
+                                L::t("wifi.forget"),
+                                move |s, _| s.dispatch(action),
+                            )
                         },
                     )),
                 );

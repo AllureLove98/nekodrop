@@ -95,12 +95,21 @@ impl Ui {
                 pages::toggle(212., 48., accept),
                 71102,
                 cx,
-                move |s, _, _| {
+                move |s, w, cx| {
                     if s.demo {
                         s.state.auto_accept = if accept { "off" } else { "everyone" }.into()
-                    } else if accept || identity::confirm("允许自动接收所有人发送的文件？")
-                    {
+                    } else if accept {
                         s.dispatch(live::Action::Settings(auto_patch(!accept)))
+                    } else {
+                        confirm::open(
+                            cx,
+                            w,
+                            "允许自动接收所有人发送的文件？",
+                            L::t("dialog.confirm"),
+                            move |s, _cx| {
+                                s.dispatch(live::Action::Settings(auto_patch(!accept)))
+                            },
+                        )
                     }
                 },
             ));

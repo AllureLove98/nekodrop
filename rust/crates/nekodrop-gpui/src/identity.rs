@@ -26,14 +26,6 @@ pub struct Profile {
     pub busy: bool,
     pub message: String,
 }
-pub(super) fn confirm(text: &str) -> bool {
-    rfd::MessageDialog::new()
-        .set_title("NekoDrop")
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::OkCancel)
-        .show()
-        == rfd::MessageDialogResult::Ok
-}
 impl Ui {
     pub fn profile_init(&mut self, cx: &mut Context<Self>) {
         self.prefs.general.focus=Some(cx.focus_handle());
@@ -268,16 +260,21 @@ impl Ui {
                 0 | 1 => ui.open_login(i == 1, w, cx),
                 2 => ui.perform("appleid_import_contacts_vcf", Value::Null, cx),
                 3 => ui.perform("appleid_export_log", Value::Null, cx),
-                4 if confirm(&L::t("aid.signOutAsk")) => {
-                    ui.perform("appleid_sign_out", Value::Null, cx)
-                }
+                4 => confirm::open(
+                    cx,
+                    w,
+                    L::t("aid.signOutAsk"),
+                    L::t("aid.signOut"),
+                    |ui, cx| ui.perform("appleid_sign_out", Value::Null, cx),
+                ),
                 5 => ui.perform("appleid_refresh", Value::Null, cx),
-                6 if confirm(
+                6 => confirm::open(
+                    cx,
+                    w,
                     "重置此电脑的 Apple ADI 数据？此操作会影响其他使用它的 Apple 应用。",
-                ) =>
-                {
-                    ui.perform("appleid_reset_adi", Value::Null, cx)
-                }
+                    L::t("dialog.confirm"),
+                    |ui, cx| ui.perform("appleid_reset_adi", Value::Null, cx),
+                ),
                 _ => {}
             }));
         }

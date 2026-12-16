@@ -504,20 +504,20 @@ impl Ui {
                 txt(504. - clear_w, 598., clear_w, clear_label, 12., SUB),
                 902,
                 cx,
-                |s, _, _| {
-                    if rfd::MessageDialog::new()
-                        .set_title("NekoDrop")
-                        .set_description(L::t("hist.clearAsk"))
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show()
-                        == rfd::MessageDialogResult::Yes
-                    {
-                        if s.demo {
-                            s.records.clear()
-                        } else {
-                            s.dispatch(live::Action::Delete(None))
-                        }
-                    }
+                |_s, w, cx| {
+                    confirm::open(
+                        cx,
+                        w,
+                        L::t("hist.clearAsk"),
+                        L::t("hist.clear"),
+                        |s, _cx| {
+                            if s.demo {
+                                s.records.clear()
+                            } else {
+                                s.dispatch(live::Action::Delete(None))
+                            }
+                        },
+                    )
                 },
             ))
         })

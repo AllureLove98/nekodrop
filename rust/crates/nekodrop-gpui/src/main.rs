@@ -19,6 +19,7 @@ mod quick;
 mod radar;
 mod receive;
 mod plugin_views;
+mod confirm;
 mod shop;
 mod skin;
 use skin::{ON_ACCENT, rgb};

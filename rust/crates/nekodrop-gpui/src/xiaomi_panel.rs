@@ -101,12 +101,16 @@ impl Ui {
                 button(31., y + 148. + shift, 110., 30., label, primary),
                 8700,
                 cx,
-                move |ui, _, cx| {
+                move |ui, w, cx| {
                     let phase = now["phase"].as_str().unwrap_or("idle");
                     if now["signedIn"] == true || phase == "signed_in" {
-                        if identity::confirm("退出小米账号？退出后手机端需要重新扫码。") {
-                            ui.xiaomi_sign_out(cx)
-                        }
+                        confirm::open(
+                            cx,
+                            w,
+                            "退出小米账号？退出后手机端需要重新扫码。",
+                            "退出登录",
+                            |ui, cx| ui.xiaomi_sign_out(cx),
+                        );
                     } else if matches!(phase, "waiting_scan" | "scanned") {
                         ui.xiaomi_cancel()
                     } else {

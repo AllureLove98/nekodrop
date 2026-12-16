@@ -546,10 +546,15 @@ impl Ui {
                 label_button(remove_x, 419. + dy, remove_w, 26., remove_label, false),
                 17003,
                 cx,
-                move |s, _, cx| {
-                    if identity::confirm(&L::f("set.themeRemoveAsk", &[&caption])) {
-                        s.perform("remove_custom_theme", json!({"id":key}), cx)
-                    }
+                move |_s, w, cx| {
+                    let payload = json!({"id": key});
+                    confirm::open(
+                        cx,
+                        w,
+                        L::f("set.themeRemoveAsk", &[&caption]),
+                        L::t("set.themeRemove"),
+                        move |s, cx| s.perform("remove_custom_theme", payload, cx),
+                    );
                 },
             ));
         }

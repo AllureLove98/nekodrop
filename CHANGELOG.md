@@ -8,6 +8,22 @@
 
 ## Unreleased
 
+## v3.2.6-alpha (Alpha / 测试版)
+
+**GPUI 原生 Windows 客户端的功能对齐版，仅供手动测试。** 沿用原安装位置，覆盖安装会替换现有客户端和服务，并非并排安装。日常使用建议继续用稳定版。
+
+- 界面支持 9 种语言（跟随系统 + 8 种）并可即时切换，收件按语言归类可设置；设置中可以选择更新下载源。
+- 补齐小米互传：小米账号扫码登录、SSID 与网络密钥、配对二维码窗口、退出登录；网卡页可以手动选择网卡与型号。
+- 中继规则编辑器恢复：规则增删、来源/去向选择、附近设备扫描和规则流向图；来件请求用系统通知询问接收或拒绝，通知里可以直接同意。
+- 「完全像 Finder」文件窗口、主窗口状态横幅、发送页逐文件列表与移除、拖浮窗逐文件移除和无效文件提示；全局快捷键被占用时会提示。
+- Apple ID / 证书界面重排并修正被裁切的按钮与间距，补上验证码步骤、进度指示和状态配色；确认与警告改用应用内主题窗口。
+- 长文案统一省略号截断，按钮宽度随文本伸缩；历史列表虚拟化，大数据量下不再一次性构建全部行。
+- 修复：快捷键录制、语言切换后资源管理器菜单未更新、诊断报告串、商店确认文案换行、极小窗口布局、若干无障碍与空状态问题。
+
+**Windows GPUI testing build.** Replaces the existing installation. Adds nine-language switching, Xiaomi account QR sign-in and pairing, the relay editor with a flow view, the Finder-style window, themed confirmation dialogs, dynamic text fitting and a virtualized history list. Not recommended for production.
+
+---
+
 ## v3.2.5-alpha (Alpha / 测试版)
 
 **GPUI 原生 Windows 客户端，供手动测试。** 沿用原安装位置，覆盖安装会替换现有客户端和服务，并非并排安装。日常使用建议继续用稳定版。
