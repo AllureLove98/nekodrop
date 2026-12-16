@@ -243,6 +243,10 @@ impl Instances {
     /// {address: port}, once per address, of those announced within `within`;
     /// the instance heard last stands for an address.
     pub fn devices(&self, within: Duration) -> HashMap<Ipv6Addr, u16> {
+        self.recent_devices(within).into_iter().map(|(a, (_, p))| (a, p)).collect()
+    }
+
+    pub(crate) fn recent_devices(&self, within: Duration) -> HashMap<Ipv6Addr, (Instant, u16)> {
         let now = Instant::now();
         let mut latest: HashMap<Ipv6Addr, (Instant, u16)> = HashMap::new();
         for name in &self.names {
@@ -259,7 +263,7 @@ impl Instances {
                 }
             }
         }
-        latest.into_iter().map(|(a, (_, p))| (a, p)).collect()
+        latest
     }
 }
 

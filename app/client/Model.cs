@@ -21,6 +21,8 @@ public abstract class Observable : INotifyPropertyChanged
 public sealed class Device : Observable
 {
     public required string Id { get; init; }
+    // Only for dispatch. Keep the roster, progress and history keyed by Id.
+    internal string? AirDropTargetId { get; set; }
     string _name = "", _model = "", _status = L.T("dev.ready"), _protocol = "airdrop", _address = "";
     double _progress;
     bool _busy;
