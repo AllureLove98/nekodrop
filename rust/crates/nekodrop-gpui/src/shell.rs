@@ -156,7 +156,7 @@ async fn drive(
     let mut visible = true;
     let mut looking = false;
     let mut prompt=None;
-    let mut last_request = String::new();
+    let mut foreground = false;
     let mut main_was_open = false;
     let mut main_closed = None;
     loop {
@@ -191,58 +191,6 @@ async fn drive(
                     }
                     settings = s
                 }
-            }
-            let pending = state
-                .devices
-                .iter()
-                .find_map(|v| {
-                    if v["ask"]["receiving"] == true {
-                        None
-                    } else {
-                        v["ask"]["id"].as_str().map(|id| (id.to_owned(), v))
-                    }
-                });
-            let pending_id = pending
-                .as_ref()
-                .map(|(id, _)| id.clone())
-                .unwrap_or_default();
-            if !pending_id.is_empty() && pending_id != last_request {
-                // App.Events.cs:299: an untrusted offer raises a Windows toast with
-                // accept/decline/always actions; it only opens the main window when
-                // no transfer window is on screen (that is the toast's default action).
-                if let Some((_, v)) = pending {
-                    let ask = &v["ask"];
-                    let sender = ask["sender"].as_str().unwrap_or_default();
-                    let what = ask["what"].as_str().unwrap_or_default();
-                    let protocol = v["protocol"].as_str().unwrap_or_default();
-                    if !visible {
-                        use nekodrop_win_shell::contract::ToastPayload;
-                        let title = if protocol == "airdrop" {
-                            L::f("ask.title", &[&sender])
-                        } else {
-                            L::f("ask.via", &[&sender, &protocol])
-                        };
-                        let _ = nekodrop_win_shell::toast::show_toast(&ToastPayload::Ask {
-                            id: pending_id.clone(),
-                            sender: sender.to_owned(),
-                            what: what.to_owned(),
-                            protocol: protocol.to_owned(),
-                            hero_image_path: None,
-                            allow_always: protocol == "airdrop",
-                            title_text: title,
-                            accept_label: L::t("accept"),
-                            always_accept_label: L::t("accept.always"),
-                            decline_label: L::t("decline"),
-                        });
-                        // Only remember offers we actually toasted: if a window was
-                        // showing the request when it arrived, closing that window
-                        // must still be able to raise the toast for an unanswered offer.
-                        last_request = pending_id.clone();
-                    }
-                }
-            }
-            if pending_id.is_empty() {
-                last_request.clear();
             }
             host.update(settings.clone(), snapshot(&settings, &state));
             if skin::changed(&ui.state, &state) && skin::activate(&state) {
@@ -296,35 +244,16 @@ async fn drive(
  }
  }
  E::SecondInstanceArgs(args)=>{
- // Toast buttons relaunch us with a nekodrop: URI (toast.rs:91-93); answer it here
- // so accept/decline/always work without opening the main window first.
- let mut handled=false;
- if let Some(uri)=args.iter().find(|a|a.starts_with("nekodrop:")).cloned(){
-   let rest=uri.strip_prefix("nekodrop:").unwrap_or_default();
-   let (path,query)=rest.split_once('?').unwrap_or((rest,""));
-   let mut id=String::new();
-   let mut accept=false;
-   let mut always=false;
-   for kv in query.split('&').filter(|s|!s.is_empty()){
-     let (k,v)=kv.split_once('=').unwrap_or((kv,""));
-     match k{
-       "id"=>id=percent_decode(v),
-       "accept"=>accept=v=="1",
-       "always"=>always=v=="1",
-       _=>{}
+ if let Some(uri)=args.iter().find(|a|a.starts_with("nekodrop:")){
+     match toast_action(uri,&settings) {
+         Some(ToastAction::Answer(token,accept,always))=>l.send(Action::Transfer("answer_toast",json!({"token":token,"accept":accept,"alwaysAccept":always}))),
+         Some(ToastAction::Link(url))=>{let _=cx.update(|cx|cx.open_url(&url));}
+         Some(ToastAction::Folder(path))=>{let _=std::process::Command::new("explorer.exe").arg(path).spawn();}
+         Some(ToastAction::Copy(record))=>{std::thread::spawn(move || copy_received(record));}
+         Some(ToastAction::Update)=>{open=Some(Settings);tab=Some(7);}
+         _=>open=Some(Main),
      }
-   }
-   match path{
-     "answer" if !id.is_empty()=>{
-       l.send(Action::Transfer("answer_request",json!({"requestId":id,"accept":accept,"alwaysAccept":always})));
-       handled=true;
-     }
-     "update"=>{open=Some(Settings);tab=Some(7);handled=true;}
-     "open"=>{open=Some(Main);handled=true;}
-     _=>{}
-   }
- }
- if !handled{
+ } else {
  let (send,files)=send_args(&args);
  if files.is_empty(){open=Some(if send{Send}else{Main})}else{l.send(Action::Explorer(files,send));open=Some(Send)}
  }
@@ -395,6 +324,13 @@ async fn drive(
                     .iter()
                     .filter_map(|h| h.downcast::<Ui>())
                     .any(|h| h.read(cx).is_ok_and(|u| matches!(u.page, Main | Send)));
+                let active = cx.active_window().is_some_and(|h| h.downcast::<crate::finder::Finder>().is_some())
+                    || cx.active_window().and_then(|h| h.downcast::<Ui>())
+                    .is_some_and(|h| h.read(cx).is_ok_and(|u| matches!(u.page, Main | Send)));
+                if active != foreground {
+                    foreground = active;
+                    l.send(Action::Foreground(active));
+                }
                 if now != visible {
                     visible = now;
                     l.send(Action::Look(visible || looking, visible))
@@ -406,6 +342,63 @@ async fn drive(
             break;
         }
     }
+}
+
+use nekodrop_core::history::TransferRecord;
+#[derive(Debug,PartialEq)]
+enum ToastAction {
+    Answer(String,bool,bool),
+    Link(String),
+    Folder(std::path::PathBuf),
+    Copy(TransferRecord),
+    Update,
+}
+
+fn toast_action(uri: &str, settings: &Settings) -> Option<ToastAction> {
+    // Read persisted history, including on a cold launch before the first actor snapshot.
+    let history = if uri.starts_with("nekodrop:openurl?") || uri.starts_with("nekodrop:copy?") || uri.starts_with("nekodrop:folder?") {
+        TransferHistory::load(&AppPaths::discover().ok()?.history)
+    } else { Vec::new() };
+    resolve_action(uri, &history, &settings.effective_save_folder())
+}
+
+fn resolve_action(uri: &str, history: &[TransferRecord], inbox: &std::path::Path) -> Option<ToastAction> {
+    let rest = uri.strip_prefix("nekodrop:")?;
+    let (path, query) = rest.split_once('?').unwrap_or((rest,""));
+    let param = |key: &str| query.split('&').filter_map(|kv| kv.split_once('='))
+        .find(|(k,_)| *k == key).map(|(_,v)| percent_decode(v));
+    match path {
+        "answer" => {
+            let id = param("id").filter(|id| !id.is_empty())?;
+            let accept = match param("accept")?.as_str() { "1" => true, "0" => false, _ => return None };
+            Some(ToastAction::Answer(id, accept, accept && param("always").as_deref()==Some("1")))
+        }
+        "update" => Some(ToastAction::Update),
+        "openurl" | "copy" => {
+            let id = param("id").filter(|id| !id.is_empty())?;
+            let row = history.iter().find(|r| r.id == id && r.is_received() && !r.failed())?;
+            if path == "copy" { Some(ToastAction::Copy(row.clone())) }
+            else if TransferHistory::is_web_url(&row.url) { Some(ToastAction::Link(row.url.clone())) }
+            else { None }
+        }
+        "folder" => {
+            let dir = std::path::PathBuf::from(param("path")?);
+            if dir.is_absolute() && (dir == inbox || history.iter().filter(|r| r.is_received())
+                .flat_map(|r| &r.paths).any(|p| std::path::Path::new(p).parent() == Some(dir.as_path())))
+                && dir.is_dir() { Some(ToastAction::Folder(dir)) } else { None }
+        }
+        _ => None,
+    }
+}
+
+fn copy_received(row: TransferRecord) {
+    use nekodrop_win_shell::{clipboard, contract::ToastPayload, toast::show_toast};
+    let paths = row.paths.iter().map(std::path::PathBuf::from).collect::<Vec<_>>();
+    let result = clipboard::set_clipboard_dual(&paths, row.is_link().then_some(&row.url), true);
+    let (title,body) = if result.ok {
+        (L::t("clip.copiedTitle"),L::f("clip.copied",&[&result.label]))
+    } else { (L::t("clip.failedTitle"),result.error) };
+    let _ = show_toast(&ToastPayload::Copied { title,body });
 }
 
 fn percent_decode(s: &str) -> String {
@@ -484,5 +477,33 @@ mod toast_uri_tests {
         assert_eq!(percent_decode("3f1a%2Db"), "3f1a-b");
         assert_eq!(percent_decode("plain"), "plain");
         assert_eq!(percent_decode("%zz%2"), "%zz%2");
+    }
+}
+
+#[cfg(test)]
+mod activation_tests {
+    use super::{resolve_action, ToastAction, TransferRecord};
+    use std::path::Path;
+    #[test]
+    fn activation_requires_a_known_inbox_record() {
+        let item = TransferRecord { id: "a-b".into(), url: "https://example.com/ok".into(), ..Default::default() };
+        let rows = [item.clone()];
+        let resolve = |uri| resolve_action(uri, &rows, Path::new("unused"));
+        assert_eq!(resolve("nekodrop:openurl?id=a%2Db"), Some(ToastAction::Link(item.url.clone())));
+        assert_eq!(resolve("nekodrop:copy?id=a-b"), Some(ToastAction::Copy(item)));
+        assert_eq!(resolve("nekodrop:openurl?id=missing&url=https://example.com"), None);
+        assert_eq!(resolve("nekodrop:folder?path=C%3A%5CWindows"), None);
+        assert_eq!(resolve("nekodrop:answer?id=x&accept=1&always=1"), Some(ToastAction::Answer("x".into(),true,true)));
+        assert_eq!(resolve("nekodrop:answer?id=x&accept=0&always=1"), Some(ToastAction::Answer("x".into(),false,false)));
+        assert_eq!(resolve("nekodrop:answer?id=x"), None);
+    }
+
+    #[test]
+    fn copy_keeps_every_path_and_folder_is_scoped() {
+        let folder = tempfile::tempdir().unwrap();
+        let row = TransferRecord { id: "files".into(), paths: vec!["1.jpg".into(),"2.mov".into()], ..Default::default() };
+        let uri = format!("nekodrop:folder?path={}",folder.path().display());
+        assert_eq!(resolve_action(&uri, &[], folder.path()), Some(ToastAction::Folder(folder.path().into())));
+        assert_eq!(resolve_action("nekodrop:copy?id=files",std::slice::from_ref(&row),folder.path()),Some(ToastAction::Copy(row)));
     }
 }

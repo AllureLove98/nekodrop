@@ -644,7 +644,8 @@ fn main() {
     if launch.is_empty() {
         launch.extend(nekodrop_win_shell::shell_reg::shared_files())
     }
-    let background = launch.iter().any(|a| a == "--background");
+    let from_toast = launch.iter().any(|a| a.starts_with("nekodrop:"));
+    let background = from_toast || launch.iter().any(|a| a == "--background");
     let mut args = vec![String::from("nekodrop")];
     args.extend(launch);
     let mut ui = Ui::new(&args);
@@ -672,7 +673,9 @@ fn main() {
         });
         ui.live = Some(l.clone());
         let (send,files)=send_args(&args[1..]);
-        if !files.is_empty() {
+        if from_toast {
+            let _ = tx.send(nekodrop_win_shell::contract::ShellEvent::SecondInstanceArgs(args[1..].to_vec()));
+        } else if !files.is_empty() {
             l.send(live::Action::Explorer(files,send));
             ui.page = Send
         }

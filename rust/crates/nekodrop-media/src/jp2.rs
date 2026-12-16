@@ -389,6 +389,14 @@ pub fn decode_jp2_to_rgba(jp2_bytes: &[u8]) -> Result<RgbaImage, MediaError> {
     let _img_guard = ImageGuard(img_ptr);
 
     unsafe {
+        // FileIcon is supplied by a remote device, before the user accepts.
+        let header = &*img_ptr;
+        if !(1..=4).contains(&header.numcomps)
+            || header.x1.saturating_sub(header.x0) > 2048
+            || header.y1.saturating_sub(header.y0) > 2048
+        {
+            return Err(MediaError::Codec("oversized JP2 icon".into()));
+        }
         if opj::opj_decode(codec_ptr, stream_ptr, img_ptr) == 0 {
             return Err(MediaError::Codec("opj_decode failed".into()));
         }

@@ -37,6 +37,7 @@ pub fn xml_escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            c if c < ' ' && !matches!(c, '\t' | '\n' | '\r') => out.push(' '),
             _ => out.push(c),
         }
     }
@@ -57,7 +58,14 @@ fn percent_encode_component(s: &str) -> String {
 
 fn path_to_file_uri(path: &Path) -> String {
     let raw = path.to_string_lossy().replace('\\', "/");
-    format!("file:///{}", raw.trim_start_matches('/'))
+    let encoded = raw.trim_start_matches('/').split('/').enumerate().map(|(i, component)| {
+        if i == 0 && component.len() == 2 && component.ends_with(':') {
+            component.to_owned()
+        } else {
+            percent_encode_component(component)
+        }
+    }).collect::<Vec<_>>().join("/");
+    format!("file:///{encoded}")
 }
 
 fn hero_xml(hero: Option<&Path>) -> String {
@@ -302,15 +310,23 @@ pub fn show_toast(payload: &ToastPayload) -> Option<String> {
     let (xml, tag, clear_ask_tag) = build_toast_xml(payload);
     let err = show_xml(&xml, tag.as_deref());
     if let Some(ask_tag) = clear_ask_tag {
-        if let Ok(hist) = ToastNotificationManager::History() {
-            let _ = hist.RemoveGroupedTagWithId(
-                &HSTRING::from(ask_tag),
-                &HSTRING::from("nekodrop"),
-                &HSTRING::from(AUMID),
-            );
-        }
+        remove_tag(&ask_tag);
     }
     err
+}
+
+pub fn dismiss_ask(id: &str) {
+    remove_tag(&format!("ask-{id}"));
+}
+
+fn remove_tag(ask_tag: &str) {
+    if let Ok(hist) = ToastNotificationManager::History() {
+        let _ = hist.RemoveGroupedTagWithId(
+            &HSTRING::from(ask_tag),
+            &HSTRING::from("nekodrop"),
+            &HSTRING::from(AUMID),
+        );
+    }
 }
 
 fn show_xml(xml: &str, tag: Option<&str>) -> Option<String> {
@@ -341,4 +357,10 @@ fn show_xml(xml: &str, tag: Option<&str>) -> Option<String> {
         Ok(setting) => blocked_reason(setting).map(str::to_string),
         Err(_) => None,
     }
+}
+
+#[test]
+fn hero_uri_escapes_path_without_losing_drive() {
+    assert_eq!(path_to_file_uri(Path::new(r"C:\猫 1\100%#2.jpg")),
+               "file:///C:/%E7%8C%AB%201/100%25%232.jpg");
 }

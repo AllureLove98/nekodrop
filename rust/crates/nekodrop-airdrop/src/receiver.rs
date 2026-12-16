@@ -760,7 +760,7 @@ impl From<BodyError> for UploadFail {
     }
 }
 
-fn check_rate(started: Instant, transferred: u64, expected: Option<u64>, awaiting: &str, chunks: u64) -> Result<(), UploadFail> {
+fn check_rate(started: Instant, transferred: u64, expected: Option<u64>, awaiting: impl FnOnce() -> String, chunks: u64) -> Result<(), UploadFail> {
     let allowed = INITIAL_READ + Duration::from_secs_f64(transferred as f64 / MIN_READ_BYTES_PER_SECOND);
     let elapsed = started.elapsed();
     if elapsed > allowed {
@@ -773,7 +773,7 @@ fn check_rate(started: Instant, transferred: u64, expected: Option<u64>, awaitin
                 transferred,
                 of,
                 elapsed.as_secs_f64(),
-                awaiting,
+                awaiting(),
                 chunks
             ),
         ));
@@ -875,6 +875,7 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     } else {
         Extractor::new(&dest, budget.byte_limit, preserve_ts)
     };
+    let rx_start = Instant::now();
     let stream_res = stream_upload(conn, framing, budget.byte_limit, &tid, &acc, incoming, &mut extractor, stop_rx).await;
 
     let ended = match stream_res {
@@ -893,6 +894,8 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         }
     };
 
+    let received = rx_start.elapsed();
+    let bytes = extractor.decoded();
     let stored = match extractor.finish() {
         Ok(s) => s,
         Err(e) => {
@@ -905,6 +908,7 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         }
     };
 
+    let finished = rx_start.elapsed();
     let names_list: Vec<&str> = stored.iter().map(|s| s.name.as_str()).collect();
     log::info!("upload {tid}: stored {}", names_list.join(", "));
     if !acc.links_stored.load(Ordering::Acquire) {
@@ -920,6 +924,11 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     if conn.respond(200, &headers, &[]).await.is_err() {
         return false;
     }
+    log::info!(
+        "AirDrop RX bytes={bytes} receive_ms={} finish_ms={} ack_ms={} receive_MiB_s={:.1}",
+        received.as_millis(), (finished - received).as_millis(), (rx_start.elapsed() - finished).as_millis(),
+        bytes as f64 / 1048576.0 / received.as_secs_f64().max(0.000001)
+    );
     ended
 }
 
@@ -960,7 +969,6 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                 if conn.buffered().is_empty() {
                     let complete = extractor.complete();
                     let idle = if complete { END_MARKER_WAIT } else { READ_IDLE_TIMEOUT };
-                    let awaiting = format!("the last {left} of {expected} bytes");
                     match fill_or_abort(conn, idle, acc, stop_rx).await {
                         Ok(0) => {
                             if complete {
@@ -978,7 +986,7 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                             }
                             return Err(UploadFail::Http(
                                 408,
-                                format!("upload {tid}: {}", stall_report(started, idle, transferred, Some(expected), &awaiting, 0)),
+                                format!("upload {tid}: {}", stall_report(started, idle, transferred, Some(expected), &format!("the last {left} of {expected} bytes"), 0)),
                             ));
                         }
                         Err(e) => return Err(UploadFail::Http(400, e.to_string())),
@@ -986,7 +994,7 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                 }
                 let take = (left as usize).min(conn.buffered().len());
                 transferred += take as u64;
-                check_rate(started, transferred, Some(expected), &format!("the last {left} of {expected} bytes"), 0)?;
+                check_rate(started, transferred, Some(expected), || format!("the last {left} of {expected} bytes"), 0)?;
                 extractor.feed(&conn.buffered()[..take])?;
                 conn.consume(take);
                 left -= take as u64;
@@ -1040,7 +1048,7 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                     }
                 };
                 transferred += line.len() as u64;
-                check_rate(started, transferred, None, "a chunk header", chunks)?;
+                check_rate(started, transferred, None, || "a chunk header".into(), chunks)?;
                 let size = http::chunk_size(&line)?;
                 if size == 0 {
                     tokio::select! {
@@ -1061,7 +1069,6 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                 }
                 let mut left = size;
                 while left > 0 {
-                    let awaiting = format!("the last {left} of {size} bytes");
                     if conn.buffered().is_empty() {
                         match fill_or_abort(conn, READ_IDLE_TIMEOUT, acc, stop_rx).await {
                             Ok(0) => return Err(UploadFail::Http(400, "truncated chunk data".into())),
@@ -1070,7 +1077,7 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
                                 return Err(UploadFail::Http(
                                     408,
-                                    format!("upload {tid}: {}", stall_report(started, READ_IDLE_TIMEOUT, transferred, None, &awaiting, chunks)),
+                                    format!("upload {tid}: {}", stall_report(started, READ_IDLE_TIMEOUT, transferred, None, &format!("the last {left} of {size} bytes"), chunks)),
                                 ));
                             }
                             Err(e) => return Err(UploadFail::Http(400, e.to_string())),
@@ -1079,7 +1086,7 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                     let take = (left as usize).min(conn.buffered().len());
                     transferred += take as u64;
                     wire_total += take as u64;
-                    check_rate(started, transferred, None, &awaiting, chunks)?;
+                    check_rate(started, transferred, None, || format!("the last {left} of {size} bytes"), chunks)?;
                     extractor.feed(&conn.buffered()[..take])?;
                     conn.consume(take);
                     left -= take as u64;

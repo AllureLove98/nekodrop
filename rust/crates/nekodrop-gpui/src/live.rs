@@ -180,6 +180,7 @@ pub enum Action {
     BackgroundCheck,
     Update(Option<String>),
     Dismiss,
+    Foreground(bool),
     Look(bool, bool),
     Stop,
 }
@@ -256,13 +257,14 @@ fn installed_view_changes_preserve_original_indices() {
 
 #[test]
 fn speed_log_excludes_private_engine_events() {
-    assert!(tx_metric("2026-12-16 10:10:01,001 INFO AirDrop TX bytes=42 upload_ms=1 ack_ms=2 upload_MiB_s=0.1 total_MiB_s=0.1"));
-    assert!(!tx_metric("2026-12-16 INFO receiving as device into folder"));
-    assert!(!tx_metric(" INFO AirDrop TX bytes=7\nprivate"));
+    assert!(speed_metric("2026-12-16 10:10:01,001 INFO AirDrop TX bytes=42 upload_ms=1 ack_ms=2 upload_MiB_s=0.1 total_MiB_s=0.1"));
+    assert!(speed_metric("2026-12-16 10:10:01,001 INFO AirDrop RX bytes=42 receive_ms=1 finish_ms=2 ack_ms=0 receive_MiB_s=0.1"));
+    assert!(!speed_metric("2026-12-16 INFO receiving as device into folder"));
+    assert!(!speed_metric(" INFO AirDrop TX bytes=7\nprivate"));
 }
 
-fn tx_metric(line: &str) -> bool {
-    line.len() <= 256 && line.contains(" INFO AirDrop TX bytes=")
+fn speed_metric(line: &str) -> bool {
+    line.len() <= 256 && (line.contains(" INFO AirDrop TX bytes=") || line.contains(" INFO AirDrop RX bytes="))
         && line.bytes().all(|b| b.is_ascii_alphanumeric() || b" -_=:,.".contains(&b))
 }
 
@@ -562,6 +564,15 @@ async fn run(
                         }
                         history = true;
                     }
+                    Action::Foreground(active) => tr.set_foreground(active),
+                    Action::Transfer("answer_toast", mut args) => {
+                        if let Some(id) = args["token"].as_str().and_then(|t| tr.pending_token(t)) {
+                            args["requestId"] = json!(id);
+                            if let Err(e) = tr.command(&d, "answer_request", &args) {
+                                s.error = e;
+                            }
+                        }
+                    }
                     Action::Look(on, visible) => {
                         tr.look(&d.core, on);
                         radio.look(on);
@@ -697,7 +708,7 @@ async fn run(
             Input::Frame(ev) => match ev {
                 Ok(v) => match v["event"].as_str().unwrap_or("") {
                     "protocol.log" if v["protocol"] == "airdrop" => {
-                        if let Some(line) = v["data"]["line"].as_str().filter(|line| tx_metric(line)) {
+                        if let Some(line) = v["data"]["line"].as_str().filter(|line| speed_metric(line)) {
                             let file = d.core.paths().settings.with_file_name("airdrop-speed.log");
                             let line = format!("{} {} mta={} quickshare={}\n",
                                 nekodrop_core::APP_VERSION, line, settings.mta_on, settings.quick_share_on);
@@ -968,8 +979,11 @@ async fn run(
                     if pause { yielded.insert(name.clone()); } else { yielded.remove(name); }
                 }
             }
-            if air && !air_active {
-                if let Some(link) = d.core.service_link() { link.touch().await; }
+            if air != air_active {
+                if let Some(link) = d.core.service_link() {
+                    if air { link.touch().await; }
+                    else if tr.finished() { link.transfer_done().await; }
+                }
             }
             air_active = air;
         }

@@ -8,6 +8,23 @@
 
 ## Unreleased
 
+## v3.3.1 (Preview / 预览版)
+
+### Windows 通知
+
+- 接收请求区分照片、视频、链接和文件，并显示发送方提供的预览。统一请求标识，修复重复弹窗、点击接受/始终接受/拒绝无效，以及请求过期后仍显示接收中的问题。
+- 收到照片时显示图片；视频优先使用 Windows 提取的封面，无法提取时回退到发送方缩略图或文字。单文件显示名称和大小，多文件显示数量，可复制整批或打开保存文件夹。
+- 修复 iPhone 分享的 .url 被当成普通文件的问题，也支持 .webloc。链接通知可直接打开或复制；B 站（含 b23.tv）和 YouTube 分享尝试联网获取标题、封面，超时或离线时保留链接和操作。通知操作支持客户端已运行和冷启动。
+- 补齐接收中断、发送成功、部分送达、失败、中继结果及复制反馈。收发窗口处于前台时避免重复提示；未答复的请求在窗口失焦后仍会提醒。
+
+### iPhone → 电脑
+
+- AirDrop 复用接收缓冲区，避免每次短读都清零 256 KiB，并移除正常读包时反复分配的超时说明。最后一笔传输结束后恢复按需模式的快速释放。
+- airdrop-speed.log 新增 RX 接收、收尾、应答分段计时和吞吐，不写入文件名、链接或设备名。实机速度仍受网卡、信道和设备影响。
+
+---
+
+
 ## v3.3.0 (Preview / 预览版)
 
 > nekodrop 换了全新的 Windows 客户端，安装包从约 78 MB 减到 19 MB。直接覆盖安装即可升级，设置、账号、历史和插件都会保留。想用稳定版请留在 `v3.2.0`。 / nekodrop has a brand-new Windows client, and the installer is down from about 78 MB to 19 MB. Install over your current version; settings, accounts, history and plugins are kept. To stay on Stable, keep `v3.2.0`.

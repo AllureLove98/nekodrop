@@ -47,8 +47,26 @@ fn html_title_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex"))
 }
 
+fn allowed_preview_target(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.host_str().is_some_and(|h| {
+            ["b23.tv","bilibili.com","hdslb.com","youtube.com","ytimg.com"].iter()
+                .any(|domain| h == *domain || h.strip_suffix(domain).is_some_and(|s| s.ends_with('.')))
+        })
+}
+
 pub fn build_preview_client() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < 5 && allowed_preview_target(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .timeout(PREVIEW_TIMEOUT)
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .build()
@@ -200,7 +218,10 @@ pub async fn try_fetch_link_preview(url: &str, existing_thumb: Option<&Path>) ->
         host.as_str(),
         "b23.tv" | "www.b23.tv" | "bilibili.com" | "www.bilibili.com" | "m.bilibili.com"
     ) {
-        return fetch_bilibili_preview(&client, url, existing_thumb).await;
+        let mut target = parsed;
+        if target.set_scheme("https").is_ok() && allowed_preview_target(&target) {
+            return fetch_bilibili_preview(&client, target.as_str(), existing_thumb).await;
+        }
     }
 
     fallback
@@ -298,11 +319,11 @@ async fn fetch_bilibili_preview(
     if let Some(mut pic) = extract_meta_content(&html, "og:image") {
         if pic.starts_with("//") {
             pic = format!("https:{pic}");
-        } else if pic.len() >= 7 && pic[..7].eq_ignore_ascii_case("http://") {
+        } else if pic.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://")) {
             pic = format!("https://{}", &pic[7..]);
         }
         if let Ok(pic_uri) = reqwest::Url::parse(&pic) {
-            if pic_uri
+            if allowed_preview_target(&pic_uri) && pic_uri
                 .host_str()
                 .is_some_and(|h| h.to_ascii_lowercase().ends_with(".hdslb.com"))
             {
@@ -430,4 +451,93 @@ fn write_atomic_preview(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
         std::fs::rename(&tmp, target)?;
     }
     Ok(())
+}
+
+
+/// Called on a blocking worker, never the UI or transfer event loop.
+/// Ask Windows for actual artwork, not the associated application's icon.
+#[cfg(windows)]
+pub fn shell_thumbnail(path: &Path, video: bool) -> Option<PathBuf> {
+    // A newly closed MP4 may briefly return only the associated app icon.
+    thumbnail_once(path, video).or_else(|| {
+        std::thread::sleep(Duration::from_millis(250));
+        thumbnail_once(path, video)
+    })
+}
+
+#[cfg(windows)]
+fn thumbnail_once(path: &Path, video: bool) -> Option<PathBuf> {
+    use windows::{
+        core::HSTRING,
+        Storage::{
+            FileProperties::{ThumbnailMode, ThumbnailType},
+            StorageFile, Streams::DataReader,
+        },
+    };
+    let mode = if video { ThumbnailMode::VideosView } else { ThumbnailMode::PicturesView };
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str())).ok()?.get().ok()?;
+    let thumb = file.GetThumbnailAsyncOverloadDefaultOptions(mode, 640).ok()?.get().ok()?;
+    if thumb.Type().ok()? != ThumbnailType::Image {
+        return None;
+    }
+    let size = thumb.Size().ok()?;
+    if !(1..=MAX_PREVIEW_BYTES as u64).contains(&size) {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&thumb.GetInputStreamAt(0).ok()?).ok()?;
+    if reader.LoadAsync(size as u32).ok()?.get().ok()? as u64 != size {
+        return None;
+    }
+    let mut bytes = vec![0; size as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    let ext = match image::guess_format(&bytes).ok()? {
+        image::ImageFormat::Jpeg => "jpg",
+        image::ImageFormat::Png => "png",
+        _ => return None,
+    };
+    let dir = std::env::temp_dir().join("nekodrop-previews");
+    std::fs::create_dir_all(&dir).ok()?;
+    // Not every protocol has an AirDrop FileIcon to trigger cache maintenance.
+    // Bound our own generated stills without touching received media.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut recent = entries.flatten().filter_map(|entry| {
+            let path = entry.path();
+            if !path.file_name()?.to_str()?.starts_with("thumb-") { return None; }
+            Some((entry.metadata().ok()?.modified().ok()?, path))
+        }).collect::<Vec<_>>();
+        recent.sort_unstable_by_key(|(time,_)| std::cmp::Reverse(*time));
+        for (_,old) in recent.into_iter().skip(23) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    let target = dir.join(format!("thumb-{}.{ext}", uuid::Uuid::new_v4()));
+    write_atomic_preview(&target, &bytes).ok()?;
+    Some(target)
+}
+
+#[cfg(test)]
+#[test]
+fn preview_redirects_stay_on_media_hosts() {
+    for (url, ok) in [
+        ("https://www.bilibili.com/video/", true),
+        ("https://i.ytimg.com/", true),
+        ("https://notbilibili.com/", false),
+        ("https://b23.tv.example.org/", false),
+        ("https://127.0.0.1/", false),
+        ("https://www.bilibili.com:8443/", false),
+    ] {
+        assert_eq!(allowed_preview_target(&reqwest::Url::parse(url).unwrap()), ok);
+    }
+}
+
+#[cfg(all(test,windows))]
+#[test]
+#[ignore = "requires local MP4 fixture and Windows thumbnail provider"]
+fn video_thumbnail_smoke() {
+    let video = PathBuf::from(std::env::var_os("NEKODROP_TEST_VIDEO").unwrap());
+    let cover = shell_thumbnail(&video, true).expect("video still");
+    let (w,h) = image::image_dimensions(&cover).unwrap();
+    assert!(w > 64 && w > h);
+    println!("Windows video thumbnail: {w} x {h}");
+    std::fs::remove_file(cover).unwrap();
 }

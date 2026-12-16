@@ -1,4 +1,7 @@
+#[path = "notifications.rs"]
+mod notifications;
 use super::*;
+use nekodrop_win_shell::{contract::ToastPayload, toast::{show_toast, dismiss_ask}};
 use nekodrop_core::{
     default_target::{DefaultDevices, DefaultTarget},
     device_roster::{DeviceRoster, PeerDevice, TransferRequest},
@@ -97,6 +100,7 @@ fn outgoing_records(
 
 struct Outgoing {
     device: String,
+    relay_from: Option<String>,
     items: Vec<String>,
     progress: f64,
     armed: Option<Instant>,
@@ -110,6 +114,8 @@ struct Incoming {
     meter: Meter,
     receiving: bool,
     token: String,
+    icon: Option<PathBuf>,
+    deferred: Option<ToastPayload>,
 }
 #[derive(Default)]
 pub(super) struct Transfers {
@@ -121,6 +127,7 @@ pub(super) struct Transfers {
     outgoing: HashMap<String, Outgoing>,
     outcomes: HashMap<String, String>,
     incoming: HashMap<String, Incoming>,
+    foreground: bool,
     workers: HashSet<String>,
     looking: Option<Instant>,
     pairing: XiaomiSharePairing,
@@ -149,15 +156,23 @@ fn worker(protocol: &str) -> &str {
 }
 
 fn describe(msg: &Value) -> String {
-    let n = msg["files"].as_array().map_or(0, Vec::len);
-    let links = msg["links"].as_u64().unwrap_or_default();
-    if links > 0 {
-        L::f("what.links", &[&links])
-    } else if n > 0 {
-        L::f("what.files", &[&n])
-    } else {
-        L::t("what.some")
+    use nekodrop_core::media_and_folders::MediaTypes;
+    let mut counts = [0, 0, msg["links"].as_u64().unwrap_or_default(), 0];
+    for file in msg["files"].as_array().into_iter().flatten() {
+        let name = file.as_str().unwrap_or_else(|| field(file, "name"));
+        let kind = field(file, "type");
+        if MediaTypes::is_image(name) || kind.starts_with("image/") {
+            counts[0] += 1;
+        } else if MediaTypes::is_video(name) || kind.starts_with("video/") {
+            counts[1] += 1;
+        } else {
+            counts[3] += 1;
+        }
     }
+    let parts = ["what.photos","what.videos","what.links","what.files"]
+        .into_iter().zip(counts).filter(|(_, n)| *n > 0)
+        .map(|(key,n)| L::f(key, &[&n])).collect::<Vec<_>>();
+    if parts.is_empty() { L::t("what.some") } else { parts.join(&L::t("what.join")) }
 }
 fn record(core: &CoreRuntime, item: TransferRecord) -> Result<(), String> {
     let mut items = core.history();
@@ -332,8 +347,11 @@ impl Transfers {
             let _ = core.protocol("protocol.look", &json!({"protocol":protocol,"on":on}));
         }
     }
+    pub fn finished(&self) -> bool {
+        self.incoming.is_empty() && self.outgoing.is_empty()
+    }
     pub fn idle(&self) -> bool {
-        self.looking.is_none() && self.incoming.is_empty() && self.outgoing.is_empty()
+        self.looking.is_none() && self.finished()
     }
     pub fn is_looking(&self) -> bool {
         self.looking.is_some()
@@ -406,6 +424,16 @@ impl Transfers {
                 "isDefault":DefaultDevices::contains(&defaults,p),"canCancel":p.busy,"state":p.state,"ask":ask,"forAsk":p.for_ask})
         }).collect()
     }
+    pub fn set_foreground(&mut self, active: bool) {
+        self.foreground = active;
+        if !active && !cfg!(test) {
+            for req in self.incoming.values_mut().filter(|r| !r.receiving) {
+                if let Some(ask) = req.deferred.take() {
+                    let _ = show_toast(&ask);
+                }
+            }
+        }
+    }
     pub fn pending_token(&self, token: &str) -> Option<String> {
         self.incoming
             .iter()
@@ -413,7 +441,11 @@ impl Transfers {
             .map(|(id, _)| id.clone())
     }
     fn clear_request(&mut self, id: &str) {
-        self.incoming.remove(id);
+        if let Some(req) = self.incoming.remove(id) {
+            if !req.receiving && req.deferred.is_none() {
+                dismiss_ask(&req.token);
+            }
+        }
         for p in &mut self.peers {
             if p.ask.as_ref().is_some_and(|a| a.id == id) {
                 p.ask = None;
@@ -532,14 +564,15 @@ impl Transfers {
                     )?;
                 }
                 let token = Uuid::new_v4().to_string();
+                let icon = notifications::icon(protocol, msg);
+                let mut deferred = None;
                 if waits && !auto {
-                    use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
-                    let _ = show_toast(&ToastPayload::Ask {
+                    let ask = ToastPayload::Ask {
                         id: token.clone(),
                         sender: sender.into(),
                         what: what.clone(),
                         protocol: protocol.into(),
-                        hero_image_path: None,
+                        hero_image_path: icon.clone(),
                         allow_always: protocol == "airdrop",
                         title_text: if protocol == "airdrop" {
                             L::f("ask.title", &[&sender])
@@ -549,7 +582,12 @@ impl Transfers {
                         accept_label: L::t("accept"),
                         always_accept_label: L::t("accept.always"),
                         decline_label: L::t("decline"),
-                    });
+                    };
+                    if self.foreground || cfg!(test) {
+                        deferred = Some(ask);
+                    } else {
+                        let _ = show_toast(&ask);
+                    }
                 }
                 self.incoming.insert(
                     id.into(),
@@ -560,6 +598,8 @@ impl Transfers {
                         progress: 0.,
                         meter: Meter::default(),
                         receiving: auto || !waits,
+                        icon,
+                        deferred,
                         token,
                     },
                 );
@@ -578,6 +618,14 @@ impl Transfers {
             }
             "incoming" | "answered" => {
                 if let Some(req) = self.incoming.get_mut(id).filter(|r| r.protocol == protocol) {
+                    if event == "answered" && matches!(field(msg, "how"), "declined" | "expired" | "left") {
+                        self.clear_request(id);
+                        return Ok(false);
+                    }
+                    if !req.receiving {
+                        dismiss_ask(&req.token);
+                        req.deferred = None;
+                    }
                     req.receiving = true;
                     if let Some(done) = msg["done"].as_u64() {
                         req.meter.update(done, Instant::now());
@@ -618,13 +666,8 @@ impl Transfers {
                             paths.push(folder.join(name).to_string_lossy().into_owned());
                         }
                     }
-                    let url = msg["urls"]
-                        .as_array()
-                        .and_then(|v| v.first())
-                        .and_then(Value::as_str)
-                        .filter(|v| TransferHistory::is_web_url(v))
-                        .unwrap_or_default();
                     let mut relay = None;
+                    let mut relay_missing = false;
                     if settings.relay_on && !protocol.starts_with("plugin:") {
                         use nekodrop_core::relay::Relay;
                         let rules = Relay::working(&Relay::load(&settings.relay_rules), &settings);
@@ -646,13 +689,17 @@ impl Transfers {
                                         && !self.stale.contains_key(&d.id)
                                 })
                                 .map(|d| d.id.clone());
+                            relay_missing = relay.is_none();
                         }
                     }
                     // Never move, convert or forward files outside the configured receive directory.
                     let trusted_dir = folder.canonicalize().is_ok_and(|path| {
                         Some(path) == settings.effective_save_folder().canonicalize().ok()
                     });
-                    if trusted_dir && !protocol.starts_with("plugin:") {
+                    let trusted = trusted_dir && !protocol.starts_with("plugin:");
+                    let link = notifications::link(msg, &paths, trusted);
+                    let url = link.as_str();
+                    if trusted {
                         let language = if settings.sort_folder_language == "auto" {
                             L::code()
                         } else {
@@ -709,38 +756,17 @@ impl Transfers {
                         name,
                         paths,
                         url: url.into(),
-                        bytes: req.total,
+                        bytes: req.total.max(req.meter.done),
                         ..Default::default()
                     };
-                    record(core, item.clone())?;
-                    use nekodrop_win_shell::{contract::ToastPayload, toast::show_toast};
-                    let _ = show_toast(&ToastPayload::Received {
-                        id: item.id.clone(),
-                        title: L::f(
-                            if item.is_link() {
-                                "done.receivedLink"
-                            } else {
-                                "done.received"
-                            },
-                            &[&item.peer],
-                        ),
-                        body: if item.is_link() {
-                            item.url.clone()
-                        } else {
-                            item.name.clone()
-                        },
-                        folder: folder.clone(),
-                        record_id: Some(item.id),
-                        hero_image_path: None,
-                        is_link: !url.is_empty(),
-                        batch_id: None,
-                        subtitle: None,
-                        open_link_label: L::t("toast.openLink"),
-                        copy_link_label: L::t("toast.copyLink"),
-                        copy_label: L::t("toast.copy"),
-                        open_folder_label: L::t("main.openFolder"),
-                    });
+                    let token = req.token.clone();
+                    let icon = req.icon.clone();
+                    if let Err(error) = record(core, item.clone()) {
+                        self.clear_request(id);
+                        return Err(error);
+                    }
                     self.pulse += 1;
+                    let mut relayed = false;
                     if let Some(target) = relay {
                         let items = if !url.is_empty() {
                             vec![url.to_owned()]
@@ -748,11 +774,22 @@ impl Transfers {
                             forward
                         };
                         if !items.is_empty() {
-                            if let Err(e) = self.send(core, items, vec![target]) {
-                                eprintln!("relay: {e}");
+                            match self.send_with_origin(core, items, vec![target], Some(&item.peer)) {
+                                Ok(()) => relayed = true,
+                                Err(e) => { relay_missing = true; eprintln!("relay: {e}"); }
                             }
                         }
                     }
+                    if !self.foreground && !cfg!(test) && !relayed {
+                        if relay_missing {
+                            notifications::done(&token, L::t("mta.relay.noTargetTitle"),
+                                L::f("mta.relay.noTargetBody", &[&item.peer]), Some(folder));
+                        } else {
+                            notifications::received(item, token, folder, icon, trusted);
+                        }
+                    }
+                } else if !self.foreground && !cfg!(test) && field(msg, "reason") != "cancelled" {
+                    notifications::done(&req.token, L::f("done.lost", &[&sender]), field(msg, "reason").into(), None);
                 }
                 self.clear_request(id);
             }
@@ -845,6 +882,28 @@ impl Transfers {
                             send.meter.done,
                         ));
                     }
+                    if !self.foreground && !cfg!(test) {
+                        let summary = batch.first().map(|row| {
+                            if row.is_link() && count > 1 { L::f("send.summary", &[&row.name, &count, &(count - 1)]) }
+                            else { row.name.clone() }
+                        }).unwrap_or_default();
+                        let detail = || self.outcomes.get(&p.id).cloned().unwrap_or_default();
+                        match (send.relay_from, p.state.as_str()) {
+                            (Some(from), state) => {
+                                let folder = core.settings().ok().map(|s| s.effective_save_folder());
+                                let (title, body) = match state {
+                                    "sent" => (L::f("mta.relay.doneTitle", &[&from,&p.name]), L::f("mta.relay.doneKept", &[&summary])),
+                                    "partial" => (L::t("send.partialTitle"), L::f("mta.relay.keptLocal", &[&detail()])),
+                                    _ => (L::f("mta.relay.failedTitle", &[&from]), L::f("mta.relay.keptLocal", &[&detail()])),
+                                };
+                                notifications::done(id, title, body, folder);
+                            }
+                            (None, "sent") => notifications::done(id, L::f("done.sent", &[&p.name]), summary, None),
+                            (None, "partial") => notifications::done(id, L::t("send.partialTitle"), detail(), None),
+                            (None, "failed") => notifications::done(id, L::t("send.failedTitle"), detail(), None),
+                            _ => {}
+                        }
+                    }
                     batch.extend(core.history());
                     core.save_history(&batch).map_err(err)?;
                 }
@@ -858,6 +917,15 @@ impl Transfers {
         core: &CoreRuntime,
         files: Vec<String>,
         devices: Vec<String>,
+    ) -> Result<(), String> {
+        self.send_with_origin(core, files, devices, None)
+    }
+    fn send_with_origin(
+        &mut self,
+        core: &CoreRuntime,
+        files: Vec<String>,
+        devices: Vec<String>,
+        relay_from: Option<&str>,
     ) -> Result<(), String> {
         if files.is_empty() {
             return Err("empty payload".into());
@@ -890,6 +958,7 @@ impl Transfers {
                         id,
                         Outgoing {
                             device: key,
+                            relay_from: relay_from.map(str::to_owned),
                             items: files.clone(),
                             progress: 0.,
                             armed: None,
@@ -958,6 +1027,8 @@ impl Transfers {
                     &json!({"protocol":request.protocol,"id":id,"accept":accept}),
                 )?;
                 if accept {
+                    dismiss_ask(&request.token);
+                    request.deferred = None;
                     request.receiving = true;
                     if request.protocol == "airdrop" && a["alwaysAccept"] == true {
                         if let Some(ask) = self
@@ -1085,6 +1156,7 @@ mod transfer_parity {
             "job".into(),
             Outgoing {
                 device: "test".into(),
+                relay_from: None,
                 items: vec!["a.txt".into(), "b.txt".into()],
                 progress: 0.,
                 armed: None,
