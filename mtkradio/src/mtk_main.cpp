@@ -929,7 +929,7 @@ int main(int argc, char **argv) {
     std::vector<uint8_t> frame;
     mtk::TxParams params;
   };
-  constexpr size_t kUnicastQueueMax = 256;
+  constexpr size_t kUnicastQueueMax = 512;
   std::deque<QueuedTx> unicast_q;
   std::deque<PendingCmd> awdl_tx_q;
 
@@ -938,7 +938,7 @@ int main(int argc, char **argv) {
   mtk::RxBaReorder ba_reorder;
   std::vector<std::array<uint8_t, 33>> addba_responses;
   uint64_t last_active_us = 0;
-  constexpr uint64_t kSpinWindowUs = 5000; /* 5 ms active spin before Sleep(1) */
+  constexpr uint64_t kSpinWindowUs = 15000; /* 15 ms active spin before Sleep(1) */
   auto last_report = Clock::now();
   uint64_t rx_total = 0, rx_awdl = 0, rx_to_us = 0, rx_self = 0, rx_ambient = 0;
   awdl_tx::RxStallTracker rx_stall;
@@ -1227,7 +1227,7 @@ int main(int argc, char **argv) {
       dev.kick_tx();
     } else {
       /* While away from AWDL's channel, bound the backlog and drop stale frames. */
-      while (awdl_tx_q.size() > 256) {
+      while (awdl_tx_q.size() > 512) {
         awdl_tx_q.pop_front();
         tx_stale++;
       }
@@ -1377,7 +1377,8 @@ int main(int argc, char **argv) {
             break;
           }
         }
-        if (dev.is_mt7922() && !addba_pending_this_poll && !dev.peer_rx_ba_active(f.data + 10, tid) &&
+        if ((dev.is_mt7922() || dev.chip_id() == 0x7920) && !addba_pending_this_poll &&
+            !dev.peer_rx_ba_active(f.data + 10, tid) &&
             delba_frames.size() < 4 && peers.can_send_rx_delba(f.data + 10, heard, 3000000u)) {
           std::array<uint8_t, 30> delba{};
           delba[0] = 0xd0u;
