@@ -86,6 +86,7 @@ $WifiChips = @{
   '14C3:7961' = @('supported-mtk', 'MediaTek MT7921')
   '14C3:0608' = @('supported-mtk', 'MediaTek MT7921 (AMD RZ608)')
   '14C3:7922' = @('supported-mtk', 'MediaTek MT7922')
+  '0B48:7922' = @('supported-mtk', 'MediaTek MT7922')
   '14C3:0616' = @('supported-mtk', 'MediaTek MT7922 (AMD RZ616)')
   '14C3:7925' = @('supported-mt7925', 'MediaTek MT7925')
   '14C3:0717' = @('supported-mt7925', 'MediaTek MT7925 (AMD RZ717)')

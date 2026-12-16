@@ -590,6 +590,16 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             None,
         ),
         pcie(
+            "0B48",
+            "7922",
+            "MediaTek",
+            "MT7922",
+            ChipKind::Mt792x,
+            AdapterCapabilities::MTK_CONCURRENT,
+            MTK_RADIO_PROVIDERS,
+            None,
+        ),
+        pcie(
             "14C3",
             "7920",
             "MediaTek",
@@ -1006,7 +1016,7 @@ mod tests {
     #[test]
     fn catalog_has_37_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 37);
+        assert_eq!(profiles.len(), 38);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();

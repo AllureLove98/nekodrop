@@ -58,6 +58,7 @@ HKR,,Icon,,"-5"
 %DeviceDescMtk% = RegProxy, PCI\VEN_14C3&DEV_7902
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_0616
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_7922
+%DeviceDescMtk792x% = RegProxy, PCI\VEN_0B48&DEV_7922
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_7920
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_7961
 %DeviceDescMtk792x% = RegProxy, PCI\VEN_14C3&DEV_0608
