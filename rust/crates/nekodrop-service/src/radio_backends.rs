@@ -1025,6 +1025,10 @@ mod tests {
             "nekodrop-radio.exe",
             &["149", "--width", "80", "--tx-window", "64", "--aggregate"],
         );
+        // The BE200 chosen by hand for another Intel device ID aggregates too, and
+        // never takes --he80 either.
+        let mbe_other = manual_profile(r"PCI\VEN_8086&DEV_9999", "be200").unwrap();
+        assert!(!supported_options(&mbe_other).contains(RadioOptions::HIGH_THROUGHPUT));
         let mbe = manual_profile(r"PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1", "be200")
             .unwrap();
         assert_launch(

@@ -391,9 +391,12 @@ pub fn is_be211(profile: &AdapterProfile) -> bool {
     profile.vendor_id == "8086" && profile.device_id == "E440" && *profile != ax211_sc_profile()
 }
 
-/// Whether `profile` is the discrete BE200 (`8086:272B`).
+/// Whether `profile` is the BE200: the discrete `8086:272B`, or the BE200 model
+/// chosen by hand in settings for another Intel device ID.
 pub fn is_be200(profile: &AdapterProfile) -> bool {
-    profile.vendor_id == "8086" && profile.device_id.eq_ignore_ascii_case("272B")
+    profile.vendor_id == "8086"
+        && (profile.device_id.eq_ignore_ascii_case("272B")
+            || profile.radio_family.as_deref() == Some("be200"))
 }
 
 /// Whether `profile` is one of the AX201 SoF/HR2 variants (`7AF0` or `7A70` `SUBSYS_00748086`).
