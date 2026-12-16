@@ -205,6 +205,15 @@ int main(int argc, char **argv) {
     } else {
       std::printf("ok   vht_1ss is BE211 WH only (VHT80 2SS asserts the WH firmware)\n");
     }
+    /* A-MPDU sending on the MLD listener: the BE211 (measured) and the BE200
+     * (experimental). The BE201, the E440 GF and AX203 keep single MPDUs. */
+    if (!be211_card.mld_tx_agg || !be200_card.mld_tx_agg || late_card.mld_tx_agg ||
+        e440_gf_card.mld_tx_agg || ax203_card.mld_tx_agg || qu_card.mld_tx_agg || so_card.mld_tx_agg) {
+      std::printf("FAIL mld_tx_agg is BE211 WH and BE200 only\n");
+      failures++;
+    } else {
+      std::printf("ok   mld_tx_agg is BE211 WH and BE200 only\n");
+    }
 
     using iwx_listener::State;
     using iwx_listener::SuspendAction;

@@ -36,9 +36,14 @@ struct CardInfo {
    * The FM radio (BE200/BE201) takes two streams and keeps them. */
   bool vht_1ss = false;
   /* The Sc/WH radio (BE211). Gates what was measured on that firmware only:
-   * A-MPDU sending on the MLD listener, station data at the firmware's own
-   * rate, and the regulatory width cap. Every other card keeps its behaviour. */
+   * station data at the firmware's own rate and the regulatory width cap.
+   * Every other card keeps its behaviour. */
   bool wh = false;
+  /* A-MPDU sending on the MLD listener (agg_setup): the firmware chains the
+   * peer station's queue once the station carries A-MPDU limits and a rate
+   * table. Measured on the BE211 (#477); the BE200 (Gl/FM) takes the same
+   * path, experimental. Other MLD cards keep sending one MPDU at a time. */
+  bool mld_tx_agg = false;
 };
 
 namespace cards {
@@ -183,6 +188,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
        * listener until after the Wi-Fi station associates so LINK_CONFIG does
        * not hit LMAC ADVANCED_SYSASSERT in Concurrent mode. */
       c.late_listener = true;
+      c.mld_tx_agg = true; /* experimental: the BE211's A-MPDU send path (#477) */
     } else {
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }
@@ -208,6 +214,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
         c.late_listener = true;
         c.vht_1ss = true;
         c.wh = true;
+        c.mld_tx_agg = true;
         c.known = true;
         return c;
       }
