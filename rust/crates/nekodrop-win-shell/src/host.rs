@@ -283,7 +283,7 @@ impl Popup {
             Panel::Pill => (if L::code() == "zh" {
                 let extra=snap.default_targets.first().filter(|_|snap.default_targets.len()==1)
                     .map_or(0.,|t|t.name.chars().map(|c|if c.is_ascii(){7.}else{13.}).sum::<f32>()-42.).clamp(0.,120.);
-                220.+extra+if snap.devices.is_empty() && snap.air_state!="standby"{0.}else{68.}
+                232.+extra+if snap.devices.is_empty() && snap.air_state!="standby"{0.}else{68.}
             } else { 390. }, 46.),
             Panel::Expand => (414., 242. + 60. * n),
             Panel::Staged => (414., staged_devices_y(snap) + 76. * n + 63.),
@@ -468,9 +468,11 @@ impl Popup {
             false,
         )?;
         let bold = env.text_format(
-            "",
+            if self.kind == Panel::Pill && L::code().starts_with("zh") {
+                "Microsoft YaHei UI"
+            } else { "" },
             if self.kind==Panel::Pill {13.}else{12.},
-            if self.kind==Panel::Pill {weight_medium()}else{weight_semibold()},
+            if self.kind==Panel::Pill {weight_normal()}else{weight_semibold()},
             align_left(),
             valign_center(),
             false,

@@ -751,6 +751,7 @@ pub async fn deliver(
         _ = watch.abort.notified() => return Err(DeliverError::Cancelled),
     }
 
+    let upload_elapsed = started.elapsed();
     watch.uploaded();
 
     let patience = if needs_zip(files) { LARGE_ANSWER_TIMEOUT } else { UPLOAD_IDLE_TIMEOUT };
@@ -774,6 +775,9 @@ pub async fn deliver(
     }
     let secs = started.elapsed().as_secs_f64().max(0.001);
     let mbs = packed as f64 / (1024.0 * 1024.0) / secs;
+    log::info!("AirDrop TX bytes={} upload_ms={} ack_ms={} upload_MiB_s={:.1} total_MiB_s={:.1}",
+        total, upload_elapsed.as_millis(), started.elapsed().saturating_sub(upload_elapsed).as_millis(),
+        total as f64 / 1048576. / upload_elapsed.as_secs_f64().max(0.001), mbs);
     log::info!("sent, at {mbs:.1} MB/s");
     Ok(Outcome::Sent)
 }

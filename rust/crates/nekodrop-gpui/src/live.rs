@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub relay_on: bool,
     pub update_preview: bool,
     pub view: usize,
+    pub views: Vec<usize>,
     pub hub: usize,
     pub tray: usize,
     pub float_dock: String,
@@ -226,6 +227,45 @@ impl Live {
         (Self { tx, data }, handle)
     }
 }
+impl Snapshot {
+    fn sync_views(&mut self, modules: &nekodrop_core::modules::EnabledModules, saved: &str) {
+        self.views.clear();
+        self.views.extend(Modules::VIEWS.iter().enumerate()
+            .filter_map(|(i, id)| modules.has(id).then_some(i)));
+        let selected = modules.resolve_view(Some(saved));
+        self.view = Modules::VIEWS.iter().position(|&id| id == selected).unwrap_or_default();
+    }
+}
+
+#[test]
+fn installed_view_changes_preserve_original_indices() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("modules.json");
+    let mut s = Snapshot::default();
+    for (ids, expected, selected) in [
+        (vec!["radar","list","grid"], vec![0,1,2], 1),
+        (vec!["radar","grid"], vec![0,2], 0),
+        (vec!["grid"], vec![2], 2),
+        (vec!["radar"], vec![0], 0),
+    ] {
+        nekodrop_core::modules::save_enabled_modules(&file, &ids).unwrap();
+        s.sync_views(&load_enabled_modules(&file), "list");
+        assert_eq!((s.views.clone(),s.view),(expected,selected));
+    }
+}
+
+#[test]
+fn speed_log_excludes_private_engine_events() {
+    assert!(tx_metric("2026-12-16 10:10:01,001 INFO AirDrop TX bytes=42 upload_ms=1 ack_ms=2 upload_MiB_s=0.1 total_MiB_s=0.1"));
+    assert!(!tx_metric("2026-12-16 INFO receiving as device into folder"));
+    assert!(!tx_metric(" INFO AirDrop TX bytes=7\nprivate"));
+}
+
+fn tx_metric(line: &str) -> bool {
+    line.len() <= 256 && line.contains(" INFO AirDrop TX bytes=")
+        && line.bytes().all(|b| b.is_ascii_alphanumeric() || b" -_=:,.".contains(&b))
+}
+
 async fn run(
     core: CoreRuntime,
     mut rx: mpsc::UnboundedReceiver<Action>,
@@ -274,6 +314,8 @@ async fn run(
         link.request_status().await;
         link.wake().await;
     }
+    let module_file = d.core.paths().plugins.with_file_name("modules.json");
+    let mut modules = load_enabled_modules(&module_file);
     let mut s = Snapshot {
         themes: Arc::new(d.themes()),
         system: crate::skin::system(),
@@ -317,6 +359,8 @@ async fn run(
             }
         });
     }
+    let mut yielded = std::collections::HashSet::<String>::new();
+    let mut air_active = false;
     let mut requests = tokio::task::JoinSet::new();
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -652,6 +696,22 @@ async fn run(
             }
             Input::Frame(ev) => match ev {
                 Ok(v) => match v["event"].as_str().unwrap_or("") {
+                    "protocol.log" if v["protocol"] == "airdrop" => {
+                        if let Some(line) = v["data"]["line"].as_str().filter(|line| tx_metric(line)) {
+                            let file = d.core.paths().settings.with_file_name("airdrop-speed.log");
+                            let line = format!("{} {} mta={} quickshare={}\n",
+                                nekodrop_core::APP_VERSION, line, settings.mta_on, settings.quick_share_on);
+                            requests.spawn_blocking(move || {
+                                use std::io::Write;
+                                if file.metadata().is_ok_and(|m| m.len() >= 1024 * 1024) {
+                                    let _ = std::fs::rename(&file, file.with_extension("log.old"));
+                                }
+                                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                                    let _ = f.write_all(line.as_bytes());
+                                }
+                            });
+                        }
+                    }
                     "plugin.call" => {
                         // Mutating UI frames must preserve worker ordering. URL confirmation
                         // is the only call that can wait for the user inside the dispatcher.
@@ -691,6 +751,7 @@ async fn run(
                     }
                     "settings.changed" | "plugins.changed" => {
                         if v["event"]=="plugins.changed" {
+                            modules = load_enabled_modules(&module_file);
                             let installed=d.installed().unwrap_or_default();
                             d.plugin_ui.lock().unwrap().retain_granted(&installed);
                         }
@@ -809,7 +870,7 @@ async fn run(
                     dirty |= s.protocols != protocols;
                     s.protocols = protocols;
                     s.online = !s.protocols.is_empty();
-                    if counter % 250 == 1 && tr.is_looking() {
+                    if counter % 250 == 1 && (tr.is_looking() || air_active) {
                         if let Some(link) = d.core.service_link() {
                             link.touch().await;
                         }
@@ -863,10 +924,7 @@ async fn run(
                     if identity_changed{
                         s.apple_present=nekodrop_core::appleid::AppleIdentity::in_use(&identity_dir,settings.apple_id_on);
                     }
-                    s.view = Modules::VIEWS
-                        .iter()
-                        .position(|&v| v == settings.device_view)
-                        .unwrap_or_default();
+                    s.sync_views(&modules, &settings.device_view);
                     s.hub = match settings.hub_icon.as_str() {
                         "desktop" => 1,
                         "laptop" => 2,
@@ -898,6 +956,22 @@ async fn run(
                     dirty = false
                 }
             }
+        }
+        if dirty {
+            let (air, mta_busy) = tr.radio_activity();
+            radio.yield_ble(air);
+            yielded.retain(|id| tr.yield_workers().any(|name| name == id));
+            for name in tr.yield_workers() {
+                let pause = air && !(name == "mta" && mta_busy);
+                if pause != yielded.contains(name)
+                    && d.core.protocol("protocol.yield", &json!({"protocol":name,"on":pause})).is_ok() {
+                    if pause { yielded.insert(name.clone()); } else { yielded.remove(name); }
+                }
+            }
+            if air && !air_active {
+                if let Some(link) = d.core.service_link() { link.touch().await; }
+            }
+            air_active = air;
         }
     }
     drop(radio);

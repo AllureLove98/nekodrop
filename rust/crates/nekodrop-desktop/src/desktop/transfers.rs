@@ -163,6 +163,22 @@ fn record(core: &CoreRuntime, item: TransferRecord) -> Result<(), String> {
     core.save_history(&items).map_err(err)
 }
 impl Transfers {
+    // Match WPF SyncMtaRadioYield. Pending prompts do not own the radio.
+    // Derive from all live jobs so one completion cannot unpause another send.
+    pub fn radio_activity(&self) -> (bool, bool) {
+        let air = self.peers.iter().any(|p| p.protocol == "airdrop" && p.busy
+            && matches!(p.state.as_str(), "sending" | "finishing"))
+            || self.incoming.values().any(|r| r.protocol == "airdrop" && r.receiving);
+        let mta = self.peers.iter().any(|p| worker(&p.protocol) == "mta" && p.busy)
+            || self.incoming.values().any(|r| worker(&r.protocol) == "mta");
+        (air, mta)
+    }
+
+    pub fn yield_workers(&self) -> impl Iterator<Item=&String> {
+        self.workers.iter().filter(|id| matches!(id.as_str(), "mta" | "quickshare")
+            || id.starts_with("plugin:"))
+    }
+
     pub fn cancel_defaults(&mut self) {
         self.batch = self.batch.wrapping_add(1);
         self.defaults = None;
@@ -1044,4 +1060,26 @@ mod transfer_parity {
             .iter()
             .any(|r| r.status == "failed" && r.paths == ["a.txt"]));
     }
+}
+
+#[test]
+fn radio_yield_tracks_parallel_airdrop_jobs_and_mta() {
+    let mut tr = Transfers::default();
+    for (id, protocol) in [("a","airdrop"),("b","airdrop"),("c","mta2")] {
+        tr.peers.push(PeerDevice::new(id,id,protocol));
+    }
+    tr.peers[0].busy = true;
+    tr.peers[0].state = "asking".into();
+    assert_eq!(tr.radio_activity(), (false,false));
+    tr.peers[0].state = "sending".into();
+    assert_eq!(tr.radio_activity(), (true,false));
+    tr.peers[1].busy = true;
+    tr.peers[1].state = "finishing".into();
+    tr.peers[0].busy = false;
+    tr.peers[2].busy = true;
+    assert_eq!(tr.radio_activity(), (true,true));
+    tr.peers[1].busy = false;
+    assert_eq!(tr.radio_activity(), (false,true));
+    tr.peers[2].busy = false;
+    assert_eq!(tr.radio_activity(), (false,false));
 }

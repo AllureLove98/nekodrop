@@ -50,6 +50,11 @@ impl Radio {
         q.set_looking(on);
         self.proxy(core)
     }
+    pub fn yield_ble(&self, on: bool) {
+        if let Some(q) = &self.quick {
+            q.set_radio_yield(on);
+        }
+    }
     pub fn look(&self, on: bool) {
         if let Some(q) = &self.quick {
             q.set_looking(on)

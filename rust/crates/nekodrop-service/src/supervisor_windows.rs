@@ -184,17 +184,18 @@ impl HardwareBackend for WindowsHardwareBackend {
     }
     fn native(&self, c: &CardInfo) -> Native {
         let id = c.network_interface_id;
-        let current = id.and_then(|i| {
+        let (current, current_denied) = id.map_or((None, false), |i| {
             for _ in 0..12 {
                 if !wlan::is_connecting(Some(i)) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(250))
             }
-            wlan::current(true, Some(i))
+            wlan::current_with_access(true, Some(i))
         });
         Native {
             current,
+            current_denied,
             saved: id.map(wlan::saved_profiles).unwrap_or_default(),
             mac: id.and_then(tap_mac::windows_wifi_mac),
             radio: id.and_then(wlan::software_radio_enabled),

@@ -8,6 +8,19 @@
 
 ## Unreleased
 
+## v3.2.7-alpha (Alpha / 测试版)
+
+**GPUI Windows 测试版，覆盖现有安装，不支持并排安装。** 日常使用建议留在稳定版。
+
+- 同步主线至 3.2.4，包括 TUN 重连、AX201 / MT7902 调整及文本中继修复。三个设备视图空闲时显示传输协议。
+- 首页和发送页只列出已安装的雷达、列表、网格；只剩一个时隐藏切换条。插件页有待应用的模块变更时，底部固定显示放弃与应用，确认框列出具体改动。
+- 主面板不再因短暂失焦自动收起；统一中文拖放浮窗字重并增加文字空间。
+- AirDrop 传输时暂停竞争的蓝牙发现，保留正在传输的 MTA，并在传输期间维持服务活跃。成功发送的上传耗时与对端确认耗时记录在 %LOCALAPPDATA%\nekodrop\airdrop-speed.log。实际速率仍需同机实测。
+
+**Experimental GPUI build.** Replaces the existing installation. Includes mainline 3.2.4 changes, installed view filtering, a fixed module apply bar, focus and drag caption fixes, and Bluetooth coordination during AirDrop. Real-device throughput varies.
+
+---
+
 ## v3.2.6-alpha (Alpha / 测试版)
 
 **GPUI 原生 Windows 客户端的功能对齐版，仅供手动测试。** 沿用原安装位置，覆盖安装会替换现有客户端和服务，并非并排安装。日常使用建议继续用稳定版。
@@ -46,6 +59,16 @@
 - 已知限制：部分布局和主题与 WPF 有差异，不执行旧主题的 XAML。六协议真机互传、升级兼容性和第三方插件仍需更多设备验证。
 
 **Opt-in test build, not stable.** This Rust desktop Alpha uses Tauri 2 / WebView2 and native Win32 tray and drop panels. Requires Windows 10 19041+ x64 or Windows 11 with WebView2 Evergreen. Setup replaces the existing client, service and related components, not a side-by-side install. Legacy XAML styles are not executed. Visual parity, real-device transfers, upgrades and third-party plugins are still under evaluation. Stay on Stable for production use.
+
+---
+
+## v3.2.4 (Preview / 预览版)
+
+- **Clash TUN 联动**（#518，感谢 @wunkei）：服务写入状态超时后会关闭连接，联动进程可自动重连。Windows 拒绝读取当前 Wi-Fi 时，日志会提示检查位置权限。 / **Clash TUN**: close stalled status pipes so the helper can reconnect after resume. Log a Location settings hint when Windows denies access to the current network.
+- **AX201 SoF/HR2**（#517，感谢 @61767603）：针对 7A70 / 00708086 修正固件延迟参数，AirDrop 接收改用单帧，处理发现 iPhone 后单播停滞的问题。 / **AX201 SoF/HR2**: correct the firmware LTR delay and use single-frame AWDL receive on 7A70 / 00708086 to address stalled unicast after discovery.
+- **MT7902 后台省电**（#515，感谢 @ReneXiong）：信标和固件完成通知不再反复延长忙轮询，空闲时让出 CPU。 / **MT7902**: beacons and firmware completions no longer extend busy polling in the background.
+- **同名设备更好区分**（#516，感谢 @shaliuxin）：雷达、列表和磁贴在设备名下显示传输协议，传输时显示进度。 / **Device picker**: show the protocol beneath each idle device name in radar, list and tile views.
+- **中继完整转发文本附件**（#513，感谢 @charleszhang309）：保留分享文本的链接操作、独立网址末尾的括号，并按 URL 键读取 .webloc。 / **Relay**: forward .txt attachments intact, keep link actions for text shares, preserve trailing parentheses in standalone URLs and read the URL key in .webloc shortcuts.
 
 ---
 

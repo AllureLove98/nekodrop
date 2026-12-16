@@ -110,7 +110,7 @@ impl Ui {
                             }
                             "set_builtin_modules" => {
                                 ui.prefs.shop.pending = None;
-                                "模块已应用，重启客户端后生效".to_owned()
+                                "模块已应用，视图已刷新。其他模块可能需要重启。".to_owned()
                             }
                             "appleid_sign_out" => {
                                 if let Some(on) = ui.options.get_mut(10) {

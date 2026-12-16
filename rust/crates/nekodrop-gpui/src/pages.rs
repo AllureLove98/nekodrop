@@ -876,8 +876,9 @@ impl Ui {
         if self.tab==0 {
             cards=self.target_card(cards,finder_y + 114.,cx);
         }
-        let cancel_label = L::t("set.cancel");
-        let save_label = L::t("set.save");
+        let pending = self.tab == 4 && self.pending_modules().is_some();
+        let cancel_label = if pending { L::t("store.discard") } else { L::t("set.cancel") };
+        let save_label = if pending { L::t("store.apply") } else { L::t("set.save") };
         let save_w = 57f32.max(measure_text(cx, &save_label, 12., FontWeight::SEMIBOLD) + 14.);
         let cancel_w = 58f32.max(measure_text(cx, &cancel_label, 12., FontWeight::NORMAL) + 14.);
         let save_x = 545. - save_w;
@@ -933,6 +934,13 @@ impl Ui {
             40,
             cx,
             |s, w, cx| {
+                if s.tab == 4 && s.pending_modules().is_some() {
+                    if !s.prefs.busy {
+                        s.prefs.shop.pending = None;
+                        s.prefs.message.clear();
+                    }
+                    return;
+                }
                 s.flush_fields(cx);
                 w.remove_window()
             },
@@ -942,6 +950,10 @@ impl Ui {
             41,
             cx,
             |s, w, cx| {
+                if s.tab == 4 && s.pending_modules().is_some() {
+                    s.apply_modules(w, cx);
+                    return;
+                }
                 if s.demo || s.live.is_some() && !s.options.is_empty() {
                     s.flush_fields(cx);
                     s.save(w, cx);

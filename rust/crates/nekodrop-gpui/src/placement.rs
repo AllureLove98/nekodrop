@@ -2,7 +2,7 @@
 use super::*;
 use nekodrop_win_shell::chrome::{self, PixelRect};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::time::Duration;
+
 
 pub fn target(width: f32, height: f32, main: bool) -> (PixelRect, f32, u32) {
     let pt = chrome::cursor_position();
@@ -196,30 +196,6 @@ impl Ui {
         }
         self.panel.closing.get_or_insert_with(Instant::now);
         cx.notify();
-    }
-    pub fn watch_focus(&self, win: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(win, async move |weak, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(80))
-                .await;
-            if weak
-                .update_in(cx, |ui, w, cx| {
-                    if ui.panel.shown.elapsed() < Duration::from_millis(600)
-                        || chrome::client_is_foreground()
-                        || chrome::left_button_down()
-                    {
-                        return true;
-                    }
-                    ui.close_panel(w, cx);
-                    false
-                })
-                .ok()
-                != Some(true)
-            {
-                break;
-            }
-        })
-        .detach();
     }
     pub fn panel_frame(&self, content: Div, w: &mut Window) -> Div {
         if self.page != Main || self.still {

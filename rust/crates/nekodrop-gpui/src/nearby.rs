@@ -115,7 +115,8 @@ impl Ui {
             } else if incoming {
                 field(ask, if waiting { "wants" } else { "status" })
             } else {
-                field(p, "status")
+                let status = field(p, "status");
+                if status.is_empty() { field(p, "protocolLabel") } else { status }
             }
             .to_owned();
             if animated

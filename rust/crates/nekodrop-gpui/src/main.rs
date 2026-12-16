@@ -432,9 +432,6 @@ impl Ui {
                         child.wlan.init(cx)
                     }
                     child.watch(cx);
-                    if page == Main && !child.demo && !cfg!(test) {
-                        child.watch_focus(win, cx);
-                    }
                     child
                 })
             },

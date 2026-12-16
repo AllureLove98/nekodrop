@@ -819,8 +819,17 @@ impl Ui {
             .w(px(width))
             .h(px(if send { 499. } else { full }))
             .flex_shrink_0()
-            .child(strong(txt(16., 27., 150., "附近的设备", 13., INK)))
-            .child(panel(width - 190., 12., 174., 30., 8., CARD));
+            .child(strong(txt(16., 27., 150., "附近的设备", 13., INK)));
+        let views: &[usize] = if self.demo || self.live.is_none() {
+            &[0, 1, 2]
+        } else {
+            &self.state.views
+        };
+        let strip_width = 6. + 56. * views.len() as f32;
+        let strip_x = width - 16. - strip_width;
+        if views.len() > 1 {
+            body = body.child(panel(strip_x, 12., strip_width, 30., 8., CARD));
+        }
         for (i, (glyph, title)) in [
             ("\u{eb44}", "雷达"),
             ("\u{e8fd}", "列表"),
@@ -829,9 +838,11 @@ impl Ui {
         .into_iter()
         .enumerate()
         {
+            let Some(slot) = views.iter().position(|&v| v == i) else { continue };
+            if views.len() < 2 { continue; }
             let c = if i == self.mode { TEAL } else { SUB };
             body = body.child(click(
-                at(width - 187. + 56. * i as f32, 15., 56., 24.)
+                at(strip_x + 3. + 56. * slot as f32, 15., 56., 24.)
                     .rounded(px(6.))
                     .when(i == self.mode, |s| {
                         s.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD)
@@ -843,7 +854,7 @@ impl Ui {
                 move |s, _, _| {
                     s.mode = i;
                     s.dispatch(live::Action::Settings(
-                        serde_json::json!({"DeviceView":(["radar","list","grid"][i])}),
+                        serde_json::json!({"DeviceView":(nekodrop_core::modules::Modules::VIEWS[i])}),
                     ));
                 },
             ))

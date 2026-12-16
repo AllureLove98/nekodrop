@@ -118,6 +118,34 @@ impl Ui {
             self.perform("install_plugin_file", json!({"path":path}), cx)
         }
     }
+    pub fn pending_modules(&self) -> Option<&Vec<String>> {
+        let want = self.prefs.shop.pending.as_ref()?;
+        let orig = strings(&self.prefs.installed["modules"]);
+        (want.len() != orig.len() || !orig.iter().all(|k| want.contains(k))).then_some(want)
+    }
+
+    pub fn apply_modules(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if self.prefs.busy { return; }
+        let Some(modules) = self.pending_modules().cloned() else { return };
+        if !Modules::VIEWS.iter().any(|v| modules.iter().any(|x| x == v)) {
+            self.prefs.message = L::t("store.needView");
+            return;
+        }
+        let old = strings(&self.prefs.installed["modules"]);
+        let changes = official().iter().filter_map(|item| {
+            let id = text(item, "module").to_owned();
+            let on = modules.contains(&id);
+            (on != old.contains(&id)).then(|| format!("{}  {}",
+                if on { L::t("store.add") } else { L::t("store.remove") },
+                L::t(text(item, "name").trim_start_matches('@'))))
+        }).collect::<Vec<_>>().join("\n");
+        confirm::open(cx, w, changes, L::t("store.apply"), move |u, cx| {
+            if u.pending_modules() == Some(&modules) && !u.prefs.busy {
+                u.perform("set_builtin_modules", json!({"modules": modules}), cx)
+            }
+        });
+    }
+
     pub fn modules(&self, cx: &mut Context<Self>) -> Div {
         let installed = &self.prefs.installed;
         let plugins = items(&installed["plugins"]);
@@ -199,56 +227,6 @@ impl Ui {
             chip_x += chip_w;
         }
         y += 40.;
-        if want.len() != orig.len() || !orig.iter().all(|k| want.contains(k)) {
-            let modules = want.clone();
-            let added = want.iter().filter(|k| !orig.contains(k)).count();
-            let removed = orig.iter().filter(|k| !want.contains(k)).count();
-            let discard = L::t("store.discard");
-            let apply = L::t("store.apply");
-            let apply_w = button_w(&apply);
-            let apply_x = 524. - apply_w;
-            let discard_w = button_w(&discard);
-            let discard_x = apply_x - 6. - discard_w;
-            d = d
-                .child(panel(16., y, 520., 52., 8., CARD))
-                .child(txt(
-                    31.,
-                    y + 26.,
-                    discard_x - 6. - 31.,
-                    L::f("store.pending", &[&added, &removed]),
-                    13.,
-                    INK,
-                ))
-                .child(click(
-                    label_button(discard_x, y + 10., discard_w, 32., discard, false),
-                    2060,
-                    cx,
-                    |u, _, _| u.prefs.shop.pending = None,
-                ))
-                .child(click(
-                    label_button(apply_x, y + 10., apply_w, 32., apply, true),
-                    2061,
-                    cx,
-                    move |u, w, cx| {
-                        if !Modules::VIEWS
-                            .iter()
-                            .any(|v| modules.iter().any(|x| x == v))
-                        {
-                            u.prefs.message = L::t("store.needView");
-                            return;
-                        }
-                        let payload = json!({"modules": modules});
-                        confirm::open(
-                            cx,
-                            w,
-                            "应用模块变更？需要管理员权限。",
-                            L::t("store.apply"),
-                            move |u, cx| u.perform("set_builtin_modules", payload, cx),
-                        );
-                    },
-                ));
-            y += 62.;
-        }
         let cat = CATS[self.prefs.shop.category].0;
         for (i, v) in official().iter().enumerate() {
             if !cat.is_empty() && text(v, "category") != cat {
@@ -320,6 +298,7 @@ impl Ui {
                             .shop
                             .pending
                             .get_or_insert_with(|| strings(&s.prefs.installed["modules"]));
+                        s.prefs.message.clear();
                         if v.contains(&id) {
                             v.retain(|x| x != &id)
                         } else {
@@ -742,5 +721,20 @@ impl Ui {
             }
         }
         d.h(px(y + 15.))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Ui, json};
+    #[test]
+    fn apply_footer_tracks_removal_and_undo() {
+        let mut ui = Ui::new(&["qa".into()]);
+        ui.prefs.installed = json!({"modules":["radar","list","grid"]});
+        assert!(ui.pending_modules().is_none());
+        ui.prefs.shop.pending = Some(vec!["radar".into(), "grid".into()]);
+        assert!(ui.pending_modules().is_some());
+        ui.prefs.shop.pending.as_mut().unwrap().push("list".into());
+        assert!(ui.pending_modules().is_none());
     }
 }
