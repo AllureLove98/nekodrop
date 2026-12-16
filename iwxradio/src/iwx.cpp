@@ -2368,20 +2368,6 @@ bool IwxDevice::agg_enable(bool on) {
      * exchange was not disturbed by it -- and every A-MPDU after this one has
      * a rate the firmware picked. */
     if (!_agg_queue_enabled) return false;
-    if (!on && _card.mld_agg_fresh_station && _agg_slot >= 0 &&
-        _bz_peers[static_cast<unsigned>(_agg_slot)].tx_tlc && nic_lock()) {
-      /* The rate table stays on the station until the station goes: remove
-       * it with its queue, so the next ADDBA exchange starts from the state
-       * the first one was answered in (cards.h, mld_agg_fresh_station). */
-      const unsigned slot = static_cast<unsigned>(_agg_slot);
-      const unsigned sta = bz_peer_sta_id(slot);
-      const bool dropped = bz_peer_drop(slot);
-      nic_unlock();
-      _log("aggregate: peer station " + std::to_string(sta) +
-           (dropped ? " removed with its rate table; the next send builds it again" : " could not be removed"));
-      _agg_active = false;
-      return true;
-    }
     if (on && _agg_slot >= 0) {
       const unsigned slot = static_cast<unsigned>(_agg_slot);
       const unsigned sta = bz_peer_sta_id(slot);
