@@ -186,7 +186,11 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
     $key = $vendor + ':' + $device
     # 8086:7740 carries AX203, AX211 or a Wi-Fi 7 module; Intel's driver names it (#30).
     # On an FM radio it is the BE201 (#347): experimental, like the A840 BE201.
-    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '\bBE201\b') { $kind = 'intel-be-exp'; $chip = 'Intel BE201 (Wi-Fi 7, CNVi)' }
+    # Once the register proxy has taken the card its friendly name is the proxy's,
+    # so the Intel INF's BE201 subsystems (00E0/00E4/00E8/00EC) are recognised too.
+    if ($vendor -eq '8086' -and $device -eq '7740' -and
+        ($InstanceId -match '^PCI\\VEN_8086&DEV_7740&SUBSYS_00E[048C]8086(?=&|\\|$)' -or $FriendlyName -match '\bBE201\b')) {
+      $kind = 'intel-be-exp'; $chip = 'Intel BE201 (Wi-Fi 7, CNVi)' }
     elseif ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
     # A840 on these subsystems is an AX211 (GF radio), not a BE201 (#383).
     elseif ($id -match '^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Wi-Fi 6E, CNVi)' }
@@ -786,14 +790,19 @@ if ($SelfTest) {
   # The Arrow Lake CNVi slot by the radio Intel's driver names (#30).
   # BE201 on 7740 is the FM radio, ported like the A840 BE201 (#347).
   $wifi7On7740 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE201 320MHz'
-  if ((Test-UnportedCnviRadio $wifi7On7740) -or -not (Test-SupportedWifiCard $wifi7On7740) -or
-      (Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Kind -ne 'intel-be-exp' -or
+  if ((Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Kind -ne 'intel-be-exp' -or
       (Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)') { $fail += '7740 BE201 not accepted as experimental' }
+  # After the register proxy takes the card, the friendly name is the proxy's:
+  # the BE201 subsystems 00E0-00EC still classify as BE201.
+  $proxy7740 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel Wi-Fi user-space register proxy (nekodrop)'
+  if ((Classify-WifiCard $proxy7740.InstanceId $proxy7740.FriendlyName).Kind -ne 'intel-be-exp' -or
+      (Classify-WifiCard $proxy7740.InstanceId $proxy7740.FriendlyName).Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)' -or
+      -not (Test-SupportedWifiCard $proxy7740) -or (Test-UnportedCnviRadio $proxy7740)) { $fail += '7740 BE201 with the proxy name not accepted as experimental' }
   # BE211 and any other Wi-Fi 7 name on 7740 (WH radio) stay refused.
-  $wifi7Refused = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE211 320MHz'
+  $wifi7Refused = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE211 320MHz'
   if (-not (Test-UnportedCnviRadio $wifi7Refused) -or (Test-SupportedWifiCard $wifi7Refused) -or
       (Classify-WifiCard $wifi7Refused.InstanceId $wifi7Refused.FriendlyName).Kind -ne 'intel-be') { $fail += '7740 BE211 not refused' }
-  $genericWifi7 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 (CNVi)'
+  $genericWifi7 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086&REV_00\3&1' 'Intel(R) Wi-Fi 7 (CNVi)'
   if (-not (Test-UnportedCnviRadio $genericWifi7) -or (Test-SupportedWifiCard $genericWifi7)) { $fail += '7740 generic Wi-Fi 7 not refused' }
   foreach ($okName in 'Intel(R) Wi-Fi 6 AX203', 'Intel(R) Wi-Fi 6E AX211 160MHz', 'winawdl register proxy') {
     if (Test-UnportedCnviRadio (Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086&REV_00\3&1' $okName)) { $fail += "7740 $okName refused" }
