@@ -44,6 +44,13 @@ struct CardInfo {
    * table. Measured on the BE211 (#477); the BE200 (Gl/FM) takes the same
    * path, experimental. Other MLD cards keep sending one MPDU at a time. */
   bool mld_tx_agg = false;
+  /* When an A-MPDU session ends, take the peer's station down so the next send
+   * builds it again without a rate table. With the table left on the station
+   * the iPhone answered none of the next session's ADDBA requests, minutes
+   * later too, and every send after the first ran one MPDU at a time (BE200,
+   * 2026-12-16: 32 MB/s, then 8 and 4). The BE211's back-to-back fix (#488)
+   * may share this cause; it is untested there, so the BE200 only. */
+  bool mld_agg_fresh_station = false;
 };
 
 namespace cards {
@@ -189,6 +196,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
        * not hit LMAC ADVANCED_SYSASSERT in Concurrent mode. */
       c.late_listener = true;
       c.mld_tx_agg = true; /* experimental: the BE211's A-MPDU send path (#477) */
+      c.mld_agg_fresh_station = true;
     } else {
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }

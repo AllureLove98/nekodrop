@@ -214,6 +214,14 @@ int main(int argc, char **argv) {
     } else {
       std::printf("ok   mld_tx_agg is BE211 WH and BE200 only\n");
     }
+    if (!be200_card.mld_agg_fresh_station || be211_card.mld_agg_fresh_station || late_card.mld_agg_fresh_station ||
+        e440_gf_card.mld_agg_fresh_station || ax203_card.mld_agg_fresh_station || qu_card.mld_agg_fresh_station ||
+        so_card.mld_agg_fresh_station) {
+      std::printf("FAIL mld_agg_fresh_station is BE200 only\n");
+      failures++;
+    } else {
+      std::printf("ok   mld_agg_fresh_station is BE200 only\n");
+    }
 
     using iwx_listener::State;
     using iwx_listener::SuspendAction;
