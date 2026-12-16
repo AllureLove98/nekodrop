@@ -947,7 +947,7 @@ public static class CardCatalog
         foreach (var p in AllProfiles)
             // A USB adapter carries the brand's VID, which is not the chip maker's PCI vendor ID.
             Check(p.Bus == UsbBus ? RadioBackends.Vendor(p.Chip).UsbVendorIds.Contains(p.VendorId)
-                                  : RadioBackends.Vendor(p.Chip).VendorId == p.VendorId,
+                                  : RadioBackends.Vendor(p.Chip).PciVendorIds.Contains(p.VendorId),
                   $"{p.VendorId}:{p.DeviceId} chip {p.Chip} is another vendor's");
 
         // Manual models: by vendor, Intel ones pass --family, Realtek none.

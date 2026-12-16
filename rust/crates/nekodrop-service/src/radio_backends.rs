@@ -25,6 +25,15 @@ impl RadioVendor {
         }
     }
 
+    /// PCI vendor IDs of adapters shipping this vendor's chips (e.g. ITTIM "0B48" for MT7922).
+    pub const fn pci_vendor_ids(self) -> &'static [&'static str] {
+        match self {
+            RadioVendor::Intel => &["8086"],
+            RadioVendor::MediaTek => &["14C3", "0B48"],
+            RadioVendor::Realtek => &["10EC"],
+        }
+    }
+
     /// USB vendor IDs of adapters shipping this vendor's chips (e.g. TP-Link "2357").
     pub const fn usb_vendor_ids(self) -> &'static [&'static str] {
         match self {
@@ -726,9 +735,8 @@ mod tests {
                     vendor
                 );
             } else {
-                assert_eq!(
-                    vendor.vendor_id(),
-                    p.vendor_id,
+                assert!(
+                    vendor.pci_vendor_ids().contains(&p.vendor_id.as_str()),
                     "PCI profile {}:{} mismatched vendor {:?}",
                     p.vendor_id,
                     p.device_id,
