@@ -14,6 +14,9 @@ $takes = @()
 $intelHw = Get-WifiCardHardwareId
 if ($intelHw) { $takes += @{ Settings = $DriverSettings; HardwareId = $intelHw; Show = 'Show-WifiCardDriver' } }
 $usbHw = Get-WinUsbCardHardwareId
+# A power cycle while the card is taken leaves the adapter in Realtek driver-CD
+# mode (no vendor driver to switch it); eject the CD back to the Wi-Fi function.
+if (-not $usbHw -and (Switch-RealtekCdMode)) { $usbHw = Get-WinUsbCardHardwareId }
 if ($usbHw) { $takes += @{ Settings = $WinUsbSettings; HardwareId = $usbHw; Show = 'Show-WinUsbCardDriver' } }
 if (-not $takes.Count) { throw 'No supported Wi-Fi card found (Intel PCIe, or the TP-Link RTL8832CU USB adapter).' }
 if (-not (Test-OtherNetwork) -and -not $Force) {

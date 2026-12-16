@@ -59,9 +59,18 @@ impl Supervisor {
             return Err("unclean station radio shutdown".into());
         }
         let fresh = old.is_none();
-        let c = old
-            .or_else(|| self.hw.find(None))
-            .ok_or("no supported Wi-Fi card")?;
+        let c = match old.or_else(|| self.hw.find(None)) {
+            Some(c) => c,
+            None => {
+                // A power cycle while taken leaves a Realtek USB adapter in
+                // driver-CD mode with no vendor driver to switch it; eject it
+                // back to the Wi-Fi function before giving up.
+                if !card::switch_realtek_cd_mode() {
+                    return Err("no supported Wi-Fi card".into());
+                }
+                self.hw.find(None).ok_or("no supported Wi-Fi card")?
+            }
+        };
         let concurrent = {
             let mut s = self.lock();
             if s.rt.epoch != epoch {
