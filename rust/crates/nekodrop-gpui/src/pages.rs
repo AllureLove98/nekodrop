@@ -172,6 +172,17 @@ fn language_label(code: &str) -> String {
         .unwrap_or_else(|| choices[0].1.clone())
 }
 
+/// Height of the "running as administrator" hint card on the General page,
+/// or 0 when the process is not elevated. Mirrors WPF `AdminHint`, which sits
+/// at the top of PageGeneral and pushes every card below it down.
+pub(crate) fn admin_hint_height() -> f32 {
+    if !nekodrop_win_platform::uac::is_elevated() {
+        return 0.;
+    }
+    let text = L::t("set.adminDrag");
+    super::preferences::text_height(&text, 452., 12., 16.).max(18.) + 24.
+}
+
 impl Ui {
     fn history_payload(&self, id: &str) -> Option<&TransferRecord> {
         self.state.history.iter().find(|item| item.id == id)
@@ -869,6 +880,25 @@ impl Ui {
         let save_x = 545. - save_w;
         let cancel_x = save_x - 8. - cancel_w;
         let footer_msg_w = (cancel_x - 24.).max(120.);
+        let admin_h = if self.tab == 0 { admin_hint_height() } else { 0. };
+        if admin_h > 0. {
+            use nekodrop_core::l10n::L;
+            let inner_h = 812. + dy + if show_float { 144. } else { 0. } + 114.;
+            cards = div()
+                .relative()
+                .w_full()
+                .h(px(inner_h + admin_h))
+                .child(panel(16., 16., 520., admin_h, 8., CARD))
+                .child(icon(31., 33., "\u{e7ba}", 14., 0xd08010))
+                .child(
+                    at(55., 26., 466., admin_h - 20.)
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(rgb(SUB))
+                        .child(L::t("set.adminDrag")),
+                )
+                .child(at(0., admin_h, 560., inner_h).child(cards));
+        }
         let overflow=f32::from(self.scroll.max_offset().height);
         let thumb=(584.*584./(584.+overflow)).max(28.);
         d = d.child(
@@ -928,7 +958,7 @@ impl Ui {
     fn language_overlay(&self, d: Div, which: u8, cx: &mut Context<Self>) -> Div {
         let choices = locale_choices();
         let scroll = f32::from(self.scroll.offset().y);
-        let trigger_top = 80. + if which == 0 { 285. } else { 234. } + scroll;
+        let trigger_top = 80. + if which == 0 { 285. } else { 234. } + admin_hint_height() + scroll;
         let h = 8. + choices.len() as f32 * 28.;
         let mut y = trigger_top + if which == 0 { 28. } else { 24. } + 4.;
         if y + h > 716. {

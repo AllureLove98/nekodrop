@@ -214,15 +214,15 @@ mod tests {
         use serde_json::json;
         L::use_lang("zh");
         let mut frame = json!({"radio":"on","mode":"concurrent","channel":149});
-        assert_eq!(channel_tip(&frame, false), "已就绪 · 信道 149");
+        assert_eq!(channel_tip(&frame, false), "AirDrop 已开启 · 信道 149");
         frame["channel"] = json!(0);
-        assert_eq!(channel_tip(&frame, false), "已就绪");
+        assert_eq!(channel_tip(&frame, false), "已就绪，可收发");
         frame["mode"] = json!("off");
         assert_eq!(channel_tip(&frame, false), "已暂停");
         assert_eq!(channel_tip(&frame, true), "已暂停");
         frame["modeChanging"] = json!(true);
         assert_eq!(channel_tip(&frame, false), "正在切换…");
-        assert_eq!(channel_tip(&json!(null), false), "服务未连接");
+        assert_eq!(channel_tip(&json!(null), false), "服务未运行");
     }
 
     #[test]
