@@ -612,6 +612,7 @@ impl Ui {
                     s.prefs.network.picking=false;
                     s.prefs.general.targets.open=false;
                     s.language_open=None;
+                    super::preferences::with_update_source(s, |d| d.open = false);
                     if i==6{s.fetch_cards()}
                     s.tab = i;
                     if i == 5 && s.prefs.shop.catalog.is_null() {
@@ -716,7 +717,9 @@ impl Ui {
                 961,
                 cx,
                 |s, _, _| {
-                    s.language_open = if s.language_open == Some(1) { None } else { Some(1) }
+                    if s.sort {
+                        s.language_open = if s.language_open == Some(1) { None } else { Some(1) }
+                    }
                 },
             ))
             .child(click(

@@ -9,10 +9,7 @@ fn lbutton(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: 
         .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
         .flex()
         .items_center()
-        .justify_center()
-        .child(
-            label(t, 12., if primary { ON_ACCENT } else { INK })
-                .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+        .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
         )
 }
 #[derive(Clone, Default)]

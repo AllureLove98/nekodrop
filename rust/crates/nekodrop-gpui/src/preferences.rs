@@ -192,6 +192,10 @@ impl Ui {
                             L::use_lang(code);
                             cx.refresh_windows();
                         }
+                        with_update_source(ui, |d| {
+                            d.base = d.source.clone();
+                            d.open = false;
+                        });
                         w.remove_window()
                     }
                     Err(e) => {
@@ -975,11 +979,11 @@ impl RelayDraft {
 
 /// 更新下载源草稿（同 `RelayDraft`，按设置窗口 owner 存，避免改动 main.rs 的 `Ui`）。
 #[derive(Clone, Default)]
-struct UpdateSourceDraft {
-    owner: u64,
-    source: String,
-    base: String,
-    open: bool,
+pub(super) struct UpdateSourceDraft {
+    pub(super) owner: u64,
+    pub(super) source: String,
+    pub(super) base: String,
+    pub(super) open: bool,
 }
 
 static UPDATE_SOURCE: std::sync::Mutex<Option<UpdateSourceDraft>> = std::sync::Mutex::new(None);
@@ -999,7 +1003,7 @@ fn update_source_choices() -> Vec<(String, String)> {
 }
 
 /// 读取当前设置窗口的草稿；新窗口首次访问时从 settings.json 取 `update_source`。
-fn with_update_source<T>(ui: &Ui, f: impl FnOnce(&mut UpdateSourceDraft) -> T) -> T {
+pub(super) fn with_update_source<T>(ui: &Ui, f: impl FnOnce(&mut UpdateSourceDraft) -> T) -> T {
     let mark = relay_mark(ui);
     let mut slot = UPDATE_SOURCE.lock().unwrap_or_else(|e| e.into_inner());
     let stale = match slot.as_ref() {
@@ -1026,6 +1030,13 @@ fn with_update_source<T>(ui: &Ui, f: impl FnOnce(&mut UpdateSourceDraft) -> T) -
 }
 
 static RELAY: std::sync::Mutex<Option<RelayDraft>> = std::sync::Mutex::new(None);
+
+/// Drop per-window drafts (relay rules, update source) when a fresh settings
+/// window is created, so cancelled edits do not leak into the next session.
+pub(super) fn reset_drafts() {
+    *UPDATE_SOURCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *RELAY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 fn relay_mark(ui: &Ui) -> u64 {
     ui.prefs
@@ -1114,5 +1125,7 @@ fn chip(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(label(t, 12., if primary { ON_ACCENT } else { INK }))
+        .overflow_hidden()
+        .px(px(4.))
+        .child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate())
 }

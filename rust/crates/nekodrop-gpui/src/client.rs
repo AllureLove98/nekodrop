@@ -249,7 +249,7 @@ impl Ui {
             name.into_owned()
         } else {
             let n = self.state.files.len();
-            L::f("send.summary", &[&name, &n])
+            L::f("send.summary", &[&name, &n, &n.saturating_sub(1)])
         }
     }
     pub fn note(&self, root: Div, width: f32, cx: &mut Context<Self>) -> Div {
