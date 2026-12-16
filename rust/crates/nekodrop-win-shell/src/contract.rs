@@ -837,6 +837,7 @@ pub enum ShellEvent {
     DragFloatClear,
     DragFloatCancelDevice(String),
     DragFloatPinChanged(bool),
+    HotkeyRejected(String),
     DragFloatPlacementChanged {
         dock: String,
         anchor: f64,

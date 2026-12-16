@@ -900,7 +900,9 @@ fn run(
                             if settings.hotkey != new.hotkey
                                 || settings.hotkey_keys != new.hotkey_keys
                             {
-                                keys.update(new.hotkey, &new.hotkey_keys);
+                                if !keys.update(new.hotkey, &new.hotkey_keys) {
+                                    emit(ShellEvent::HotkeyRejected(new.hotkey_keys.clone()));
+                                }
                             }
                             settings = new;
                             tray.update(&snap, started.elapsed().as_millis() as u64, true);
