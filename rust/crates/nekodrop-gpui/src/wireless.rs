@@ -5,6 +5,9 @@ use serde_json::json;
 
 use input::Edit;
 use serde_json::Value;
+// The sign-in page the reference opens when the service reports none of its own
+// (ui/src/views/WifiView.ts openPortal, app/client/WifiWindow.xaml.cs PortalUrl).
+const PORTAL_FALLBACK: &str = "http://www.msftconnecttest.com/redirect";
 #[derive(Clone, Default)]
 pub struct Form {
     fields: Option<[Entity<Edit>; 3]>,
@@ -13,6 +16,8 @@ pub struct Form {
     auto: bool,
     focus: bool,
     error: String,
+    portal_failed: bool,
+    portal_copied: bool,
 }
 pub fn example() -> Value {
     json!({"radio":"on","mode":"concurrent","wifi":"connected","ssid":"Office-5G","networks":[
@@ -58,6 +63,12 @@ fn connected_ssid(v: &Value) -> Option<&str> {
     }
     None
 }
+// The sign-in page the service saw on the connected captive network, "" when it
+// reports none (`portalUrl` on the state, as the desktop bridge reads it in
+// rust/crates/nekodrop-desktop/src/desktop/radio.rs:167).
+fn portal_url(v: &Value) -> String {
+    v["portalUrl"].as_str().unwrap_or_default().trim().to_owned()
+}
 fn security(sec: &str) -> &str {
     match sec {
         "open" => "开放",
@@ -101,6 +112,10 @@ impl Form {
         self.expanded = name;
     }
     pub fn refresh(&mut self, old: &live::Snapshot, new: &live::Snapshot, cx: &mut App) {
+        if old.wifi["portalUrl"] != new.wifi["portalUrl"] || old.wifi["ssid"] != new.wifi["ssid"] {
+            self.portal_failed = false;
+            self.portal_copied = false;
+        }
         if old.wifi_reply.0 != new.wifi_reply.0 {
             let reply = &new.wifi_reply.1;
             let err = reply["error"].as_str().unwrap_or_default();
@@ -224,7 +239,26 @@ impl Ui {
         } else {
             "无线网卡未开启".to_owned()
         };
-        let mut top = if connected { 246. } else { 180. };
+        // The sign-in page this network reports, and the address the action opens.
+        let portal = portal_url(wifi);
+        let target = if portal.is_empty() {
+            PORTAL_FALLBACK.to_owned()
+        } else {
+            portal.clone()
+        };
+        // Rows of the current-connection card, counted down from the IP line.
+        let mut py = 177.;
+        if !portal.is_empty() {
+            py += 19.;
+        }
+        let actions = py;
+        py += 19.;
+        if self.wlan.portal_failed {
+            py += 19.;
+        }
+        let address = py;
+        let card = if connected { address + 18. - 78. } else { 56. };
+        let mut top = if connected { 78. + card + 46. } else { 180. };
         d = d
             .child(strong(txt(16., 64., 200., "当前连接", 12., SUB)))
             .child(
@@ -232,7 +266,7 @@ impl Ui {
                     16.,
                     78.,
                     388.,
-                    if connected { 122. } else { 56. },
+                    card,
                     8.,
                     if connected { 0xdbe7e8 } else { CARD },
                 )
@@ -266,16 +300,69 @@ impl Ui {
             d = d
                 .child(at(31., 135., 358., 1.).bg(rgb(0xccdadb)))
                 .child(txt(31., 153., 165., format!("IP: {ip}"), 11., SUB))
-                .child(txt(211., 153., 178., format!("网关: {gw}"), 11., SUB).justify_end())
+                .child(txt(211., 153., 178., format!("网关: {gw}"), 11., SUB).justify_end());
+            if !portal.is_empty() {
+                d = d.child(txt(31., 177., 358., "此网络可能需要网页登录。", 11., SUB));
+            }
+            let open = target.clone();
+            let copy = target.clone();
+            d = d
                 .child(click(
-                    txt(31., 177., 130., "打开登录页", 12., TEAL),
+                    txt(31., actions, 82., "打开登录页", 12., TEAL),
                     932,
                     cx,
-                    |s, _, cx| {
-                        if connected_ssid(&s.state.wifi).is_some() {
-                            cx.open_url("http://www.msftconnecttest.com/redirect")
+                    move |s, _, cx| {
+                        if connected_ssid(&s.state.wifi).is_none() {
+                            return;
+                        }
+                        if TransferHistory::is_web_url(&open) {
+                            s.wlan.portal_failed = false;
+                            cx.open_url(&open)
+                        } else {
+                            // Nothing a browser can take: keep the address on screen.
+                            s.wlan.portal_failed = true
                         }
                     },
+                ))
+                .child(click(
+                    txt(
+                        121.,
+                        actions,
+                        82.,
+                        if self.wlan.portal_copied {
+                            "已复制"
+                        } else {
+                            "复制地址"
+                        },
+                        12.,
+                        if self.wlan.portal_copied { GREEN } else { TEAL },
+                    ),
+                    940,
+                    cx,
+                    move |s, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                        s.wlan.portal_copied = true;
+                    },
+                ));
+            if self.wlan.portal_failed {
+                d = d.child(txt(
+                    31.,
+                    actions + 19.,
+                    358.,
+                    "登录页未能打开。请将下方网址复制到浏览器中。",
+                    11.,
+                    RED,
+                ));
+            }
+            d = d
+                .child(panel(31., address - 10., 358., 20., 5., TINT))
+                .child(txt(
+                    37.,
+                    address,
+                    346.,
+                    fit(w, &target, 345., 11., FontWeight::NORMAL),
+                    11.,
+                    SUB,
                 ));
         }
         if retained {

@@ -44,6 +44,22 @@ struct Field {
 pub struct Fields {
     items: BTreeMap<Key, Field>,
     pub open: Option<Key>,
+    /// Where each installed module came from, read once per refresh from the marker
+    /// the store writes at install (`{reviewed, source}`), as the reference does.
+    trust: BTreeMap<String, (bool, String)>,
+}
+/// `PluginInstaller.SourceFile` beside the manifest: `{"source":…,"reviewed":…}`.
+/// A module installed by hand has none, which the reference reads as unverified
+/// (`SettingsWindow.Store.cs` `InstalledSource`).
+fn installed_source(directory: &std::path::Path) -> (bool, String) {
+    std::fs::read_to_string(
+        directory.join(nekodrop_core::plugin_installer::PluginInstaller::SOURCE_FILE),
+    )
+    .ok()
+    .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+    .map_or((false, String::new()), |v| {
+        (v["reviewed"] == true, text(&v, "source"))
+    })
 }
 fn text(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
@@ -54,8 +70,19 @@ fn rows(v: &Value) -> &[Value] {
 impl Ui {
     pub fn install_fields(&mut self, mut installed: Value, cx: &mut Context<Self>) {
         let mut fields = Fields::default();
+        // The plugin root the runtime uses is `AppPaths::discover()` (that is what
+        // `CoreRuntime::open_desktop` builds), so the marker can be read here
+        // without going through the backend.
+        let root = nekodrop_core::persistence::AppPaths::discover()
+            .ok()
+            .map(|paths| paths.plugins);
         for plugin in installed["plugins"].as_array_mut().into_iter().flatten() {
             let id = text(plugin, "id");
+            if let Some(root) = &root {
+                fields
+                    .trust
+                    .insert(id.clone(), installed_source(&root.join(&id)));
+            }
             for row in plugin["settings"].as_array_mut().into_iter().flatten() {
                 let key = (id.clone(), text(row, "key"));
                 let saved = text(row, "value");
@@ -112,13 +139,30 @@ impl Ui {
             self.flush_field(&k, cx)
         }
     }
+    /// The manifest row for a setting, as the backend listed it.
+    fn setting(&self, key: &Key) -> Option<&Value> {
+        rows(&self.prefs.installed["plugins"])
+            .iter()
+            .find(|p| p["id"] == key.0)
+            .and_then(|p| rows(&p["settings"]).iter().find(|v| v["key"] == key.1))
+    }
     fn flush_field(&mut self, key: &Key, cx: &mut Context<Self>) {
         let Some(f) = self.prefs.shop.fields.items.get(key) else {
             return;
         };
-        let Some(editor) = &f.editor else { return };
-        let value = editor.read(cx).text.clone();
-        if value != f.saved {
+        let Some(editor) = f.editor.clone() else { return };
+        let saved = f.saved.clone();
+        let mut value = editor.read(cx).text.clone();
+        // The reference saves the trimmed text box (`var text = box.Text.Trim()`);
+        // a secret box is taken exactly as typed (LostFocus in
+        // `SettingsWindow.Store.cs`).
+        if matches!(
+            self.setting(key).and_then(|s| s["type"].as_str()),
+            Some("text" | "number")
+        ) {
+            value = value.trim().to_owned();
+        }
+        if value != saved {
             self.put_option(key.clone(), value, cx)
         }
     }
@@ -202,6 +246,36 @@ impl Ui {
         let name = text(plugin, "name");
         let fields = &self.prefs.shop.fields;
         let base = 300000 + i * 2048;
+        // The reference tags every module with where it came from (`SourceBadges`):
+        // 第三方, then 已审核 / 来源：… · 未审核 / 未审核, read from the marker the
+        // store writes at install.
+        let (reviewed, source) = if protocol {
+            fields.trust.get(&id).cloned().unwrap_or_default()
+        } else {
+            (false, String::new())
+        };
+        let badges: Vec<String> = if protocol {
+            let origin = if reviewed {
+                L::t("store.reviewed")
+            } else if !source.is_empty() && source != nekodrop_core::store::StoreCatalog::OFFICIAL {
+                L::f("store.fromSource", &[&source])
+            } else {
+                L::t("store.notReviewed")
+            };
+            vec![L::t("store.thirdParty"), origin]
+        } else {
+            Vec::new()
+        };
+        let badges_w = badges
+            .iter()
+            .map(|b| plugin_views::text_width(b, 11.).ceil() + 22.)
+            .sum::<f32>();
+        let title = if protocol {
+            name.clone()
+        } else {
+            L::f("store.settingsOf", &[&name])
+        };
+        let title_w = (415. - badges_w).max(96.);
         let mut d = div()
             .absolute()
             .left(px(16.))
@@ -211,18 +285,13 @@ impl Ui {
             .bg(rgb(CARD))
             .border_1()
             .border_color(rgb(EDGE))
-            .child(strong(txt(
-                14.,
-                22.,
-                415.,
-                if protocol {
-                    name
-                } else {
-                    L::f("store.settingsOf", &[&name])
-                },
-                13.,
-                INK,
-            )));
+            .child(strong(txt(14., 22., title_w, title, 13., INK)));
+        let mut bx = 22. + title_w;
+        for badge in &badges {
+            let (tag, width) = plugin_views::chip(bx, 12., badge, 11., INK, TINT);
+            d = d.child(tag);
+            bx += width + 8.;
+        }
         let mut y = 42.;
         if protocol {
             let plugin_id = id.clone();
@@ -243,6 +312,14 @@ impl Ui {
                 let description = text(plugin, "description");
                 let height = wrapped_height(cx, &description, 436., 12.);
                 d = d.child(paragraph(34., 436., height, description, 12., SUB));
+                y += height + 5.;
+            }
+            if !reviewed {
+                // What the reference tells the user about a module nekodrop has not
+                // checked, before its settings are trusted (`store.unverified`).
+                let warning = L::t("store.unverified");
+                let height = wrapped_height(cx, &warning, 436., 12.);
+                d = d.child(paragraph(y - 6., 436., height, warning, 12., SUB));
                 y += height + 5.;
             }
         }
@@ -283,6 +360,7 @@ impl Ui {
                     ));
                 }
                 Some("folder") => {
+                    let max = spec["maxLength"].as_u64().map(|n| n as usize);
                     d = d
                         .child(panel(248., y, 184., 32., 6., BG).child(txt(
                             9.,
@@ -298,11 +376,13 @@ impl Ui {
                             cx,
                             move |s, _, cx| {
                                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                                    s.put_option(
-                                        key.clone(),
-                                        folder.to_string_lossy().into_owned(),
-                                        cx,
-                                    );
+                                    let picked = folder.to_string_lossy().into_owned();
+                                    // A folder longer than the setting allows is
+                                    // dropped, as the reference does
+                                    // (`dialog.FolderName.Length <= s.MaxLength`).
+                                    if max.is_none_or(|max| picked.chars().count() <= max) {
+                                        s.put_option(key.clone(), picked, cx);
+                                    }
                                 }
                             },
                         ));

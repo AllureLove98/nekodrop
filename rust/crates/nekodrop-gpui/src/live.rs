@@ -77,6 +77,7 @@ pub struct Snapshot {
     pub sort: bool,
     pub contacts: bool,
     pub apple_present: bool,
+    pub finder_look: bool,
     pub identity_revision:u64,
     pub auto_accept: String,
     pub original_media:bool,
@@ -835,6 +836,7 @@ async fn run(
                         .into_owned();
                     s.accent = settings.accent.clone();
                     s.sort = settings.sort_received_files;
+                    s.finder_look = settings.finder_look;
                     s.contacts = settings.receive == "contacts";
                     s.auto_accept = settings.auto_accept_mode.clone();
                     s.original_media=settings.media_format=="original";

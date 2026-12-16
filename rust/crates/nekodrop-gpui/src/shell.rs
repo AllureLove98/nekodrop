@@ -150,6 +150,7 @@ async fn drive(
         let mut open = None;
         let mut tab = None;
         let mut toggle = false;
+        let mut finder_sync = false;
         if let Some(state) = l.changed(ui.state.version) {
             if state.saved != ui.state.saved {
                 if let Ok(s) = repo.load() {
@@ -161,6 +162,9 @@ async fn drive(
                             }
                         }
                     }
+                    if settings.finder_look != s.finder_look {
+                        finder_sync = true;
+                    }
                     settings = s
                 }
             }
@@ -171,14 +175,45 @@ async fn drive(
                     if v["ask"]["receiving"] == true {
                         None
                     } else {
-                        v["ask"]["id"].as_str()
+                        v["ask"]["id"].as_str().map(|id| (id.to_owned(), v))
                     }
-                })
+                });
+            let pending_id = pending
+                .as_ref()
+                .map(|(id, _)| id.clone())
                 .unwrap_or_default();
-            if !pending.is_empty() && pending != last_request {
-                open = Some(Main)
+            if !pending_id.is_empty() && pending_id != last_request {
+                // App.Events.cs:299: an untrusted offer raises a Windows toast with
+                // accept/decline/always actions; it only opens the main window when
+                // no transfer window is on screen (that is the toast's default action).
+                if let Some((_, v)) = pending {
+                    let ask = &v["ask"];
+                    let sender = ask["sender"].as_str().unwrap_or_default();
+                    let what = ask["what"].as_str().unwrap_or_default();
+                    let protocol = v["protocol"].as_str().unwrap_or_default();
+                    if !visible {
+                        use nekodrop_win_shell::contract::ToastPayload;
+                        let title = if protocol == "airdrop" {
+                            L::f("ask.title", &[&sender])
+                        } else {
+                            L::f("ask.via", &[&sender, &protocol])
+                        };
+                        let _ = nekodrop_win_shell::toast::show_toast(&ToastPayload::Ask {
+                            id: pending_id.clone(),
+                            sender: sender.to_owned(),
+                            what: what.to_owned(),
+                            protocol: protocol.to_owned(),
+                            hero_image_path: None,
+                            allow_always: protocol == "airdrop",
+                            title_text: title,
+                            accept_label: L::t("accept"),
+                            always_accept_label: L::t("accept.always"),
+                            decline_label: L::t("decline"),
+                        });
+                    }
+                }
             }
-            last_request = pending.into();
+            last_request = pending_id;
             host.update(settings.clone(), snapshot(&settings, &state));
             if skin::changed(&ui.state, &state) && skin::activate(&state) {
                 let _ = cx.update(|cx| cx.refresh_windows());
@@ -222,8 +257,38 @@ async fn drive(
  }
  }
  E::SecondInstanceArgs(args)=>{
+ // Toast buttons relaunch us with a nekodrop: URI (toast.rs:91-93); answer it here
+ // so accept/decline/always work without opening the main window first.
+ let mut handled=false;
+ if let Some(uri)=args.iter().find(|a|a.starts_with("nekodrop:")).cloned(){
+   let rest=uri.strip_prefix("nekodrop:").unwrap_or_default();
+   let (path,query)=rest.split_once('?').unwrap_or((rest,""));
+   let mut id=String::new();
+   let mut accept=false;
+   let mut always=false;
+   for kv in query.split('&').filter(|s|!s.is_empty()){
+     let (k,v)=kv.split_once('=').unwrap_or((kv,""));
+     match k{
+       "id"=>id=percent_decode(v),
+       "accept"=>accept=v=="1",
+       "always"=>always=v=="1",
+       _=>{}
+     }
+   }
+   match path{
+     "answer" if !id.is_empty()=>{
+       l.send(Action::Transfer("answer_request",json!({"requestId":id,"accept":accept,"alwaysAccept":always})));
+       handled=true;
+     }
+     "update"=>{open=Some(Settings);tab=Some(7);handled=true;}
+     "open"=>{open=Some(Main);handled=true;}
+     _=>{}
+   }
+ }
+ if !handled{
  let (send,files)=send_args(&args);
  if files.is_empty(){open=Some(if send{Send}else{Main})}else{l.send(Action::Explorer(files,send));open=Some(Send)}
+ }
  }
  _=>{}
  }
@@ -239,7 +304,13 @@ async fn drive(
                     main_closed = Some(Instant::now());
                 }
                 main_was_open = main.is_some();
-                if toggle && open.is_none() {
+                if toggle && open.is_none() && settings.finder_look {
+                    if crate::finder::is_open(cx) {
+                        crate::finder::close(cx);
+                    } else {
+                        crate::finder::open(&ui, cx);
+                    }
+                } else if toggle && open.is_none() {
                     if let Some(h) = main {
                         let _ = h.update(cx, |s, w, cx| {
                             if s.panel.shown.elapsed() > Duration::from_millis(600) {
@@ -254,9 +325,28 @@ async fn drive(
                         open = Some(Main);
                     }
                 }
+                if finder_sync {
+                    if settings.finder_look {
+                        if let Some(h) = cx
+                            .windows()
+                            .iter()
+                            .filter_map(|h| h.downcast::<Ui>())
+                            .find(|h| h.read(cx).is_ok_and(|u| u.page == Main))
+                        {
+                            let _ = h.update(cx, |_, w, _| w.remove_window());
+                        }
+                        crate::finder::open(&ui, cx);
+                    } else {
+                        crate::finder::close(cx);
+                    }
+                }
                 if let Some(page) = open {
-                    main_was_open |= page == Main;
-                    ui.open_tab(page, tab.filter(|_| page == Page::Settings), cx);
+                    if settings.finder_look && matches!(page, Main | Send) {
+                        crate::finder::open(&ui, cx);
+                    } else {
+                        main_was_open |= page == Main;
+                        ui.open_tab(page, tab.filter(|_| page == Page::Settings), cx);
+                    }
                     cx.activate(true)
                 }
                 let now = cx
@@ -277,9 +367,35 @@ async fn drive(
     }
 }
 
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex_digit(b[i + 1]), hex_digit(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+fn hex_digit(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod transfer_tests {
-    use super::{Settings, Snapshot, json, snapshot};
+    use super::{Settings, Snapshot, json, percent_decode, snapshot};
     use nekodrop_win_shell::tray::{TrayReceiveState::*, tray_receive_status};
     #[test]
     fn transfer_state_priority_and_cleanup() {
@@ -316,5 +432,16 @@ mod transfer_tests {
         assert_eq!(check(&s).0, Sending);
         s.devices[0] = json!({"id":"tx","state":"cancelled","busy":false});
         assert_eq!(check(&s).0, Idle);
+    }
+}
+
+#[cfg(test)]
+mod toast_uri_tests {
+    use super::percent_decode;
+    #[test]
+    fn decodes_toast_answer_ids() {
+        assert_eq!(percent_decode("3f1a%2Db"), "3f1a-b");
+        assert_eq!(percent_decode("plain"), "plain");
+        assert_eq!(percent_decode("%zz%2"), "%zz%2");
     }
 }

@@ -54,6 +54,27 @@ impl Ui {
         } else {
             "\u{e896}"
         };
+        let has_payload = self
+            .history_payload(&r.id)
+            .map_or(self.demo || !r.path.is_empty(), |v| {
+                v.is_link() || !v.paths.is_empty()
+            });
+        let (can_open, can_resend) = history_actions(r.sent, r.failed, has_payload);
+        // The action strip is right-aligned; the text column stops short of its
+        // leftmost control instead of running underneath it.
+        let open_w = if r.link { 66. } else { 44. };
+        let open_x = width
+            - if full { 41. } else { 12. }
+            - if r.sent && full { 48. } else { 0. }
+            - open_w;
+        let strip_x = if can_open {
+            open_x - 26.
+        } else if full && can_resend {
+            width - 85.
+        } else {
+            width - 46.
+        };
+        let text_w = strip_x - 47.;
         let mut row = panel(16., y, width, h, 8., CARD).child(icon(
             if full { 19. } else { 17. },
             h / 2. - 1.,
@@ -64,18 +85,11 @@ impl Ui {
         if full {
             let id = r.id.clone();
             row = row
-                .child(strong(txt(
-                    39.,
-                    19.,
-                    width - 200.,
-                    r.name.clone(),
-                    13.,
-                    INK,
-                )))
+                .child(strong(txt(39., 19., text_w, r.name.clone(), 13., INK)))
                 .child(txt(
                     39.,
                     37.,
-                    width - 156.,
+                    text_w,
                     r.detail.clone(),
                     11.,
                     if r.failed { RED } else { SUB },
@@ -110,17 +124,8 @@ impl Ui {
                     }),
             )
         }
-        let has_payload = self
-            .history_payload(&r.id)
-            .map_or(self.demo || !r.path.is_empty(), |v| {
-                v.is_link() || !v.paths.is_empty()
-            });
-        let (can_open, can_resend) = history_actions(r.sent, r.failed, has_payload);
         if can_open {
-            let x = width
-                - if full { 41. } else { 12. }
-                - if r.sent && full { 48. } else { 0. }
-                - if r.link { 66. } else { 44. };
+            let x = open_x;
             let copy_id = r.id.clone();
             let open_id = r.id.clone();
             row = row
@@ -152,7 +157,7 @@ impl Ui {
                     button(
                         x,
                         h / 2. - 14.,
-                        if r.link { 66. } else { 44. },
+                        open_w,
                         if full { 28. } else { 26. },
                         if r.link { "打开链接" } else { "打开" },
                         false,
@@ -212,7 +217,7 @@ impl Ui {
             .child(panel(16., 55., 126., 30., 8., CARD))
             .child(self.field(152., 50., 352., 40., "搜索文件名、设备或链接...", cx))
             .child(at(0., 99., 520., 1.).bg(rgb(EDGE)));
-        for (i, t) in ["全部", "收到", "发出"].into_iter().enumerate() {
+        for (i, t) in ["全部", "收到", "发送"].into_iter().enumerate() {
             d = d.child(click(
                 at(19. + 40. * i as f32, 58., 40., 24.)
                     .rounded(px(6.))
@@ -251,12 +256,29 @@ impl Ui {
         for (i, r) in rows.iter().enumerate() {
             list = list.child(self.row(r, i, 12. + 64. * i as f32, 488., true, cx))
         }
+        let overflow = f32::from(self.scroll.max_offset().height);
+        let thumb = (476. * 476. / (476. + overflow)).max(28.);
         d.child(
             at(0., 100., 520., 476.)
                 .id("records")
                 .track_scroll(&self.scroll)
                 .overflow_y_scroll()
+                .when(rows.is_empty(), |s| {
+                    // HistoryWindow.xaml:53 EmptyText Margin="0,48,0,0";
+                    // windows.css .nd-history-empty margin-top:48px.
+                    s.child(center(260., 58., 480., "暂无匹配的传输记录", 12., SUB))
+                })
                 .child(list.on_scroll_wheel(cx.listener(Self::wheel))),
+        )
+        .child(
+            at(
+                513.,
+                100. - f32::from(self.scroll.offset().y) * (476. - thumb) / overflow.max(1.),
+                5.,
+                if overflow > 0. { thumb } else { 0. },
+            )
+            .rounded_full()
+            .bg(rgb(0xcccccc)),
         )
         .child(
             at(0., 576., 520., 44.)
@@ -272,26 +294,28 @@ impl Ui {
             12.,
             SUB,
         ))
-        .child(click(
-            txt(439., 598., 65., "清空历史", 12., SUB),
-            902,
-            cx,
-            |s, _, _| {
-                if rfd::MessageDialog::new()
-                    .set_title("NekoDrop")
-                    .set_description("清空全部传输记录？不会删除文件。")
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .show()
-                    == rfd::MessageDialogResult::Yes
-                {
-                    if s.demo {
-                        s.records.clear()
-                    } else {
-                        s.dispatch(live::Action::Delete(None))
+        .when(!self.records.is_empty(), |d| {
+            d.child(click(
+                txt(439., 598., 65., "清空历史", 12., SUB),
+                902,
+                cx,
+                |s, _, _| {
+                    if rfd::MessageDialog::new()
+                        .set_title("NekoDrop")
+                        .set_description("清空全部传输记录？不会删除文件。")
+                        .set_buttons(rfd::MessageButtons::YesNo)
+                        .show()
+                        == rfd::MessageDialogResult::Yes
+                    {
+                        if s.demo {
+                            s.records.clear()
+                        } else {
+                            s.dispatch(live::Action::Delete(None))
+                        }
                     }
-                }
-            },
-        ))
+                },
+            ))
+        })
     }
     pub(super) fn settings(&self, mut d: Div, cx: &mut Context<Self>) -> Div {
         let tabs = [
@@ -354,7 +378,8 @@ impl Ui {
         let dy = self.theme_extra();
         let show_float = self.prefs.installed["modules"].as_array()
             .map_or(self.demo, |list| list.iter().any(|v| v == "dragfloat"));
-        let mut cards = div().relative().w_full().h(px(812. + dy + if show_float { 144. } else { 0. }));
+        let finder_y = 806. + dy + if show_float { 144. } else { 0. };
+        let mut cards = div().relative().w_full().h(px(812. + dy + if show_float { 144. } else { 0. } + 114.));
         for (y, h, t) in [
             (16., 109., "本机显示名称"),
             (135., 65., "接收文件保存位置"),
@@ -482,8 +507,28 @@ impl Ui {
                 .child(row.opacity(if enabled {1.} else {0.45})))
                 .child(self.switch(13,y+16.,cx));
         }
+        if self.tab == 0 {
+            use nekodrop_core::l10n::L;
+            cards = cards
+                .child(panel(16., finder_y, 520., 104., 8., CARD))
+                .child(strong(txt(31., finder_y + 26., 400., L::t("set.finderLook"), 13., INK)))
+                .child(
+                    at(31., finder_y + 40., 420., 56.)
+                        .overflow_hidden()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(rgb(SUB))
+                        .child(L::t("set.finderLookHint")),
+                )
+                .child(click(
+                    toggle(483., finder_y + 16., self.finder_look),
+                    87,
+                    cx,
+                    move |s, _, _| s.finder_look = !s.finder_look,
+                ));
+        }
         if self.tab==0 {
-            cards=self.target_card(cards,806.+dy+if show_float {144.}else{0.},cx);
+            cards=self.target_card(cards,finder_y + 114.,cx);
         }
         let overflow=f32::from(self.scroll.max_offset().height);
         let thumb=(584.*584./(584.+overflow)).max(28.);

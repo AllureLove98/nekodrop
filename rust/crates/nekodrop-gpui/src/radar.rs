@@ -354,6 +354,31 @@ impl Ui {
             )
         }
     }
+    // RadarView.OnHostPreviewKeyDown: Esc drops an armed cancel without cancelling the transfer.
+    // SendWindow.xaml:72 IsCancel makes Esc close the Send window (only once nothing is armed).
+    // Ctrl+V stages the clipboard like 粘贴.
+    fn radar_keys(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        if key == "v" && e.keystroke.modifiers.control {
+            self.paste()
+        } else if key == "escape" {
+            if self.state.devices.iter().any(|p| p["confirmCancel"] == true) {
+                self.dispatch(live::Action::Transfer(
+                    "disarm_all_cancels",
+                    serde_json::Value::Null,
+                ))
+            } else if self.page == Send {
+                win.remove_window();
+                cx.stop_propagation();
+                return;
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
+        cx.stop_propagation()
+    }
     pub(super) fn main_view(
         &mut self,
         mut root: Div,
@@ -361,14 +386,12 @@ impl Ui {
         win: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        // With no focused element the dispatch root is the window root, which is this div.
+        root = root.on_key_down(cx.listener(Self::radar_keys));
         let send = self.page == Send;
-        let width = if send {
-            440.
-        } else if height < 800. {
-            412.
-        } else {
-            420.
-        };
+        // MainWindow.xaml:6 is always 420 wide; the body column must not shrink
+        // at the default 700-tall window or it stops lining up with the footer.
+        let width = if send { 440. } else { 420. };
         let top = if send {
             100.
         } else if self.banner {
@@ -666,24 +689,24 @@ impl Ui {
                 top+=54.;
             }
             return root
-                .child(at(0., top, width, 599.-top).child(body))
-                .child(at(0., 599., 440., 51.).bg(rgb(CARD)))
+                .child(at(0., top, width, height - 51. - top).child(body))
+                .child(at(0., height - 51., 440., 51.).bg(rgb(CARD)))
                 .child(txt(
                     16.,
-                    625.,
+                    height - 25.,
                     250.,
                     if self.demo{"点击设备即可发送 · Win+Shift+D".to_owned()}else if self.state.hotkey.is_empty(){L::t("send.hint")}else{format!("{} · {}",L::t("send.hint"),self.state.hotkey)},
                     12.,
                     SUB,
                 ))
                 .child(click(
-                    button(280., 610., 86., 30., "打开主窗口", false),
+                    button(280., height - 40., 86., 30., "打开主窗口", false),
                     13,
                     cx,
                     |s, _, cx| s.open(Main, cx),
                 ))
                 .child(click(
-                    button(374., 610., 50., 30., "关闭", false),
+                    button(374., height - 40., 50., 30., "关闭", false),
                     14,
                     cx,
                     |_, w, _| w.remove_window(),
@@ -717,12 +740,13 @@ impl Ui {
                 e.child(txt(50., 478., 70., "备上", 12., SUB))
             })
             .when(!self.state.files.is_empty(), |e| {
-                e.child(click(
-                    txt(50., 478., 176., "点击设备发送 · 清空", 12., TEAL),
-                    908,
-                    cx,
-                    |s, _, _| s.dispatch(live::Action::Clear),
-                ))
+                e.child(txt(50., 478., 96., "点击设备发送", 12., SUB))
+                    .child(click(
+                        txt(152., 478., 40., "清空", 12., TEAL),
+                        908,
+                        cx,
+                        |s, _, _| s.dispatch(live::Action::Clear),
+                    ))
             })
             .child(click(
                 button(width - 160., 456., 82., 28., "+ 添加文件", false),
@@ -780,13 +804,28 @@ impl Ui {
                 move |s, _, _| s.tab = i,
             ))
         }
-        for (i, r) in self
+        let recent: Vec<_> = self
             .records
             .iter()
             .filter(|r| r.sent == (self.tab == 1))
             .take(3)
-            .enumerate()
-        {
+            .collect();
+        if recent.is_empty() {
+            // MainView.ts:710-711 always shows recentNone until the first transfer.
+            body = body.child(strong(center(
+                width / 2.,
+                562. + extra,
+                340.,
+                nekodrop_core::l10n::L::t(if self.tab == 1 {
+                    "main.sentNone"
+                } else {
+                    "main.receivedNone"
+                }),
+                12.,
+                SUB,
+            )));
+        }
+        for (i, r) in recent.into_iter().enumerate() {
             body = body.child(self.row(r, i, 548. + extra + 48. * i as f32, width - 32., false, cx))
         }
         let viewport = height - top - 44.;

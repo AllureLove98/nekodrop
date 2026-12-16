@@ -90,6 +90,7 @@ pub struct Options {
     model: Option<String>,
     flags: [Option<bool>; 5],
     channel: Option<u64>,
+    pending: bool,
 }
 fn supported(frame: &Value, key: &str) -> bool {
     !frame.is_null()
@@ -218,7 +219,36 @@ impl Ui {
     pub fn fetch_cards(&mut self) {
         self.prefs.hardware.card = None;
         self.prefs.hardware.model = None;
+        self.prefs.hardware.pending = false;
         self.dispatch(live::Action::Service(json!({"do":"cards"})))
+    }
+    /// Sends one `card-manual` frame, then asks the service for the card list
+    /// again so the page echoes the choice the service actually accepted
+    /// instead of the local one. The reply for both arrives as `service.cards` /
+    /// `service.card-manual` events, which set `state.cards` and `card_message`.
+    fn send_card(&mut self, cx: &mut Context<Self>, cmd: Value) {
+        if self.prefs.hardware.pending {
+            return;
+        }
+        let Some(l) = self.live.clone() else {
+            self.prefs.message = "服务未连接".into();
+            return;
+        };
+        self.prefs.hardware.pending = true;
+        self.prefs.message.clear();
+        cx.spawn(async move |weak, cx| {
+            let result = l
+                .request("hardware_options", json!([cmd, {"do":"cards"}]))
+                .await;
+            let _ = weak.update(cx, |ui, cx| {
+                ui.prefs.hardware.pending = false;
+                if let Err(e) = result {
+                    ui.prefs.message = e
+                }
+                cx.notify()
+            });
+        })
+        .detach();
     }
     fn combo(&self, i: usize, x: f32, y: f32, width: f32, cx: &mut Context<Self>) -> Div {
         let rows = choices(&self.state.cards, i);
@@ -276,15 +306,27 @@ impl Ui {
                     12.,
                     if active { TEAL } else { INK },
                 ));
-            body = body.child(click(row, 81000 + n, cx, move |s, _, _| {
-                let o = &mut s.prefs.hardware;
-                match i {
-                    0 => o.card = Some(id.clone()),
-                    1 => o.model = Some(id.clone()),
-                    _ => o.channel = id.parse().ok(),
+            body = body.child(click(row, 81000 + n, cx, move |s, _, cx| {
+                {
+                    let o = &mut s.prefs.hardware;
+                    match i {
+                        0 => o.card = Some(id.clone()),
+                        1 => o.model = Some(id.clone()),
+                        _ => o.channel = id.parse().ok(),
+                    }
+                    o.open = None;
                 }
-                o.open = None;
                 s.prefs.message.clear();
+                // A card and a model are only meaningful as a pair, so picking
+                // either one applies the pair as soon as both resolve.
+                let cmd = if i < 2 {
+                    s.prefs.hardware.manual(&s.state)
+                } else {
+                    None
+                };
+                if let Some(cmd) = cmd {
+                    s.send_card(cx, cmd)
+                }
             }))
         }
         root.child(at(0., 0., 560., extent).occlude().on_mouse_down(
@@ -368,26 +410,22 @@ impl Ui {
                     button(31., 183., 92., 30., "使用这个型号", true),
                     80301,
                     cx,
-                    |s, _, _| {
+                    |s, _, cx| {
                         let Some(cmd) = s.prefs.hardware.manual(&s.state) else {
                             s.prefs.message = L::t("set.card.pick");
                             return;
                         };
-                        s.prefs.message.clear();
-                        s.dispatch(live::Action::Service(cmd))
+                        s.send_card(cx, cmd)
                     },
                 ))
                 .child(click(
                     button(131., 183., 70., 30., "自动识别", false),
                     80302,
                     cx,
-                    |s, _, _| {
-                        s.prefs.message.clear();
+                    |s, _, cx| {
                         s.prefs.hardware.card = None;
                         s.prefs.hardware.model = None;
-                        s.dispatch(live::Action::Service(
-                            json!({"do":"card-manual","hw":"","model":""}),
-                        ))
+                        s.send_card(cx, json!({"do":"card-manual","hw":"","model":""}))
                     },
                 ))
                 .child(txt(31., 231., 490., msg, 12., SUB));

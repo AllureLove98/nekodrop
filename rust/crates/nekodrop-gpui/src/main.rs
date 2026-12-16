@@ -158,6 +158,7 @@ struct Ui {
     tray: usize,
     float_choice: Option<&'static str>,
     offline: bool,
+    finder_look: bool,
 }
 impl Ui {
     fn new(args: &[String]) -> Self {
@@ -216,6 +217,7 @@ impl Ui {
             tray: 0,
             float_choice: None,
             offline: false,
+            finder_look: false,
         };
         if demo {
             ui.state.themes = std::sync::Arc::new(skin::builtins());
@@ -554,7 +556,18 @@ impl Render for Ui {
         };
         let content=self.peer_options(content,width,height,cx);
         let content = self.note(content, width, cx);
-        self.panel_frame(content, w)
+        let content = self.panel_frame(content, w);
+        if matches!(self.page, Main | Send) {
+            // MainWindow.xaml.cs:352 / SendWindow.xaml.cs:74 bind Ctrl+V to paste.
+            content.on_key_down(cx.listener(|s, e: &KeyDownEvent, _w, cx| {
+                if e.keystroke.modifiers.control && e.keystroke.key == "v" {
+                    s.paste();
+                    cx.stop_propagation();
+                }
+            }))
+        } else {
+            content
+        }
     }
 }
 fn send_args(args:&[String])->(bool,Vec<String>){
@@ -638,6 +651,7 @@ fn main() {
 
 mod client;
 mod commands;
+mod finder;
 mod input;
 mod live;
 mod motion;
@@ -646,3 +660,4 @@ mod preferences;
 mod radio;
 mod shell;
 mod wireless;
+mod xiaomi_panel;

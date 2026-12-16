@@ -351,6 +351,7 @@ impl Ui {
                         mac,
                         code: false,
                         status: String::new(),
+                        error: false,
                         task: None,
                     };
                     if mac {
@@ -384,6 +385,7 @@ struct Login {
     mac: bool,
     code: bool,
     status: String,
+    error: bool,
     task: Option<Task<()>>,
 }
 impl Login {
@@ -391,6 +393,7 @@ impl Login {
         if self.task.is_some() {
             return;
         }
+        self.error = false;
         self.status = match name {
             "mac_import_scan" => "正在查找导出文件…",
             "mac_import_apply" => "正在导入…",
@@ -406,7 +409,10 @@ impl Login {
                 match result {
                     Err(e) => {
                         s.status = e;
-                        s.code = false;
+                        s.error = true;
+                        if name == "appleid_sign_in" {
+                            s.code = false;
+                        }
                     }
                     Ok(v) if name == "mac_import_scan" => {
                         if let Some(path) = v[0]["path"].as_str() {
@@ -464,6 +470,7 @@ impl Login {
         let (name, args) = if self.code {
             if code.len() != 6 || !code.bytes().all(|v| v.is_ascii_digit()) {
                 self.status = "请输入六位验证码".into();
+                self.error = true;
                 cx.notify();
                 return;
             }
@@ -473,6 +480,7 @@ impl Login {
             if self.mac {
                 if email.is_empty() {
                     self.status = "请选择 Mac 导出目录".into();
+                    self.error = true;
                     cx.notify();
                     return;
                 }
@@ -483,6 +491,7 @@ impl Login {
             } else {
                 if email.is_empty() || secret.is_empty() {
                     self.status = "请输入 Apple ID 和密码".into();
+                    self.error = true;
                     cx.notify();
                     return;
                 }
@@ -506,6 +515,15 @@ impl Render for Login {
             .child(at(0.,39.,420.,1.).bg(rgb(EDGE)))
             .child(click(at(380.,0.,40.,39.).child(icon(18.,20.,"\u{e8bb}",10.,SUB)),1,cx,|_,w,_|w.remove_window()))
             .child(at(18.,56.,384.,39.).text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child(if self.mac{"请选择 Mac 导出的 AirDrop 身份目录。加密私钥需要密码，可同时导入通讯录。"}else{"登录后这台电脑会像你的 Mac 一样出现在你自己的 iPhone 上，「仅限联系人」也能用。密码不会保存。"}));
+        if self.code {
+            d = d.child(
+                at(18., 118., 384., 34.)
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(rgb(SUB))
+                    .child("验证码已显示在你的 Apple 设备上，输入六位数字即可完成登录。"),
+            );
+        }
         let labels = if self.mac {
             ["证书目录", "私钥密码", "通讯录（可选）"]
         } else {
@@ -515,7 +533,7 @@ impl Render for Login {
             if !self.mac && ((i == 2) != self.code) {
                 continue;
             }
-            let y = 109. + if self.code { 0. } else { i as f32 * 68. };
+            let y = if self.code { 152. } else { 109. + i as f32 * 68. };
             let browse = self.mac && i != 1;
             d = d
                 .child(strong(txt(18., y, 375., labels[i], 13., INK)))
@@ -545,6 +563,11 @@ impl Render for Login {
             }
         }
         let busy = self.task.is_some();
+        if busy {
+            d = d
+                .child(at(18., end - 56., 384., 4.).bg(rgb(EDGE)))
+                .child(at(18., end - 56., 128., 4.).bg(rgb(TEAL)));
+        }
         d = d
             .child(
                 at(18., end - 40., 384., 38.)
@@ -552,7 +575,7 @@ impl Render for Login {
                     .line_height(px(14.))
                     .id("status")
                     .overflow_y_scroll()
-                    .text_color(rgb(if busy { SUB } else { RED }))
+                    .text_color(rgb(if self.error && !busy { RED } else { SUB }))
                     .child(self.status.clone()),
             )
             .child(

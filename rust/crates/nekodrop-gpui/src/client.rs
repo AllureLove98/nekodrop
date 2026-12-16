@@ -70,6 +70,7 @@ impl Ui {
             self.name = state.name.clone();
             self.accent = state.accent.clone();
             self.sort = state.sort;
+            self.finder_look = state.finder_look;
             self.hub = state.hub;
             self.tray = state.tray;
             self.contacts = state.contacts;

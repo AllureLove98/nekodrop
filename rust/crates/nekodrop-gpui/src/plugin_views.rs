@@ -35,6 +35,25 @@ fn width(label: &str) -> f32 {
         + 20.)
         .clamp(46., 94.)
 }
+/// Advance of `text` at `size`, near the reference's Segoe UI metrics: about half
+/// an em for Latin, a full em for CJK.
+pub(super) fn text_width(text: &str, size: f32) -> f32 {
+    text.chars()
+        .map(|c| if c.is_ascii() { size * 0.56 } else { size })
+        .sum()
+}
+/// The pill every third-party surface carries. The dialog header draws it at
+/// Height 19, CornerRadius 4, Padding 7,0, FontSize 10.5 in AccentSubtle/AccentText
+/// (`app/client/ModuleDialogWindow.xaml`), and the store cards repeat the shape.
+/// Returns the pill and its width so the next absolute control can follow it.
+pub(super) fn chip(x: f32, y: f32, text: &str, size: f32, ink: u32, bg: u32) -> (Div, f32) {
+    let w = (text_width(text, size) + 14.).ceil();
+    let h = size + 8.;
+    (
+        panel(x, y, w, h, 4., bg).child(txt(7., h / 2., w - 14., text.to_owned(), size, ink)),
+        w,
+    )
+}
 fn action_button(x: f32, y: f32, w: f32, label: &str, primary: bool) -> Div {
     panel(x, y, w, 28., 6., if primary { TEAL } else { skin::DIALOG })
         .border_color(rgb(if primary { TEAL } else { EDGE }))
@@ -186,9 +205,20 @@ struct Prompt {
     live: Live,
     block: bool,
     answered: bool,
+    /// False for the first 600 ms: the reference disables the button row while it
+    /// opens, so typing or a click meant for another window cannot answer it.
+    armed: bool,
     focus: FocusHandle,
 }
 impl Prompt {
+    /// The button Enter stands for: the last one, as in both references
+    /// (`main = i == labels.Count - 1`). A module that declared no buttons is shown
+    /// a synthetic OK; the host rejects any index when the dialog has none
+    /// (`plugins_shared.rs` `answer_plugin_dialog`: "unknown button"), so that OK
+    /// leaves as -1, which the module reads as "closed without choosing".
+    fn primary(&self) -> i32 {
+        items(&self.data["buttons"]).len() as i32 - 1
+    }
     fn answer(&mut self, index: i32, win: &mut Window, cx: &App) {
         if self.answered {
             return;
@@ -202,6 +232,16 @@ impl Render for Prompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let v = &self.data;
         let has_input = v["input"].is_object();
+        // A module's dialog is third-party by definition: the reference stamps the
+        // pill in its header, before the name (`{local:T store.thirdParty}`).
+        let (pill, pill_w) = chip(
+            16.,
+            11.,
+            &nekodrop_core::l10n::L::t("store.thirdParty"),
+            10.,
+            TEAL,
+            TINT,
+        );
         let mut d = div()
             .relative()
             .size_full()
@@ -209,15 +249,25 @@ impl Render for Prompt {
             .font_family("Segoe UI Variable Text")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" {
-                    s.answer(-1, w, cx)
+                // Escape closes without an answer. Enter is the default button, which
+                // the reference only gives dialogs that ask for text
+                // (`IsDefault = main && dialog.Input is not null`) and only after the
+                // row has armed.
+                match e.keystroke.key.as_str() {
+                    "escape" => s.answer(-1, w, cx),
+                    "enter" if s.armed && s.data["input"].is_object() => {
+                        let index = s.primary();
+                        s.answer(index, w, cx)
+                    }
+                    _ => {}
                 }
             }))
             .child(at(0., 0., 400., 39.).window_control_area(WindowControlArea::Drag))
+            .child(pill)
             .child(strong(txt(
-                16.,
+                24. + pill_w,
                 20.,
-                372.,
+                364. - pill_w,
                 format!("{}  ·  {}", string(v, "pluginName"), string(v, "version")),
                 13.,
                 INK,
@@ -277,17 +327,29 @@ impl Render for Prompt {
                     .border_t_1()
                     .border_color(rgb(EDGE)),
             );
+        let declared = items(&v["buttons"]);
+        // A module may declare no buttons; the reference then shows a single OK
+        // (`labels = dialog.Buttons.Count > 0 ? dialog.Buttons : [L.T("dialog.confirm")]`).
+        let labels = if declared.is_empty() {
+            vec![nekodrop_core::l10n::L::t("dialog.confirm")]
+        } else {
+            declared
+                .iter()
+                .map(|b| string(b, "label").to_owned())
+                .collect::<Vec<String>>()
+        };
+        let last = labels.len() - 1;
         let mut x = 422.;
-        for (i, b) in items(&v["buttons"]).iter().enumerate().rev() {
-            let name = string(b, "label");
+        for (i, name) in labels.iter().enumerate().rev() {
             let w = width(name).max(76.);
             x -= w;
-            d = d.child(click(
-                action_button(x, 308., w, name, i == 0),
-                10 + i,
-                cx,
-                move |s, w, cx| s.answer(i as i32, w, cx),
-            ));
+            let b = action_button(x, 308., w, name, i == last);
+            let index = if declared.is_empty() { -1 } else { i as i32 };
+            if self.armed {
+                d = d.child(click(b, 10 + i, cx, move |s, w, cx| s.answer(index, w, cx)));
+            } else {
+                d = d.child(b.opacity(0.45));
+            }
             x -= 8.;
         }
         d
@@ -346,6 +408,19 @@ pub(super) fn sync_prompt(
                 } else {
                     focus.focus(win)
                 }
+                cx.spawn(async move |weak, cx| {
+                    // The button row arms 600 ms after the dialog opens, so a
+                    // keystroke or a click meant for the window underneath never
+                    // answers it (`Arm = TimeSpan.FromMilliseconds(600)`).
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(600))
+                        .await;
+                    let _ = weak.update(cx, |s: &mut Prompt, cx| {
+                        s.armed = true;
+                        cx.notify()
+                    });
+                })
+                .detach();
                 cx.on_release(|s: &mut Prompt, _| {
                     if !s.answered {
                         s.live.send(Action::PluginAnswer(
@@ -359,6 +434,7 @@ pub(super) fn sync_prompt(
                     input,
                     live: l,
                     answered: false,
+                    armed: false,
                     block: false,
                     focus,
                 }

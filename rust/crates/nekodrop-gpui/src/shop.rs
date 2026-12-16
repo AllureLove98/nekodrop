@@ -86,6 +86,9 @@ impl Ui {
         )
     }
     fn package_file(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.busy {
+            return;
+        }
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("插件包", &["zip", "nekoplugin"])
             .pick_file()
@@ -363,11 +366,49 @@ impl Ui {
         ))
         .h(px(y + 55.))
     }
+    // 商店状态行：来源错误、目录里共几个模块和主题、操作是否还在跑。对齐 SettingsWindow 的 OnlineStatus。
+    fn store_status(&self) -> String {
+        let catalog = &self.prefs.shop.catalog;
+        if self.prefs.installed.is_null() {
+            return String::new();
+        }
+        if self.prefs.busy {
+            return if catalog.is_null() {
+                String::new()
+            } else {
+                "正在处理…".to_owned()
+            };
+        }
+        if catalog.is_null() {
+            return self.prefs.message.clone();
+        }
+        if let Some(error) = catalog["errors"]
+            .as_object()
+            .and_then(|m| m.values().next())
+            .and_then(Value::as_str)
+        {
+            let more = catalog["errors"]
+                .as_object()
+                .map_or(0, |m| m.len().saturating_sub(1));
+            return if more > 0 {
+                format!("{error}（另有 {more} 个来源没读到）")
+            } else {
+                error.to_owned()
+            };
+        }
+        let plugins = items(&catalog["plugins"]).len();
+        let themes = items(&catalog["themes"]).len();
+        if themes > 0 {
+            format!("共 {plugins} 个模块、{themes} 个主题。")
+        } else {
+            format!("共 {plugins} 个模块。")
+        }
+    }
     pub fn store(&self, cx: &mut Context<Self>) -> Div {
         let mut d = div()
             .relative()
             .w_full()
-            .child(panel(16., 16., 520., 84., 8., CARD))
+            .child(panel(16., 16., 520., 106., 8., CARD))
             .child(strong(txt(31., 39., 310., "模块商店", 13., INK)))
             .child(txt(
                 31.,
@@ -377,6 +418,7 @@ impl Ui {
                 12.,
                 SUB,
             ))
+            .child(txt(31., 93., 474., self.store_status(), 11., SUB))
             .child(click(
                 button(330., 25., 118., 29., "从文件安装...", false),
                 2250,
@@ -390,7 +432,7 @@ impl Ui {
                 |s, _, cx| s.fetch(cx),
             ));
         let sources = strings(&self.prefs.installed["sources"]);
-        let mut y = 110.;
+        let mut y = 132.;
         d = d
             .child(panel(
                 16.,
@@ -457,9 +499,9 @@ impl Ui {
                 y + 14.,
                 475.,
                 if self.prefs.busy {
-                    "正在读取目录…"
+                    "正在读取商店…"
                 } else {
-                    "没有可显示的插件"
+                    "这里还没有模块。"
                 },
                 13.,
                 SUB,
@@ -522,6 +564,9 @@ impl Ui {
                     100000 + i,
                     cx,
                     move |s, _, cx| {
+                        if s.prefs.busy {
+                            return;
+                        }
                         if confirm(&format!("确认安装？\n{}", describe(&entry))) {
                             s.perform("install_store_plugin", json!({"entry":entry}), cx)
                         }
@@ -574,6 +619,9 @@ impl Ui {
                         200000 + i,
                         cx,
                         move |s, _, cx| {
+                            if s.prefs.busy {
+                                return;
+                            }
                             if confirm(&format!(
                                 "安装并应用主题「{}」？\\n来源：{}",
                                 text(&entry, "name"),
