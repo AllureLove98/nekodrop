@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- **英特尔 BE200 发给 iPhone 快多了**：BE200 改走 BE211 的 A-MPDU 发送路径（#477），一台笔记本实测从约 4 MB/s 提高到约 32 MB/s。iPhone 在我们结束一次聚合会话后不再回应新的请求，所以 BE200 在两次发送之间保留会话，连续发送和隔一会儿再发都保持快速。只影响 BE200。 / **Intel BE200 sends to an iPhone much faster**: the BE200 takes the BE211's A-MPDU send path (#477), measured on one laptop at about 32 MB/s instead of about 4 MB/s. The iPhone stopped answering once we ended an aggregation session, so the BE200 keeps the session between sends; back-to-back sends and sends after a pause stay fast. BE200 only.
+
 ## v3.2.4 (Preview / 预览版)
 
 - **Clash TUN 联动**（#518，感谢 @wunkei）：服务写入状态超时后会关闭连接，联动进程可自动重连。Windows 拒绝读取当前 Wi-Fi 时，日志会提示检查位置权限。 / **Clash TUN**: close stalled status pipes so the helper can reconnect after resume. Log a Location settings hint when Windows denies access to the current network.
