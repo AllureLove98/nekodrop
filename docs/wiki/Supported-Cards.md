@@ -32,7 +32,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | AX211（Meteor Lake，`8086:7E40`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.5.10 起支持（[#246](https://github.com/zheznanohana/nekodrop/pull/246)）；一台真机上同时模式与 iPhone 双向可用，按需模式未测。iPhone 连着非 149 信道的 Wi-Fi 时电脑 → iPhone 约 0.3 MB/s（[#245](https://github.com/zheznanohana/nekodrop/issues/245)） |
 | BE200（Wi-Fi 7，`8086:272B`） | **只有按需** | — | 🧪 实验性。同时模式会让固件崩溃，修好之前选“同时”也按需工作（[#153](https://github.com/zheznanohana/nekodrop/issues/153)） |
 | AX211（Lunar Lake，`8086:A840`，子系统 `009x`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.8.7 起支持（[#383](https://github.com/zheznanohana/nekodrop/issues/383)） |
-| BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性，速度较慢：发送约 2–4 MB/s，接收最高约 8 MB/s。同时模式下 iPhone 发来的大文件可能停住，收大文件请用按需；重新连接 Wi-Fi 会重启固件，约 13–25 秒。同一 ID 的 BE211 不支持 |
+| BE201（Wi-Fi 7，CNVi，`8086:A840`；`8086:7740` 子系统 `00E0`–`00EC`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性，速度较慢：发送约 2–4 MB/s，接收最高约 8 MB/s。同时模式下 iPhone 发来的大文件可能停住，收大文件请用按需；重新连接 Wi-Fi 会重启固件，约 13–25 秒。`7740` 上的 BE201 尚未真机验证（[#347](https://github.com/zheznanohana/nekodrop/issues/347)）；两个 ID 上的 BE211 都不支持 |
 | BE211（Wi-Fi 7，Panther Lake，`8086:E440`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性（v3.0.9 起，[#477](https://github.com/zheznanohana/nekodrop/pull/477)）：发送峰值 24.6 MB/s、持续 18 MB/s+，接收 23.8 MB/s；v3.1.5 起连续发送保持高速聚合（[#488](https://github.com/zheznanohana/nekodrop/pull/488)） |
 | AX211（Panther Lake，`8086:E440` 子系统 `0094`） | 同时 / 按需 | ✅ 能 | 🧪 实验性 |
 

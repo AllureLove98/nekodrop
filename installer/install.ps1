@@ -185,7 +185,9 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
   elseif ($bus -eq 'PCI' -and $vendor) {
     $key = $vendor + ':' + $device
     # 8086:7740 carries AX203, AX211 or a Wi-Fi 7 module; Intel's driver names it (#30).
-    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
+    # On an FM radio it is the BE201 (#347): experimental, like the A840 BE201.
+    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '\bBE201\b') { $kind = 'intel-be-exp'; $chip = 'Intel BE201 (Wi-Fi 7, CNVi)' }
+    elseif ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
     # A840 on these subsystems is an AX211 (GF radio), not a BE201 (#383).
     elseif ($id -match '^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Wi-Fi 6E, CNVi)' }
     elseif ($id -match '^PCI\\VEN_8086&DEV_E440&SUBSYS_00948086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Panther Lake GF)' }
@@ -223,14 +225,16 @@ $SupportedCardPattern = '^(?:PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join
 # 8086:7740 is the Arrow Lake CNVi slot. Which radio module sits on it (AX203
 # HR, AX211 GF, BE201/BE211 Wi-Fi 7) the radio only reads at bring-up, so the
 # card failed there with "unsupported card: Bz with RF type ..." (#30). Intel's
-# own driver names the module, so a Wi-Fi 7 name on that ID is refused here.
+# own driver names the module, so a Wi-Fi 7 name on that ID is refused here;
+# the BE201 is the one ported (FM radio, #347).
 function Test-UnportedCnviRadio($dev) {
   return ("$($dev.InstanceId)" -match '^PCI\\VEN_8086&DEV_7740(?=&|\\|$)' -and
-          "$($dev.FriendlyName)" -match '(?i)Wi-?Fi 7|\bBE2\d\d\b')
+          "$($dev.FriendlyName)" -match '(?i)Wi-?Fi 7|\bBE2\d\d\b' -and
+          "$($dev.FriendlyName)" -notmatch '\bBE201\b')
 }
 function Format-CnviWifi7Message($dev) {
   $name = (ConvertTo-AsciiText "$($dev.FriendlyName)").Trim()
-  return "This PC's Intel card ($name, PCI\VEN_8086&DEV_7740) carries a Wi-Fi 7 radio. On this ID nekodrop runs only the AX203 and AX211 radios; nekodrop cannot run here."
+  return "This PC's Intel card ($name, PCI\VEN_8086&DEV_7740) carries a Wi-Fi 7 radio. On this ID nekodrop runs only the AX203, AX211 and BE201 radios; nekodrop cannot run here."
 }
 function Test-SupportedWifiCard($dev) {
   return ($dev.InstanceId -match $SupportedCardPattern -and -not (Test-UnportedCnviRadio $dev) -and
@@ -780,13 +784,23 @@ if ($SelfTest) {
   $badA840 = Dev 'PCI\VEN_8086&DEV_A8401&SUBSYS_00E48086' 'Intel(R) Wi-Fi 7 BE211 320MHz'
   if ((Test-SupportedWifiCard $badA840) -or (Test-UnportedBe211 $badA840.InstanceId $badA840.FriendlyName) -or (Test-KnownWifiId $badA840.InstanceId)) { $fail += '5-digit DEV_A8401 matched as A840' }
   # The Arrow Lake CNVi slot by the radio Intel's driver names (#30).
+  # BE201 on 7740 is the FM radio, ported like the A840 BE201 (#347).
   $wifi7On7740 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE201 320MHz'
-  if (-not (Test-UnportedCnviRadio $wifi7On7740) -or (Test-SupportedWifiCard $wifi7On7740)) { $fail += '7740 BE201 not refused' }
+  if ((Test-UnportedCnviRadio $wifi7On7740) -or -not (Test-SupportedWifiCard $wifi7On7740) -or
+      (Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Kind -ne 'intel-be-exp' -or
+      (Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)') { $fail += '7740 BE201 not accepted as experimental' }
+  # BE211 and any other Wi-Fi 7 name on 7740 (WH radio) stay refused.
+  $wifi7Refused = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE211 320MHz'
+  if (-not (Test-UnportedCnviRadio $wifi7Refused) -or (Test-SupportedWifiCard $wifi7Refused) -or
+      (Classify-WifiCard $wifi7Refused.InstanceId $wifi7Refused.FriendlyName).Kind -ne 'intel-be') { $fail += '7740 BE211 not refused' }
+  $genericWifi7 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 (CNVi)'
+  if (-not (Test-UnportedCnviRadio $genericWifi7) -or (Test-SupportedWifiCard $genericWifi7)) { $fail += '7740 generic Wi-Fi 7 not refused' }
   foreach ($okName in 'Intel(R) Wi-Fi 6 AX203', 'Intel(R) Wi-Fi 6E AX211 160MHz', 'winawdl register proxy') {
     if (Test-UnportedCnviRadio (Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086&REV_00\3&1' $okName)) { $fail += "7740 $okName refused" }
   }
   if (Test-UnportedCnviRadio (Dev 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086\4&1' 'Intel(R) Wi-Fi 7 BE200 320MHz')) { $fail += 'BE200 refused as a CNVi Wi-Fi 7 radio' }
-  if (-not (Format-CnviWifi7Message (Dev 'PCI\VEN_8086&DEV_7740' 'Intel(R) Wi-Fi 7 BE201 320MHz')).Contains('BE201')) { $fail += 'CNVi Wi-Fi 7 message lacks the card name' }
+  if (-not (Format-CnviWifi7Message $wifi7Refused).Contains('BE211')) { $fail += 'CNVi Wi-Fi 7 message lacks the card name' }
+  if ((Format-CnviWifi7Message $wifi7Refused) -notmatch 'AX203, AX211 and BE201') { $fail += 'CNVi Wi-Fi 7 message does not list the ported radios' }
   $odd = @(Select-WirelessDevices @((Dev 'PCI\VEN_1AE0&DEV_1234&SUBSYS_00001AE0\4&1' 'Contoso Wireless-AC 9000')) @())
   if ($odd.Count -ne 1 -or -not (Format-UnsupportedCardMessage $odd).Contains('unrecognized wireless adapter')) { $fail += 'unknown vendor wireless adapter not reported' }
 

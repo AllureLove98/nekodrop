@@ -311,7 +311,14 @@ const INTEL_SO_SET: &[FirmwareBlob] = &[
     IWL_SO_JF,
 ];
 const INTEL_BE200_SET: &[FirmwareBlob] = &[IWL_GL_FM];
-const INTEL_BZ_7740_SET: &[FirmwareBlob] = &[IWL_BZ_HR, IWL_BZ_HR_PNVM, IWL_BZ_GF, IWL_BZ_GF_PNVM];
+/// Arrow Lake CNVi: 7740 carries AX203 (HR), AX211 (GF) or BE201 (FM, #347).
+const INTEL_BZ_7740_SET: &[FirmwareBlob] = &[
+    IWL_BZ_HR,
+    IWL_BZ_HR_PNVM,
+    IWL_BZ_GF,
+    IWL_BZ_GF_PNVM,
+    IWL_BZ_FM,
+];
 const INTEL_BZ_A840_SET: &[FirmwareBlob] = &[IWL_BZ_FM, IWL_BZ_GF, IWL_BZ_GF_PNVM];
 const INTEL_MA_7E40_SET: &[FirmwareBlob] = &[IWL_MA_GF, IWL_MA_GF_PNVM, IWL_MA_HR];
 const INTEL_SC_E440_SET: &[FirmwareBlob] = &[IWL_SC_GF, IWL_SC_WH];
@@ -378,7 +385,7 @@ pub fn blobs_for_vid_pid(vid: &str, pid: &str) -> Option<&'static [FirmwareBlob]
         ("8086", "7A70" | "7AF0" | "51F0" | "51F1" | "54F0" | "7F70") => Some(INTEL_SO_SET),
         // Intel BE200 discrete (Gl/FM)
         ("8086", "272B") => Some(INTEL_BE200_SET),
-        // Intel Arrow Lake CNVi (Bz HR / GF)
+        // Intel Arrow Lake CNVi (Bz HR AX203 / GF AX211 / FM BE201)
         ("8086", "7740") => Some(INTEL_BZ_7740_SET),
         // Intel Lunar Lake CNVi (Bz FM BE201 / GF AX211)
         ("8086", "A840") => Some(INTEL_BZ_A840_SET),
@@ -722,6 +729,12 @@ mod tests {
         let mtk = plan_for_devices(&["14C3:7925".into(), "14C3:0717".into()]).unwrap();
         assert_eq!(mtk.len(), 2);
         assert_eq!(mtk[0].name, "WIFI_RAM_CODE_MT7925_1_1.bin");
+
+        // 8086:7740 covers AX203, AX211 and (on the FM radio) the BE201 (#347).
+        let bz7740 = plan_for_devices(&["8086:7740".into()]).unwrap();
+        assert_eq!(bz7740.len(), 5);
+        assert!(bz7740.iter().any(|b| b.name == "iwlwifi-bz-b0-fm-c0-100.ucode"));
+        assert!(bz7740.iter().any(|b| b.name == "iwlwifi-bz-b0-hr-b0-100.ucode"));
     }
 
     #[test]

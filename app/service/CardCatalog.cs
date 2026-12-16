@@ -295,6 +295,12 @@ public static class CardCatalog
         @"^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     internal static readonly AdapterProfile Ax211Bz = Intel("A840", "AX211 (Bz, experimental)");
+    /// <summary>8086:7740 on these subsystems is the Wi-Fi 7 BE201 (FM radio), not the AX203/AX211 (Intel's netwtw6e.inf, #347).</summary>
+    static readonly System.Text.RegularExpressions.Regex Be201ArlId = new(
+        @"^PCI\\VEN_8086&DEV_7740&SUBSYS_00E[048C]8086(?=&|\\|$)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal static readonly AdapterProfile Be201Arl = new AdapterProfile("8086", "7740", "Intel", "BE201 (experimental)", ChipKind.Iwx, Be201Caps,
+        ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true);
     /// <summary>8086:E440 on subsystem 0094 is Intel's AX211 (GF radio), not the BE211 (WH).</summary>
     internal static readonly AdapterProfile Ax211Sc = Intel("E440", "AX211 (Panther Lake GF, experimental)");
     /// <summary>Whether the profile is the BE211 (WH radio), not the AX211 that shares 8086:E440.</summary>
@@ -315,6 +321,9 @@ public static class CardCatalog
             if (MatchesPrefixId(instanceId, Ax201SofHrId)) return Ax201SofHr;
             if (MatchesPrefixId(instanceId, Ax201SofHr7A70Id)) return Ax201SofHr7A70;
             if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
+            // Arrow Lake-H CNVi: the FM subsystem IDs are the Wi-Fi 7 BE201 (#347);
+            // everything else on 7740 stays the built-in AX203 (HR).
+            if (Be201ArlId.IsMatch(instanceId)) return Be201Arl;
             /* 8086:E440 carries the WH radio (BE211) on most Panther Lake boards and the
              * GF radio (AX211) on subsystem 0094. Both are taken now: the WH radio's Sc
              * port is in this build, so the card no longer has to be refused here. */
@@ -1016,6 +1025,31 @@ public static class CardCatalog
                   (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6) &&
               !be201.Capabilities.SupportsHotMacRotation,
               "8086:A840 supported options");
+        // BE201 on Arrow Lake-H (8086:7740, subsystem 00E4, #347).
+        foreach (var sub in new[] { "00E08086", "00E48086", "00E88086", "00EC8086", "00e48086" })
+            Check(MatchActive($@"PCI\VEN_8086&DEV_7740&SUBSYS_{sub}&REV_00\3&1") == Be201Arl, $"8086:7740 subsystem {sub} is not BE201");
+        var bz7740Default = MatchActive(@"PCI\VEN_8086&DEV_7740");
+        foreach (var sub in new[] { "00E48087", "01108086" })
+            Check(bz7740Default is not null && MatchActive($@"PCI\VEN_8086&DEV_7740&SUBSYS_{sub}&REV_00\3&1") == bz7740Default, $"8086:7740 subsystem {sub} must stay AX203");
+        Check(MatchActive(@"PCI\VEN_8086&DEV_77400&SUBSYS_00E48086") is null, "5-digit DEV_77400 matched as 7740");
+        var arlBe201 = MatchActive(@"PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1");
+        Check(arlBe201 is { FamilyName: "BE201 (experimental)", DeviceId: "7740", RadioFamily: null } &&
+              arlBe201.Capabilities == Be201Caps &&
+              EffectiveMode(NetMode.Concurrent, arlBe201.Capabilities) == NetMode.Concurrent &&
+              be201 is not null && SupportedOptions(arlBe201) == SupportedOptions(be201),
+              "8086:7740 BE201 capabilities/options must match 8086:A840 BE201");
+        Check(arlBe201 is not null && be201 is not null &&
+              SameLaunch(BuildRadioLaunch(arlBe201, 6, "", null, true, false),
+                         "nekodrop-radio.exe", "6", "--width", "20") &&
+              BuildRadioLaunch(arlBe201, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true)
+                  .Args.SequenceEqual(BuildRadioLaunch(be201, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true).Args),
+              "8086:7740 BE201 launch args must match 8086:A840 BE201");
+        Check(bz7740Default is not null && arlBe201 is not null &&
+              bz7740Default.Capabilities == AdapterCapabilities.IntelDefault &&
+              SupportedOptions(bz7740Default) != SupportedOptions(arlBe201) &&
+              !BuildRadioLaunch(bz7740Default, 149, "", null, true, false).Args
+                  .SequenceEqual(BuildRadioLaunch(arlBe201, 149, "", null, true, false).Args),
+              "8086:7740 AX203 default must stay unchanged");
         Check(MatchActive(@"PCI\VEN_8086&DEV_43F0") is { } ax201 &&
               SupportedOptions(ax201) ==
                   (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6) &&
