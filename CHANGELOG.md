@@ -10,41 +10,46 @@
 
 ## v3.3.0 (Preview / 预览版)
 
-**从 v3.2.4 升级：GPUI 原生 Windows 客户端成为主线预览版。** 以下汇总 3.2.4 之后的完整发布差异，包括 3.2.5～3.2.7 Alpha 的功能，不需要逐个安装。沿用原安装位置，会替换原客户端和服务，不能并排安装。建议备份重要设置；需要稳定版请留在 v3.2.0。
+> nekodrop 换了全新的 Windows 客户端，安装包从约 78 MB 减到 19 MB。直接覆盖安装即可升级，设置、账号、历史和插件都会保留。想用稳定版请留在 `v3.2.0`。 / nekodrop has a brand-new Windows client, and the installer is down from about 78 MB to 19 MB. Install over your current version; settings, accounts, history and plugins are kept. To stay on Stable, keep `v3.2.0`.
 
-### 桌面与传输
+**新客户端 / New client**
 
-- 主程序从 WPF 切换到 Rust + GPUI，不再依赖中间试验版的 WebView2。主面板、发送、历史、无线网卡、设置、账号、商店和 Finder 式文件窗口共用收发控制器；原生托盘、快捷键、拖放浮窗、剪贴板、通知和资源管理器入口接回新界面。
-- 雷达、列表、网格只展示已安装的视图，只剩一个时隐藏切换条。空闲设备显示协议，传输时显示进度、速率及完成状态。雷达动效、页面过渡、惯性滚动、跨屏 DPI 和鼠标所在屏幕停靠重新调整；面板记住拖动位置，不再因短暂失焦自动收起。
-- 托盘、浮窗和状态横幅反映实际传输。支持逐文件查看和移除、无效文件提示、部分送达记录、收件分类和历史列表虚拟化。来件可在系统通知中直接接受或拒绝。中继规则支持增删、附近设备选择、方向编辑与流向图。
-- 修复“接收文件保存位置 → 更改…”闪退：首页、设置、插件目录、账号导入和本地安装改用异步系统对话框。取消不改原路径，设置页仍需保存。首页、设置和历史的滚动条支持按住滑块拖动和点击轨道。
-- GPUI 主程序嵌入图标和 Windows 版本信息，解决桌面和开始菜单快捷方式显示空白图标的问题。新安装默认勾选创建桌面快捷方式，可在安装时取消。
-- 从旧 WPF 升级时，按文件清单清理安装目录里随旧版本分发的 .NET 运行库、WPF 组件和语言资源，不卸载系统 .NET，不清理插件、主题、个人设置或历史。遇到仍被占用的旧库时留待下次升级重试。
-- 支持九种界面语言及跟随系统，即时切换并更新资源管理器菜单。补齐按钮宽度、长文案、空状态、小窗口、键盘操作和无障碍提示；修正中文拖放浮窗字重、全局快捷键录制与冲突提示、管理员运行提示、诊断报告和设置草稿重置。
-- Apple ID 登录、验证码、证书与 Mac 身份导入、联系人和状态提示重新布局。补齐小米账号扫码登录、SSID 与密钥、配对二维码、退出登录及配对重试退避；支持手动选择网卡和型号。
+- **界面用 Rust + GPUI 重写**，替换原来的 WPF 客户端，不再需要 .NET。升级时会清理安装目录里的旧版文件。 / **The interface is rewritten in Rust with GPUI**, replacing the WPF client. It no longer needs .NET, and upgrading removes the old client's files from the install folder.
+- **安装包更小，首次安装可能需要联网**（[#501](https://github.com/zheznanohana/nekodrop/pull/501)，感谢 @Futaoj）：多个引擎合并成一个程序；Wi-Fi 固件不再全部打包，安装时只下载你的网卡需要的那份，并校验 SHA-256。 / **Smaller installer; the first install may need internet access** (#501, thanks @Futaoj). Most engines now share one program. Setup downloads only the Wi-Fi firmware your card needs and checks its SHA-256, instead of bundling all of it.
+- **主面板点到别处不再自动收起**，拖动后会记住位置。雷达、列表、网格只装了一种时，不再显示切换条。 / **The main panel stays open when you click elsewhere** and remembers where you dragged it. The view switcher is hidden when only one view is installed.
+- **旧主题可能和以前不一样**：配色等通用设置仍然有效，但新客户端不支持主题里的 WPF 样式（XAML）。 / **Older themes may look different**: colors and other common settings still work, but the new client does not support WPF styles (XAML) inside a theme.
 
-### 插件、主题与兼容
+**传输 / Transfers**
 
-- 修复运行中的第三方插件（包括 Tailscale Taildrop）卸载或更新时出现“另一个程序正在使用此文件”。确认后先让目标宿主退出，等待释放占用，操作期间禁止自动重启；取消、失败或批量更新结束后按磁盘实际状态恢复仍安装的插件，不按进程名结束其他应用。
-- 插件页固定显示待应用改动的“放弃 / 应用”，确认框列出模块变更；单独卸载第三方插件也需确认。内置模块、已安装插件和在线商店的描述改为自动换行，权限、来源和操作区随内容增高。支持商店来源管理、校验、本地安装、批量更新、可选权限和六类设置，敏感配置通过 Windows DPAPI 保存。
-- 主题选择、明暗配色、渐变色样、主题确认框和选择持久化接入 GPUI。本地与在线主题安装后出现在选择页；兼容 v1/v2/v3 清单的受支持字段。GPUI 不执行 WPF XAML 或 WebView CSS，复杂样式可能不同。
-- 迁移旧配置、账号和历史记录。恢复定时更新检查、下载源选择、预览通道偏好、Alpha 到同版本正式包的升级判断和安装包 SHA-256 校验。升级时处理旧组件、占用文件及防火墙规则。
+- **AirDrop 不会再发给同名的另一台设备**（[#507](https://github.com/zheznanohana/nekodrop/pull/507)，感谢 @RayrenSX）：发送和重试都会核对是不是你选中的那台；对方变了会请你重新选择。默认设备有多个同名匹配时，也会请你手动选。 / **AirDrop no longer sends to a different device with the same name** (#507, thanks @RayrenSX). Every send and retry checks that it is the device you picked, and asks you to choose again if it changed or if several devices match your default.
+- **AirDrop 传输时暂停其他蓝牙搜索**，减少对传输的干扰。 / **Other Bluetooth discovery pauses during AirDrop transfers** to reduce interference.
+- **修复同时连着网线和 Wi-Fi 时，华为手机找不到电脑**（[#527](https://github.com/zheznanohana/nekodrop/issues/527)，感谢 @dreamaplely）：华为分享现在优先使用 nekodrop 连接的 Wi-Fi。 / **Fixed Huawei phones not finding a PC that is on both Ethernet and Wi-Fi** (#527, thanks @dreamaplely). Huawei Share now prefers the Wi-Fi network nekodrop is connected to.
 
-### 协议、性能与网卡
+**网卡 / Wi-Fi cards**
 
-- 将 AirDrop、LocalSend、MTA、Quick Share 和小米互传收敛到统一 Rust 引擎入口，华为分享与插件宿主保持独立。按网卡选择固件，缓存缺失时先下载并校验 SHA-256，准备完成后再停止旧服务。首次安装可能需要联网。
-- AirDrop 传输期间暂停竞争的蓝牙发现、保留正在传输的 MTA 并维持服务活跃。成功上传和等待对端确认分别计时，记录在 %LOCALAPPDATA%\nekodrop\airdrop-speed.log；补齐 MTA 诊断和传输状态联动。
-- **#507**：AirDrop 发送绑定已选择的接收方，端口变化后重新探测，地址轮换后验证身份再重试；接收方变化时提示重新选择。多个同名目标匹配时不再自动发送，需手动确认。
-- **#528**：Intel BE200 启用 A-MPDU 聚合发送，并在多次发送间保留会话。贡献者单机向 iPhone 发送约从 4 提升到 32 MB/s，不是所有硬件的速度承诺。
-- **#531**：Realtek RTL8832CU USB 限制控制传输和接收排空的等待时间，改善拔卡和卡死恢复；驱动光盘模式自动切回网卡，仅在对应设备在位时安装 WinUSB。兼容表晋级 Gold。
-- **#532 / #529**：补全 MediaTek MT7922 的 PCI 0B48:7922 别名，覆盖安装、固件预检、服务、驱动匹配、诊断和还原。
-- **#527**：华为分享在以太网和 NekoDrop Wi-Fi 同时可用时优先选有效的 NekoDrop TAP 地址与实际子网前缀，不可用时回退到常规局域网。
-- **#526**：服务新启动的 radio 与 awdld 纳入 Windows 作业对象，服务异常退出时系统回收对应进程，避免长时间占用管道和网卡句柄。不清理其他实例或旧版本遗留的同名进程。
-- 保留 3.2.4 的 Clash TUN 重连、AX201 SoF/HR2、MT7902 空闲功耗、协议标签和文本中继修复。补充客户端、插件生命周期、设备选择、双网卡、服务进程和安装自测，更新构建、回退、协议、主题及兼容性文档。
+- **Intel BE200 发送大幅提速**（[#528](https://github.com/zheznanohana/nekodrop/pull/528)，感谢 @konik-yt）：作者实测发给 iPhone 从约 4 MB/s 提升到 32 MB/s，连续发送也不再掉速。 / **Much faster sending on Intel BE200** (#528, thanks @konik-yt): from about 4 to 32 MB/s to an iPhone in the author's test, and later sends no longer slow down.
+- **Realtek RTL8832CU（USB）更稳定，升为 Gold**（[#531](https://github.com/zheznanohana/nekodrop/pull/531)，感谢 @imReker）：网卡卡死时不再留下关不掉的进程；重新插上后如果变成「驱动光盘」，会自动切回网卡。 / **Realtek RTL8832CU (USB) is more stable and now rated Gold** (#531, thanks @imReker). A stuck adapter no longer leaves a process that cannot be closed, and one that comes back as a driver CD is switched back to Wi-Fi.
+- **识别更多 MediaTek MT7922**（[#532](https://github.com/zheznanohana/nekodrop/pull/532)，感谢 @projecthorizon993；[#529](https://github.com/zheznanohana/nekodrop/issues/529)，感谢 @huabuyu233）：支持硬件 ID 为 `0B48:7922` 的型号，例如 Redmi Book Pro 15 2023 上的这张。 / **More MediaTek MT7922 cards are recognized** (#532, thanks @projecthorizon993; #529, thanks @huabuyu233): those with hardware ID `0B48:7922`, such as the one in the Redmi Book Pro 15 2023.
+- **修复服务异常退出后网卡一直被占用、只能重启电脑**（[#526](https://github.com/zheznanohana/nekodrop/issues/526)，感谢 @Blossom-star）：服务退出时，Windows 会一起结束它启动的网卡程序。 / **Fixed the card staying locked until a reboot after the service crashed** (#526, thanks @Blossom-star). Windows now ends the radio programs together with the service.
 
-**Windows GPUI preview, cumulative since v3.2.4.** Replaces the previous installation. Includes native desktop and shell integration, async folder pickers, draggable scrollbars, restored shortcut icons, cleanup of obsolete app-local WPF/.NET files, nine languages, account and relay UI, local and store themes, safe plugin stop/update/removal and wrapping descriptions, verified firmware preflight, unified engines, AirDrop receiver pinning and radio coordination, BE200 aggregation, RTL8832CU recovery, MT7922 recognition, Huawei Share network selection and service-child cleanup. Hardware performance varies; some radio and wake issues still need device testing.
+**插件 / Plugins**
 
-[全部提交与文件差异 / Full comparison](https://github.com/zheznanohana/nekodrop/compare/v3.2.4...v3.3.0)
+- **修复卸载或更新运行中的插件时提示「另一个程序正在使用此文件」**：现在会先停止插件再操作，卸载前也会请你确认。 / **Fixed "another program is using this file" when removing or updating a running plugin**. The plugin is stopped first, and removal asks for confirmation.
+
+**从 3.2.5～3.2.7 测试版升级 / Coming from the 3.2.5–3.2.7 test builds**
+
+- 修复点「接收文件保存位置 → 更改…」闪退、快捷方式图标空白，以及滚动条无法拖动。 / Fixed the crash when changing the receive folder, blank shortcut icons, and scroll bars that could not be dragged.
+
+**贡献者 / Contributors**
+
+- [@Futaoj](https://github.com/Futaoj)：统一引擎与按需下载固件 / the unified engine and on-demand firmware（#501）。
+- [@RayrenSX](https://github.com/RayrenSX)：#507。
+- [@konik-yt](https://github.com/konik-yt)：#528。
+- [@imReker](https://github.com/imReker)：#531。
+- [@projecthorizon993](https://github.com/projecthorizon993)：#532。
+- 问题反馈 / Reports：[@Blossom-star](https://github.com/Blossom-star)（#526）、[@dreamaplely](https://github.com/dreamaplely)（#527）、[@huabuyu233](https://github.com/huabuyu233)（#529）。
+
+[全部改动 / Full comparison](https://github.com/zheznanohana/nekodrop/compare/v3.2.4...v3.3.0)
 
 ---
 
