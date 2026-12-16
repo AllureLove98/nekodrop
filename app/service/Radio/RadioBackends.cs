@@ -156,6 +156,8 @@ public interface IVendorBackend
     RadioVendor Vendor { get; }
     /// <summary>PCI vendor ID ("8086").</summary>
     string VendorId { get; }
+    /// <summary>PCI vendor IDs of adapters shipping this vendor's chips (e.g. ITTIM "0B48" for MT7922).</summary>
+    IReadOnlyList<string> PciVendorIds => [VendorId];
     /// <summary>USB vendor IDs of the adapters this vendor's chips ship in: the brand's VID
     /// ("2357" for TP-Link), which is not the chip maker's PCI vendor ID.</summary>
     IReadOnlyList<string> UsbVendorIds => [];

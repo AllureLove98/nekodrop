@@ -395,7 +395,7 @@ pub fn blobs_for_vid_pid(vid: &str, pid: &str) -> Option<&'static [FirmwareBlob]
         // MediaTek MT7920 / MT7921 / AMD RZ608
         ("14C3", "7920" | "7961" | "0608") => Some(MT7921_SET),
         // MediaTek MT7922 / AMD RZ616
-        ("14C3", "7922" | "0616") => Some(MT7922_SET),
+        ("14C3", "7922" | "0616") | ("0B48", "7922") => Some(MT7922_SET),
         // MediaTek MT7925 / AMD RZ717
         ("14C3", "7925" | "0717") => Some(MT7925_SET),
         // MediaTek MT7927 / AMD RZ738 (MT6639 firmware)
@@ -732,7 +732,7 @@ mod tests {
             "8086:51F1", "8086:54F0", "8086:7F70", "8086:272B", "8086:7740", "8086:A840",
             "8086:7E40", "8086:E440", "10EC:8922", "10EC:B852", "10EC:B85B", "10EC:C852",
             "10EC:C822", "2357:0150", "14C3:7902", "14C3:7920", "14C3:7961", "14C3:0608",
-            "14C3:7922", "14C3:0616", "14C3:7925", "14C3:0717", "14C3:7927", "14C3:6639",
+            "14C3:7922", "0B48:7922", "14C3:0616", "14C3:7925", "14C3:0717", "14C3:7927", "14C3:6639",
             "14C3:0738",
         ];
         let plan = plan_for_devices(&all_ids.iter().map(|s| s.to_string()).collect::<Vec<_>>())
