@@ -7,7 +7,7 @@
 name: build
 on:
   push:
-    branches: [feat/rust-frontend-migration]
+    branches: [feat/rust-frontend-migration, feat/gpui-native]
   workflow_dispatch:
   pull_request:
     paths:
@@ -39,7 +39,7 @@ permissions:
   actions: read
 jobs:
   rust-and-sdk:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/rust-frontend-migration'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/rust-frontend-migration' || github.ref == 'refs/heads/feat/gpui-native'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
