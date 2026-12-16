@@ -12,6 +12,24 @@ const FLAGS: [(&str, &str); 5] = [
     ("highThroughput", "high-throughput"),
 ];
 const CHANNELS: [u64; 4] = [0, 6, 44, 149];
+fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
+    panel(
+        x,
+        y,
+        w,
+        h,
+        skin::button_radius().min(h / 2.),
+        if primary { TEAL } else { skin::DIALOG },
+    )
+    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(
+        label(t, 12., if primary { ON_ACCENT } else { INK })
+            .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::{json, Options, CHANNELS, FLAGS};
@@ -231,7 +249,7 @@ impl Ui {
             return;
         }
         let Some(l) = self.live.clone() else {
-            self.prefs.message = "服务未连接".into();
+            self.prefs.message = L::t("status.noService");
             return;
         };
         self.prefs.hardware.pending = true;
@@ -391,7 +409,7 @@ impl Ui {
             .child(txt(31., 67., 490., status, 13., SUB));
         if show {
             let msg = if frame.is_null() {
-                "服务未连接".to_owned()
+                L::t("status.noService")
             } else if !self.state.card_message.is_empty() {
                 self.state.card_message.clone()
             } else if self.state.cards["candidates"]
@@ -407,7 +425,7 @@ impl Ui {
                 .child(self.combo(0, 31., 109., 490., cx))
                 .child(self.combo(1, 31., 145., 490., cx))
                 .child(click(
-                    button(31., 183., 92., 30., "使用这个型号", true),
+                    label_button(31., 183., 160., 30., L::t("set.card.apply"), true),
                     80301,
                     cx,
                     |s, _, cx| {
@@ -419,7 +437,7 @@ impl Ui {
                     },
                 ))
                 .child(click(
-                    button(131., 183., 70., 30., "自动识别", false),
+                    label_button(199., 183., 130., 30., L::t("set.card.auto"), false),
                     80302,
                     cx,
                     |s, _, cx| {
@@ -497,7 +515,7 @@ impl Ui {
                 INK,
             )))
             .child(click(
-                button(394., y + 25., 127., 30., "生成诊断报告…", false),
+                label_button(356., y + 25., 165., 30., L::t("tray.report"), false),
                 80500,
                 cx,
                 |s, _, _| s.dispatch(live::Action::Report),

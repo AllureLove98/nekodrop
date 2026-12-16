@@ -14,12 +14,12 @@ pub struct Shop {
     category: usize,
 }
 const CATS: [(&str, &str); 6] = [
-    ("", "全部"),
-    ("ui", "界面"),
-    ("protocol", "协议"),
-    ("account", "账号"),
-    ("integration", "联动"),
-    ("tool", "工具"),
+    ("", "store.cat.all"),
+    ("ui", "store.cat.ui"),
+    ("protocol", "store.cat.protocol"),
+    ("account", "store.cat.account"),
+    ("integration", "store.cat.integration"),
+    ("tool", "store.cat.tool"),
 ];
 fn items(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -34,23 +34,49 @@ fn strings(v: &Value) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
+fn text_width(t: &str, size: f32) -> f32 {
+    t.chars()
+        .map(|c| if (c as u32) >= 0x2E80 { size } else { 0.55 * size })
+        .sum()
+}
+fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
+    panel(
+        x,
+        y,
+        w,
+        h,
+        skin::button_radius().min(h / 2.),
+        if primary { TEAL } else { skin::DIALOG },
+    )
+    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(
+        label(t, 12., if primary { ON_ACCENT } else { INK })
+            .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+    )
+}
+fn button_w(t: &str) -> f32 {
+    text_width(t, 12.) + 16.
+}
 fn grants(v: &Value) -> String {
-    strings(&v["permissions"]).join("、")
+    strings(&v["permissions"]).join(&L::t("store.listSep"))
 }
 fn describe(v: &Value) -> String {
+    let source = if v["reviewed"] == true {
+        format!("{} · {}", text(v, "source"), L::t("store.reviewed"))
+    } else {
+        L::f("store.fromSource", &[&text(v, "source")])
+    };
     format!(
-        "{} {} · {}\n{}\n权限：{}\n来源：{}（{}）",
+        "{} {} · {}\n{}\n{}\n{}",
         text(v, "name"),
-        text(v, "version"),
-        text(v, "author"),
+        L::f("store.detail.version", &[&text(v, "version")]),
+        L::f("store.detail.publisher", &[&text(v, "author")]),
         text(v, "description"),
-        grants(v),
-        text(v, "source"),
-        if v["reviewed"] == true {
-            "已审查"
-        } else {
-            "未审查"
-        }
+        L::f("store.detail.permissions", &[&grants(v)]),
+        source,
     )
 }
 fn official() -> &'static [Value] {
@@ -90,7 +116,7 @@ impl Ui {
             return;
         }
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("插件包", &["zip", "nekoplugin"])
+            .add_filter(L::t("store.fileFilter"), &["zip", "nekoplugin"])
             .pick_file()
         {
             self.perform("install_plugin_file", json!({"path":path}), cx)
@@ -101,37 +127,47 @@ impl Ui {
         let plugins = items(&installed["plugins"]);
         let orig = strings(&installed["modules"]);
         let want = self.prefs.shop.pending.as_ref().unwrap_or(&orig);
+        let hint = L::t("store.hint");
+        let hint_lines = (text_width(&hint, 12.) / 490.).ceil().max(1.) as usize;
+        let hint_h = hint_lines as f32 * 16.;
+        let header_h = 52. + hint_h;
         let mut d=div().relative().w_full()
-     .child(panel(16.,16.,520.,82.,8.,CARD))
-     .child(strong(txt(31.,40.,310.,"本机的模块",13.,INK)))
-     .child(at(31.,52.,490.,39.).text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child("AirDrop 是核心，始终安装。其他部分可以随时加装或卸掉，改动需要管理员权限，完成后请重启 nekodrop。"));
-        let mut y = 108.;
+     .child(panel(16.,16.,520.,header_h,8.,CARD))
+     .child(strong(txt(31.,38.,310.,L::t("store.installedTitle"),13.,INK)))
+     .child(at(31.,49.,490.,hint_h).text_size(px(12.)).line_height(px(15.)).text_color(rgb(SUB)).child(hint));
+        let mut y = 16. + header_h + 10.;
         if !plugins.is_empty() {
             let updates = items(&self.prefs.shop.catalog["plugins"])
                 .iter()
                 .filter(|v| v["update"] == true)
                 .cloned()
                 .collect::<Vec<_>>();
+            let check_label = L::t("store.checkUpdates");
+            let check_w = button_w(&check_label);
             d = d.child(click(
-                button(16., y, 95., 29., "检查更新", false),
+                label_button(16., y, check_w, 29., check_label, false),
                 2350,
                 cx,
                 |s, _, cx| s.fetch(cx),
             ));
             if !updates.is_empty() {
+                let update_label = L::f("store.updateAll", &[&updates.len()]);
+                let update_w = button_w(&update_label);
                 d = d.child(click(
-                    button(120., y, 100., 29., "全部更新", true),
+                    label_button(16. + check_w + 6., y, update_w, 29., update_label, true),
                     2351,
                     cx,
                     move |s, _, cx| {
-                        if confirm(&format!(
-                            "确认更新以下插件？\n{}",
+                        let ask = format!(
+                            "{}\n\n{}",
+                            L::f("store.updateAsk", &[&updates.len()]),
                             updates
                                 .iter()
                                 .map(describe)
                                 .collect::<Vec<_>>()
                                 .join("\n\n")
-                        )) {
+                        );
+                        if confirm(&ask) {
                             s.perform("update_all_plugins", json!({"entries":updates}), cx)
                         }
                     },
@@ -139,15 +175,18 @@ impl Ui {
             }
             y += 39.;
         }
-        d = d.child(panel(16., y, 246., 30., 8., CARD));
-        for (i, (_, label)) in CATS.iter().enumerate() {
+        d = d.child(panel(16., y, 520., 30., 8., CARD));
+        let mut chip_x = 16.;
+        for (i, (_, key)) in CATS.iter().enumerate() {
             let on = self.prefs.shop.category == i;
+            let label = L::t(key);
+            let chip_w = (text_width(&label, 12.) + 18.).max(39.);
             d = d.child(click(
                 center(
-                    39. + 40. * i as f32,
+                    chip_x + chip_w / 2.,
                     y + 15.,
-                    39.,
-                    *label,
+                    chip_w,
+                    label,
                     12.,
                     if on { TEAL } else { INK },
                 )
@@ -160,21 +199,37 @@ impl Ui {
                 cx,
                 move |s, _, _| s.prefs.shop.category = i,
             ));
+            chip_x += chip_w;
         }
         y += 40.;
         if want.len() != orig.len() || !orig.iter().all(|k| want.contains(k)) {
             let modules = want.clone();
+            let added = want.iter().filter(|k| !orig.contains(k)).count();
+            let removed = orig.iter().filter(|k| !want.contains(k)).count();
+            let discard = L::t("store.discard");
+            let apply = L::t("store.apply");
+            let apply_w = button_w(&apply);
+            let apply_x = 524. - apply_w;
+            let discard_w = button_w(&discard);
+            let discard_x = apply_x - 6. - discard_w;
             d = d
                 .child(panel(16., y, 520., 52., 8., CARD))
-                .child(txt(31., y + 26., 270., "模块列表有未应用的更改", 13., INK))
+                .child(txt(
+                    31.,
+                    y + 26.,
+                    discard_x - 6. - 31.,
+                    L::f("store.pending", &[&added, &removed]),
+                    13.,
+                    INK,
+                ))
                 .child(click(
-                    button(370., y + 10., 68., 32., "放弃", false),
+                    label_button(discard_x, y + 10., discard_w, 32., discard, false),
                     2060,
                     cx,
                     |u, _, _| u.prefs.shop.pending = None,
                 ))
                 .child(click(
-                    button(447., y + 10., 74., 32., "应用", true),
+                    label_button(apply_x, y + 10., apply_w, 32., apply, true),
                     2061,
                     cx,
                     move |u, _, cx| {
@@ -182,7 +237,7 @@ impl Ui {
                             .iter()
                             .any(|v| modules.iter().any(|x| x == v))
                         {
-                            u.prefs.message = "请至少保留一种设备视图".into();
+                            u.prefs.message = L::t("store.needView");
                             return;
                         }
                         if confirm("应用模块变更？需要管理员权限。") {
@@ -200,42 +255,55 @@ impl Ui {
             let id = text(v, "module").to_string();
             let title = L::t(text(v, "name").trim_start_matches('@'));
             let desc = L::t(text(v, "description").trim_start_matches('@'));
-            let pos = 44. + title.chars().count() as f32 * 13.;
             let on = want.contains(&id);
             let changed = orig.contains(&id) != on;
+            let heading = at(31., y + 13., 294., 20.)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .overflow_hidden()
+                .child(
+                    strong(label(title, 13., INK))
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .child(label(L::t("store.firstParty"), 11., SUB)),
+                );
             d = d
                 .child(panel(16., y, 520., 65., 8., CARD))
-                .child(strong(txt(31., y + 23., pos - 35., title, 13., INK)))
-                .child(txt(pos, y + 23., 49., "官方", 11., SUB))
+                .child(heading)
                 .child(txt(31., y + 43., 389., desc, 12., SUB))
                 .child(txt(
-                    422.,
-                    y + 33.,
-                    51.,
+                    330.,
+                    y + 13.,
+                    141.,
                     if installed.is_null() {
-                        "读取中"
+                        L::t("store.online.loading")
                     } else if changed {
-                        "待应用"
+                        "待应用".to_owned()
                     } else if on {
-                        "已安装"
+                        L::t("store.installed")
                     } else {
-                        "未安装"
+                        "未安装".to_owned()
                     },
-                    12.,
+                    11.,
                     SUB,
                 ))
                 .child(click(
-                    button(
-                        475.,
+                    label_button(
+                        473.,
                         y + 18.,
-                        46.,
+                        48.,
                         30.,
                         if changed {
-                            "撤销"
+                            L::t("store.discard")
                         } else if on {
-                            "卸载"
+                            L::t("store.remove")
                         } else {
-                            "安装"
+                            L::t("store.add")
                         },
                         !on && !changed,
                     ),
@@ -299,19 +367,23 @@ impl Ui {
                     31.,
                     y + 68.,
                     468.,
-                    format!("权限：{}", grants(v)),
+                    L::f("store.detail.permissions", &[&grants(v)]),
                     11.,
                     SUB,
                 ));
             if !v["error"].is_string() {
                 let key = id.clone();
                 d = d.child(click(
-                    button(
+                    label_button(
                         400.,
                         y + 9.,
                         56.,
                         28.,
-                        if enabled { "停用" } else { "启用" },
+                        if enabled {
+                            "停用".to_owned()
+                        } else {
+                            L::t("store.enable")
+                        },
                         false,
                     ),
                     base,
@@ -323,11 +395,11 @@ impl Ui {
             }
             let remove = id.clone();
             d = d.child(click(
-                button(465., y + 9., 56., 28., "卸载", false),
+                label_button(458., y + 9., 64., 28., L::t("store.uninstall"), false),
                 base + 1,
                 cx,
                 move |s, _, cx| {
-                    if confirm(&format!("确认卸载 {name}？")) {
+                    if confirm(&L::f("store.uninstallAsk", &[&name])) {
                         s.perform("remove_plugin", json!({"id":remove}), cx)
                     }
                 },
@@ -359,7 +431,7 @@ impl Ui {
             }
         }
         d.child(click(
-            button(16., y, 154., 33., "从文件安装插件...", false),
+            label_button(16., y, 154., 33., L::t("store.fromFile"), false),
             2200,
             cx,
             |s, _, cx| s.package_file(cx),
@@ -399,40 +471,63 @@ impl Ui {
         let plugins = items(&catalog["plugins"]).len();
         let themes = items(&catalog["themes"]).len();
         if themes > 0 {
-            format!("共 {plugins} 个模块、{themes} 个主题。")
+            L::f("store.online.countThemes", &[&plugins, &themes])
         } else {
-            format!("共 {plugins} 个模块。")
+            L::f("store.online.count", &[&plugins])
         }
     }
     pub fn store(&self, cx: &mut Context<Self>) -> Div {
+        let hint = L::t("store.online.hint");
+        let hint_lines = (text_width(&hint, 12.) / 474.).ceil().max(1.) as usize;
+        let hint_h = hint_lines as f32 * 16.;
+        let header_h = 74. + hint_h;
+        let refresh = L::t("store.refresh");
+        let refresh_w = button_w(&refresh);
+        let refresh_x = 524. - refresh_w;
+        let from_file = L::t("store.fromFile");
+        let from_file_w = button_w(&from_file);
+        let from_file_x = refresh_x - 6. - from_file_w;
         let mut d = div()
             .relative()
             .w_full()
-            .child(panel(16., 16., 520., 106., 8., CARD))
-            .child(strong(txt(31., 39., 310., "模块商店", 13., INK)))
-            .child(txt(
+            .child(panel(16., 16., 520., header_h, 8., CARD))
+            .child(strong(txt(
                 31.,
-                71.,
-                474.,
-                "官方源和自定义仓库 · 安装前请核对来源与权限。",
-                12.,
-                SUB,
-            ))
-            .child(txt(31., 93., 474., self.store_status(), 11., SUB))
+                39.,
+                from_file_x - 6. - 31.,
+                L::t("store.title"),
+                13.,
+                INK,
+            )))
             .child(click(
-                button(330., 25., 118., 29., "从文件安装...", false),
+                label_button(from_file_x, 25., from_file_w, 29., from_file, false),
                 2250,
                 cx,
                 |s, _, cx| s.package_file(cx),
             ))
             .child(click(
-                button(456., 25., 65., 29., "刷新", false),
+                label_button(refresh_x, 25., refresh_w, 29., refresh, false),
                 2251,
                 cx,
                 |s, _, cx| s.fetch(cx),
+            ))
+            .child(
+                at(31., 58., 474., hint_h)
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .text_color(rgb(SUB))
+                    .child(hint),
+            )
+            .child(txt(
+                31.,
+                58. + hint_h + 14.,
+                474.,
+                self.store_status(),
+                11.,
+                SUB,
             ));
         let sources = strings(&self.prefs.installed["sources"]);
-        let mut y = 132.;
+        let mut y = 16. + header_h + 10.;
         d = d
             .child(panel(
                 16.,
@@ -446,7 +541,7 @@ impl Ui {
                 31.,
                 y + 22.,
                 400.,
-                "来源 · zheznanohana/nekodrop-store",
+                format!("{} · zheznanohana/nekodrop-store", L::t("store.source.title")),
                 13.,
                 INK,
             )));
@@ -457,7 +552,7 @@ impl Ui {
             d = d
                 .child(txt(31., y + 14., 380., repo.clone(), 12., INK))
                 .child(click(
-                    button(460., y, 60., 27., "移除", false),
+                    label_button(460., y, 60., 27., L::t("store.source.remove"), false),
                     60000 + i,
                     cx,
                     move |s, _, cx| s.perform("save", json!({"StoreSources":next}), cx),
@@ -468,7 +563,7 @@ impl Ui {
             d = d
                 .child(at(31., y, 391., 35.).child(field.clone()))
                 .child(click(
-                    button(430., y, 91., 35., "添加来源", false),
+                    label_button(430., y, 91., 35., L::t("store.source.add"), false),
                     2252,
                     cx,
                     |s, _, cx| {
@@ -476,7 +571,7 @@ impl Ui {
                             return;
                         };
                         let Some(repo) = StoreCatalog::normalize_repo(&field.read(cx).text) else {
-                            s.prefs.message = "请输入 GitHub 仓库 owner/repo".into();
+                            s.prefs.message = L::t("store.source.bad");
                             return;
                         };
                         let mut next = strings(&s.prefs.installed["sources"]);
@@ -499,9 +594,9 @@ impl Ui {
                 y + 14.,
                 475.,
                 if self.prefs.busy {
-                    "正在读取商店…"
+                    L::t("store.online.loading")
                 } else {
-                    "这里还没有模块。"
+                    L::t("store.online.empty")
                 },
                 13.,
                 SUB,
@@ -541,33 +636,36 @@ impl Ui {
                         text(v, "author"),
                         text(v, "source"),
                         if v["reviewed"] == true {
-                            "已审查"
+                            L::t("store.reviewed")
                         } else {
-                            "未审查"
+                            L::t("store.notReviewed")
                         }
                     ),
                     11.,
                     SUB,
                 ));
             if has && !update {
-                d = d.child(txt(453., y + 23., 68., "已安装", 12., SUB))
+                d = d.child(txt(453., y + 23., 68., L::t("store.installed"), 12., SUB))
             } else {
+                let (label, x, w) = if update {
+                    (L::f("store.update", &[&text(v, "version")]), 400., 120.)
+                } else {
+                    (L::t("store.add"), 454., 66.)
+                };
                 d = d.child(click(
-                    button(
-                        454.,
-                        y + 10.,
-                        66.,
-                        28.,
-                        if update { "更新" } else { "安装" },
-                        true,
-                    ),
+                    label_button(x, y + 10., w, 28., label, true),
                     100000 + i,
                     cx,
                     move |s, _, cx| {
                         if s.prefs.busy {
                             return;
                         }
-                        if confirm(&format!("确认安装？\n{}", describe(&entry))) {
+                        let ask = format!(
+                            "{}\n\n{}",
+                            L::f("store.installAsk", &[&text(&entry, "name")]),
+                            describe(&entry)
+                        );
+                        if confirm(&ask) {
                             s.perform("install_store_plugin", json!({"entry":entry}), cx)
                         }
                     },
@@ -577,7 +675,7 @@ impl Ui {
         }
         let themes = items(&self.prefs.shop.catalog["themes"]);
         if !themes.is_empty() && !self.state.themes.is_empty() {
-            d = d.child(strong(txt(18., y + 16., 480., "主题", 14., INK)));
+            d = d.child(strong(txt(18., y + 16., 480., L::t("store.cat.theme"), 14., INK)));
             y += 38.;
             for (i, t) in themes.iter().enumerate() {
                 let entry = t.clone();
@@ -605,17 +703,15 @@ impl Ui {
                         SUB,
                     ));
                 if local.is_some_and(|v| v["version"] == t["version"]) {
-                    d = d.child(txt(453., y + 33., 68., "已安装", 12., SUB));
+                    d = d.child(txt(453., y + 33., 68., L::t("store.installed"), 12., SUB));
                 } else {
+                    let (label, x, w) = if local.is_some() {
+                        (L::f("store.update", &[&text(t, "version")]), 400., 120.)
+                    } else {
+                        (L::t("store.add"), 454., 66.)
+                    };
                     d = d.child(click(
-                        button(
-                            454.,
-                            y + 19.,
-                            66.,
-                            28.,
-                            if local.is_some() { "更新" } else { "安装" },
-                            true,
-                        ),
+                        label_button(x, y + 19., w, 28., label, true),
                         200000 + i,
                         cx,
                         move |s, _, cx| {

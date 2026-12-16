@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
-use nekodrop_core::{relay::Relay, settings::Settings as Config};
+use nekodrop_core::{l10n::L, relay::Relay, settings::Settings as Config};
 use serde_json::json;
 
 pub fn has_battery() -> bool {
@@ -21,11 +21,11 @@ pub fn relay_label(s: &Config) -> String {
     }
     let valid = Relay::working(&rules, s).len();
     if valid < n {
-        format!("{valid} / {n} 条规则可用")
+        L::f("relay.rulesSome", &[&valid, &n])
     } else if n == 1 {
         format!("{} → {}", rules[0].from.name, rules[0].to.name)
     } else {
-        format!("{n} 条规则")
+        L::f("relay.rulesCount", &[&n])
     }
 }
 fn auto_patch(enabled: bool) -> serde_json::Value {
@@ -34,24 +34,24 @@ fn auto_patch(enabled: bool) -> serde_json::Value {
 // GPUI receives raw service state, not the desktop projection's "air" field.
 fn channel_tip(wifi: &serde_json::Value, demo: bool) -> String {
     if wifi["modeChanging"] == true {
-        return "正在切换…".into();
+        return L::t("mode.switching");
     }
     if let Some(note) = wifi["modeNotice"].as_str().filter(|v| !v.is_empty()) {
         return note.to_owned();
     }
     if !demo && (wifi.is_null() || wifi["radio"] == "service_stopped") {
-        return "服务未连接".into();
+        return L::t("status.noService");
     }
     if wifi["mode"] == "off" {
-        return "已暂停".into();
+        return L::t("pill.off");
     }
     if demo || matches!(wifi["radio"].as_str(), Some("on" | "ready")) {
         return match wifi["channel"].as_u64().filter(|c| *c > 0) {
-            Some(channel) => format!("已就绪 · 信道 {channel}"),
-            None => "已就绪".into(),
+            Some(channel) => L::f("status.on", &[&channel]),
+            None => L::t("pill.ready"),
         };
     }
-    "等待连接".into()
+    L::t("status.connecting")
 }
 
 impl Ui {
@@ -71,12 +71,12 @@ impl Ui {
         let auto = self.state.auto_accept.as_str();
         let accept = matches!(auto, "contacts" | "everyone");
         let description = match auto {
-            "everyone" => "全部",
-            "contacts" => "仅限联系人",
-            _ => "关闭",
+            "everyone" => L::t("set.autoAccept.everyone"),
+            "contacts" => L::t("set.autoAccept.contacts"),
+            _ => L::t("set.autoAccept.off"),
         };
         let mut menu = div()
-            .child(strong(txt(12., 22., 190., "允许接收", 12., INK)))
+            .child(strong(txt(12., 22., 190., L::t("tray.receive"), 12., INK)))
             .child(click(
                 pages::toggle(212., 12., allow),
                 71101,
@@ -89,7 +89,7 @@ impl Ui {
                     }
                 },
             ))
-            .child(strong(txt(12., 50., 190., "自动同意接收", 12., INK)))
+            .child(strong(txt(12., 50., 190., L::t("set.autoAccept"), 12., INK)))
             .child(txt(12., 66., 190., description, 11., SUB))
             .child(click(
                 pages::toggle(212., 48., accept),
@@ -108,7 +108,7 @@ impl Ui {
         if !self.state.relay_label.is_empty() {
             let on = self.state.relay_on;
             menu = menu
-                .child(strong(txt(12., 92., 190., "中继", 12., INK)))
+                .child(strong(txt(12., 92., 190., L::t("tray.mtaRelay"), 12., INK)))
                 .child(txt(
                     12.,
                     108.,
@@ -129,7 +129,7 @@ impl Ui {
             12.,
             y + 16.,
             230.,
-            "联网方式",
+            L::t("tray.mode"),
             11.,
             SUB,
         ));
@@ -139,21 +139,21 @@ impl Ui {
             .as_str()
             .unwrap_or(if self.demo { "concurrent" } else { "off" });
         for (i, (key, label)) in [
-            ("concurrent", "同时上网和传文件（推荐）"),
-            ("ondemand", "传文件时临时接管网卡"),
-            ("off", "暂停 AirDrop"),
+            ("concurrent", L::t("mode.concurrent")),
+            ("ondemand", L::t("mode.ondemand")),
+            ("off", L::t("mode.off")),
         ]
         .into_iter()
         .enumerate()
         {
             let on = key == mode;
-            let mut row = at(12., y, 238., 32.).rounded(px(6.)).child(
+            let mut row = at(12., y, 292., 32.).rounded(px(6.)).child(
                 at(8., 10., 12., 12.)
                     .rounded_full()
                     .border(px(1.5))
                     .border_color(rgb(if on { TEAL } else { SUB })),
             );
-            let text = txt(28., 16., 208., label, 12., if on { TEAL } else { INK });
+            let text = txt(28., 16., 262., label, 12., if on { TEAL } else { INK });
             row = if on {
                 row.child(radar::disc(14., 16., 3., TEAL))
                     .child(strong(text))
@@ -173,7 +173,7 @@ impl Ui {
         menu = menu
             .child(at(12., y + 8., 238., 1.).bg(rgb(EDGE)))
             .child(
-                at(12., y + 17., 136., 32.)
+                at(12., y + 17., 124., 32.)
                     .text_size(px(11.))
                     .line_height(px(15.))
                     .text_color(rgb(SUB))
@@ -181,7 +181,7 @@ impl Ui {
                     .child(status),
             )
             .child(click(
-                txt(154., y + 24., 98., "生成诊断报告…", 11., TEAL),
+                txt(142., y + 24., 122., L::t("tray.report"), 11., TEAL),
                 71120,
                 cx,
                 |s, _, _| {
@@ -197,7 +197,7 @@ impl Ui {
             }),
         ))
         .child(
-            panel(110., 47., 264., y + 54., 12., BG)
+            panel(110., 47., 316., y + 54., 12., BG)
                 .occlude()
                 .shadow_lg()
                 .opacity(fade)
@@ -210,7 +210,9 @@ mod tests {
     #[test]
     fn channel_tip_uses_service_frames_and_never_invents_a_channel() {
         use super::channel_tip;
+        use nekodrop_core::l10n::L;
         use serde_json::json;
+        L::use_lang("zh");
         let mut frame = json!({"radio":"on","mode":"concurrent","channel":149});
         assert_eq!(channel_tip(&frame, false), "已就绪 · 信道 149");
         frame["channel"] = json!(0);

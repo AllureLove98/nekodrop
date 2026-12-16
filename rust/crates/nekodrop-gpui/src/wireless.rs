@@ -5,6 +5,74 @@ use serde_json::json;
 
 use input::Edit;
 use serde_json::Value;
+use nekodrop_core::l10n::L;
+
+// Same look as main::button, but takes an owned (localized) label.
+fn lbutton(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: bool) -> Div {
+    panel(x, y, w, h, skin::button_radius().min(h / 2.), if primary { TEAL } else { skin::DIALOG })
+        .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            label(t, 12., if primary { ON_ACCENT } else { INK })
+                .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+        )
+}
+// Rough per-character width, matching the truncation estimate used across the UI.
+fn char_w(c: char, size: f32) -> f32 {
+    if (c as u32) >= 0x2E80 { size } else { 0.55 * size }
+}
+// Greedy wrap so longer translated sentences are not cut off by txt()'s ellipsis.
+fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        let mut w = 0.;
+        for ch in para.chars() {
+            let cw = char_w(ch, size);
+            if w + cw > width && !line.is_empty() {
+                if ch.is_whitespace() {
+                    out.push(line.clone());
+                    line.clear();
+                    w = 0.;
+                    continue;
+                }
+                if let Some(idx) = line.rfind(' ') {
+                    if idx > 0 && line[..idx].chars().count() > 10 {
+                        let tail = line[idx + 1..].to_owned();
+                        out.push(line[..idx].to_owned());
+                        line = tail;
+                        w = line.chars().map(|c| char_w(c, size)).sum();
+                    } else {
+                        out.push(line.clone());
+                        line.clear();
+                        w = 0.;
+                    }
+                } else {
+                    out.push(line.clone());
+                    line.clear();
+                    w = 0.;
+                }
+            }
+            line.push(ch);
+            w += cw;
+        }
+        out.push(line);
+    }
+    let lines: Vec<String> = out.into_iter().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() { vec![String::new()] } else { lines }
+}
+fn para(x: f32, y: f32, w: f32, text: &str, size: f32, color: u32) -> Div {
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .flex()
+        .flex_col()
+        .children(wrap(text, w, size).into_iter().map(|l| label(l, size, color)))
+}
 // The sign-in page the reference opens when the service reports none of its own
 // (ui/src/views/WifiView.ts openPortal, app/client/WifiWindow.xaml.cs PortalUrl).
 const PORTAL_FALLBACK: &str = "http://www.msftconnecttest.com/redirect";
@@ -69,16 +137,16 @@ fn connected_ssid(v: &Value) -> Option<&str> {
 fn portal_url(v: &Value) -> String {
     v["portalUrl"].as_str().unwrap_or_default().trim().to_owned()
 }
-fn security(sec: &str) -> &str {
+fn security(sec: &str) -> String {
     match sec {
-        "open" => "开放",
-        "wpa2-psk" => "WPA2",
-        "wpa2/3-psk" => "WPA2/WPA3",
-        "wpa3-sae" => "WPA3",
-        "owe" => "增强开放",
-        "802.1x" => "企业级",
-        "wep" => "WEP",
-        _ => sec,
+        "open" => L::t("wifi.sec.open"),
+        "wpa2-psk" => "WPA2".to_owned(),
+        "wpa2/3-psk" => "WPA2/WPA3".to_owned(),
+        "wpa3-sae" => "WPA3".to_owned(),
+        "owe" => L::t("wifi.sec.owe"),
+        "802.1x" => L::t("wifi.sec.enterprise"),
+        "wep" => "WEP".to_owned(),
+        _ => sec.to_owned(),
     }
 }
 fn join(name: &str, password: &str, auto: Option<bool>, hidden: bool) -> Value {
@@ -124,7 +192,7 @@ impl Form {
                 self.error.clear();
             } else {
                 self.error = if err == "needs concurrent mode" {
-                    "需要同时上网和 AirDrop 模式".into()
+                    L::t("wifi.needConcurrent")
                 } else {
                     err.to_owned()
                 };
@@ -186,24 +254,17 @@ impl Ui {
                 .unwrap_or_default()
                 .is_empty();
         if wifi.is_null() {
-            return d.child(center(210., 145., 370., "服务未连接", 14., SUB));
+            return d.child(center(210., 145., 370., L::t("status.noService"), 14., SUB));
         }
         if !retained && (wifi["mode"] != "concurrent" || cannot) {
-            d = d.child(center(
-                210.,
-                152.,
-                376.,
-                if cannot {
-                    "此网卡不能同时使用 Wi-Fi 和 AirDrop"
-                } else {
-                    "需要切换到同时上网和 AirDrop 模式"
-                },
-                13.,
-                SUB,
-            ));
+            let note = if cannot { L::t("wifi.cardNoConcurrent") } else { L::t("wifi.needConcurrent") };
+            let lines = wrap(&note, 360., 12.);
+            let h = lines.len() as f32 * 17.;
+            let y = if cannot { (150. - h / 2.).max(70.) } else { 186. - 10. - h };
+            d = d.child(para(30., y, 360., &note, 12., SUB));
             if !cannot {
                 d = d.child(click(
-                    button(132., 186., 156., 32., "切换到同时上网模式", true),
+                    lbutton(50., 186., 320., 32., L::t("wifi.switchMode"), true),
                     939,
                     cx,
                     |s, _, _| s.dispatch(Action::Service(json!({"do":"mode","mode":"concurrent"}))),
@@ -219,9 +280,9 @@ impl Ui {
         let heading = if connected {
             ssid.to_owned()
         } else if !ssid.is_empty() {
-            format!("正在连接 {ssid}")
+            L::f("wifi.connectingTo", &[&ssid])
         } else {
-            "未连接".to_owned()
+            L::t("wifi.notConnected")
         };
         let sec = wifi["networks"]
             .as_array()
@@ -230,14 +291,14 @@ impl Ui {
             .unwrap_or_default();
         let detail = if connected {
             if sec.is_empty() {
-                "已连接".into()
+                L::t("wifi.connected")
             } else {
-                format!("已连接 · {}", security(sec))
+                format!("{} · {}", L::t("wifi.connected"), security(sec))
             }
         } else if wifi["radio"] == "on" {
-            "请选择网络".to_owned()
+            L::t("wifi.pick")
         } else {
-            "无线网卡未开启".to_owned()
+            L::t("wifi.radioOff")
         };
         // The sign-in page this network reports, and the address the action opens.
         let portal = portal_url(wifi);
@@ -253,14 +314,15 @@ impl Ui {
         }
         let actions = py;
         py += 19.;
+        let failed_lines = wrap(&L::t("wifi.portal.openFailed"), 358., 11.);
         if self.wlan.portal_failed {
-            py += 19.;
+            py += failed_lines.len() as f32 * 16.;
         }
         let address = py;
         let card = if connected { address + 18. - 78. } else { 56. };
         let mut top = if connected { 78. + card + 46. } else { 180. };
         d = d
-            .child(strong(txt(16., 64., 200., "当前连接", 12., SUB)))
+            .child(strong(txt(16., 64., 200., L::t("wifi.current"), 12., SUB)))
             .child(
                 panel(
                     16.,
@@ -282,8 +344,8 @@ impl Ui {
             .child(strong(txt(
                 61.,
                 101.,
-                250.,
-                fit(w, &heading, 249., 14., FontWeight::SEMIBOLD),
+                240.,
+                fit(w, &heading, 239., 14., FontWeight::SEMIBOLD),
                 14.,
                 INK,
             )))
@@ -300,15 +362,25 @@ impl Ui {
             d = d
                 .child(at(31., 135., 358., 1.).bg(rgb(0xccdadb)))
                 .child(txt(31., 153., 165., format!("IP: {ip}"), 11., SUB))
-                .child(txt(211., 153., 178., format!("网关: {gw}"), 11., SUB).justify_end());
+                .child(
+                    txt(
+                        211.,
+                        153.,
+                        178.,
+                        format!("{}: {gw}", L::t("wifi.gateway")),
+                        11.,
+                        SUB,
+                    )
+                    .justify_end(),
+                );
             if !portal.is_empty() {
-                d = d.child(txt(31., 177., 358., "此网络可能需要网页登录。", 11., SUB));
+                d = d.child(txt(31., 177., 358., L::t("wifi.portal.hint"), 11., SUB));
             }
             let open = target.clone();
             let copy = target.clone();
             d = d
                 .child(click(
-                    txt(31., actions, 82., "打开登录页", 12., TEAL),
+                    txt(31., actions, 120., L::t("wifi.openLogin"), 12., TEAL),
                     932,
                     cx,
                     move |s, _, cx| {
@@ -326,9 +398,9 @@ impl Ui {
                 ))
                 .child(click(
                     txt(
-                        121.,
+                        160.,
                         actions,
-                        82.,
+                        90.,
                         if self.wlan.portal_copied {
                             "已复制"
                         } else {
@@ -345,11 +417,11 @@ impl Ui {
                     },
                 ));
             if self.wlan.portal_failed {
-                d = d.child(txt(
+                d = d.child(para(
                     31.,
                     actions + 19.,
                     358.,
-                    "登录页未能打开。请将下方网址复制到浏览器中。",
+                    &L::t("wifi.portal.openFailed"),
                     11.,
                     RED,
                 ));
@@ -367,7 +439,7 @@ impl Ui {
         }
         if retained {
             return d.child(click(
-                button(16., top - 32., 154., 30., "切换到同时上网模式", true),
+                lbutton(16., top - 32., 260., 30., L::t("wifi.switchMode"), true),
                 939,
                 cx,
                 |s, _, _| s.dispatch(Action::Service(json!({"do":"mode","mode":"concurrent"}))),
@@ -375,7 +447,7 @@ impl Ui {
         }
         if !ssid.is_empty() {
             d = d.child(click(
-                button(319., 93., 70., 30., "断开连接", false),
+                lbutton(305., 93., 84., 30., L::t("wifi.disconnect"), false),
                 934,
                 cx,
                 |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-disconnect"}))),
@@ -387,24 +459,26 @@ impl Ui {
             &self.wlan.error
         };
         if !err.is_empty() {
-            d = d.child(txt(16., top - 32., 388., err.to_owned(), 12., RED));
-            top += 26.;
+            let err_lines = wrap(err, 388., 12.);
+            let h = err_lines.len() as f32 * 17.;
+            d = d.child(para(16., top - 32., 388., err, 12., RED));
+            top += h + 6.;
         }
         d = d
             .child(strong(txt(
                 16.,
                 top - 18.,
-                160.,
+                200.,
                 if scan {
-                    "附近的网络 · 正在扫描…"
+                    format!("{} · {}", L::t("wifi.nearby"), L::t("wifi.scanning"))
                 } else {
-                    "附近的网络"
+                    L::t("wifi.nearby")
                 },
                 12.,
                 SUB,
             )))
             .child(click(
-                button(271., top - 31., 73., 25., "+ 隐藏网络", false),
+                lbutton(271., top - 31., 73., 25., L::t("wifi.hiddenShort"), false),
                 935,
                 cx,
                 |s, _, cx| {
@@ -418,20 +492,27 @@ impl Ui {
             ))
             .child(if !scan && wifi["radio"] == "on" {
                 div().child(click(
-                    button(350., top - 31., 54., 25., "刷新", false),
+                    lbutton(344., top - 31., 60., 25., L::t("wifi.refresh"), false),
                     933,
                     cx,
                     |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-scan"}))),
                 ))
             } else {
-                button(350., top - 31., 54., 25., "刷新", false).opacity(0.5)
+                lbutton(344., top - 31., 60., 25., L::t("wifi.refresh"), false).opacity(0.5)
             });
         let mut rows = Vec::new();
         let mut y = 0.;
         if self.wlan.hidden {
             rows.push(
                 panel(16., 0., 388., 113., 8., CARD)
-                    .child(txt(12., 16., 350., "网络名称 (SSID) 和密码", 12., SUB))
+                    .child(txt(
+                        12.,
+                        16.,
+                        350.,
+                        format!("{} / {}", L::t("wifi.ssid"), L::t("wifi.password")),
+                        12.,
+                        SUB,
+                    ))
                     .child(at(12., 29., 362., 32.).child(fields[1].clone()))
                     .child(
                         at(12., 68., 300., 32.)
@@ -443,7 +524,7 @@ impl Ui {
                             })),
                     )
                     .child(click(
-                        button(320., 68., 54., 32., "连接", true),
+                        lbutton(314., 68., 60., 32., L::t("wifi.connect"), true),
                         936,
                         cx,
                         |s, _, cx| s.submit_wifi(true, cx),
@@ -454,9 +535,9 @@ impl Ui {
         if wifi["networks"].as_array().is_none_or(Vec::is_empty) && !scan {
             rows.push(
                 panel(16., y, 388., 92., 8., CARD)
-                    .child(center(194., 25., 350., "没有找到附近的网络", 12., SUB))
+                    .child(center(194., 25., 350., L::t("wifi.empty"), 12., SUB))
                     .child(click(
-                        button(146., 46., 96., 30., "重新扫描", false),
+                        lbutton(146., 46., 96., 30., L::t("wifi.rescan"), false),
                         937,
                         cx,
                         |s, _, _| s.dispatch(Action::Service(json!({"do":"wifi-scan"}))),
@@ -508,7 +589,7 @@ impl Ui {
                     })
                     .when(saved, |v| {
                         v.child(
-                            label("已保存", 10., TEAL)
+                            label(L::t("wifi.savedTag"), 10., TEAL)
                                 .bg(rgb(CARD))
                                 .rounded(px(7.))
                                 .px(px(6.)),
@@ -524,10 +605,10 @@ impl Ui {
                 SUB,
             ));
             if n["connected"] == true {
-                row = row.child(strong(txt(332., 29., 45., "已连接", 12., TEAL)))
+                row = row.child(strong(txt(328., 29., 49., L::t("wifi.connected"), 12., TEAL)))
             } else {
                 row = row.child(click(
-                    button(328., 13., 46., 30., "连接", false),
+                    lbutton(322., 13., 54., 30., L::t("wifi.connect"), false),
                     10000 + i,
                     cx,
                     move |s, _, cx| {
@@ -553,7 +634,7 @@ impl Ui {
                                 })),
                         )
                         .child(click(
-                            button(322., 59., 52., 32., "连接", true),
+                            lbutton(322., 59., 52., 32., L::t("wifi.connect"), true),
                             16000 + i,
                             cx,
                             |s, _, cx| s.submit_wifi(false, cx),
@@ -564,7 +645,7 @@ impl Ui {
                             cx,
                             |s, _, _| s.wlan.auto = !s.wlan.auto,
                         ))
-                        .child(txt(57., 109., 150., "自动连接", 12., SUB));
+                        .child(txt(57., 109., 150., L::t("wifi.autoConnect"), 12., SUB));
                 }
             }
             rows.push(row);
@@ -575,7 +656,7 @@ impl Ui {
                 16.,
                 y + 25.,
                 320.,
-                format!("已保存的网络（{}）", known.len()),
+                L::f("wifi.savedCount", &[&known.len()]),
                 12.,
                 SUB,
             )));
@@ -602,12 +683,12 @@ impl Ui {
                     .child(strong(txt(
                         12.,
                         22.,
-                        167.,
-                        fit(w, &name, 166., 12., FontWeight::SEMIBOLD),
+                        104.,
+                        fit(w, &name, 103., 12., FontWeight::SEMIBOLD),
                         12.,
                         INK,
                     )))
-                    .child(txt(201., 22., 60., "自动连接", 11., SUB))
+                    .child(txt(120., 22., 127., L::t("wifi.autoConnect"), 11., SUB))
                     .child(click(
                         pages::toggle(251., 11., auto),
                         12000 + i,
@@ -619,10 +700,10 @@ impl Ui {
                         },
                     ))
                     .child(if current {
-                        strong(txt(305., 22., 41., "已连接", 11., TEAL))
+                        strong(txt(291., 22., 56., L::t("wifi.connected"), 11., TEAL))
                     } else {
                         div().child(click(
-                            button(298., 9., 40., 25., "连接", false),
+                            lbutton(293., 9., 53., 25., L::t("wifi.connect"), false),
                             20000 + i,
                             cx,
                             move |s, _, _| {
@@ -631,7 +712,7 @@ impl Ui {
                         ))
                     })
                     .child(click(
-                        txt(348., 22., 37., "忘记", 11., RED),
+                        txt(348., 22., 37., L::t("wifi.forget"), 11., RED),
                         14000 + i,
                         cx,
                         move |s, _, _| {

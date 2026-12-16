@@ -78,6 +78,8 @@ pub struct Snapshot {
     pub contacts: bool,
     pub apple_present: bool,
     pub finder_look: bool,
+    pub language: String,
+    pub sort_language: String,
     pub identity_revision:u64,
     pub auto_accept: String,
     pub original_media:bool,
@@ -154,6 +156,7 @@ impl Desktop {
             {
                 self.account_action(k, args).await
             }
+            "xiaomi_pairing_info" => crate::xiaomi_share::pairing_info(&self.core, args),
             _ => self.store_action(name, args).await,
         }
     }
@@ -377,8 +380,8 @@ async fn run(
                             for command in args.as_array().ok_or("缺少网卡选项")? {
                                 #[cfg(test)]
                                 if fixture.is_some(){println!("QA hardware {command}");continue;}
-                                let link=d.core.service_link().filter(|v|v.is_connected()).ok_or("服务未连接")?;
-                                if !link.try_send_command(command.clone()){return Err("网卡设置队列已满，请稍后重试".into())}
+                                let link=d.core.service_link().filter(|v|v.is_connected()).ok_or_else(|| L::t("status.noService"))?;
+                                if !link.try_send_command(command.clone()){return Err(L::t("mode.notSent"))}
                             }
                             Ok(Value::Null)
                         })();
@@ -467,11 +470,11 @@ async fn run(
                                 .await;
                                 let _ = tx.send(match result {
                                     Ok(()) => ("安装程序已启动".into(), None),
-                                    Err(e) => (format!("更新失败：{e}"), Some(r)),
+                                    Err(e) => (format!("{}: {e}", L::t("update.failed")), Some(r)),
                                 });
                             });
                         } else {
-                            s.update_status = "正在检查更新…".into();
+                            s.update_status = L::t("update.checking");
                             let preview = settings.preview_updates;
                             tokio::spawn(async move {
                                 let result = updater::check_updates(
@@ -486,15 +489,16 @@ async fn run(
                                         ("已跳过此版本".into(), None)
                                     }
                                     (updater::CheckStatus::Available, Some(r)) => {
-                                        (format!("发现新版本 {}", r.tag), Some(r))
+                                        let key = if r.preview { "update.barPreview" } else { "update.bar" };
+                                        (L::f(key, &[&r.version]), Some(r))
                                     }
                                     (updater::CheckStatus::UpToDate, _) => {
-                                        ("已是最新版本".into(), None)
+                                        (L::t("update.none"), None)
                                     }
                                     (updater::CheckStatus::RateLimited, _) => {
-                                        ("请求频繁，请稍后重试".into(), None)
+                                        (L::t("update.rateLimited"), None)
                                     }
-                                    _ => ("检查更新失败，请稍后重试".into(), None),
+                                    _ => (L::t("update.checkFailed"), None),
                                 };
                                 let _ = tx.send(response);
                             });
@@ -637,7 +641,7 @@ async fn run(
                             .service_link()
                             .is_some_and(|l| l.is_connected() && l.try_send_command(v))
                         {
-                            s.error = "服务未连接".into()
+                            s.error = L::t("status.noService")
                         }
                     }
                     Action::Settings(patch) => match d.core.update_settings(&patch) {
@@ -672,6 +676,7 @@ async fn run(
                         if let Err(e) = tr.event(&d.core, &v) {
                             s.error = e
                         }
+                        crate::xiaomi_share::pairing_ready(&v);
                         let data = &v["data"];
                         if data["event"] == "stored" {
                             s.stored = Some(std::time::Instant::now());
@@ -692,7 +697,11 @@ async fn run(
                         s.saved += 1;
                         s.themes = Arc::new(d.themes());
                         let was_enabled=settings.apple_id_on;
+                        let prev_language=settings.language.clone();
                         settings = d.core.settings().map_err(err)?;
+                        if settings.language != prev_language {
+                            L::use_lang(&settings.language);
+                        }
                         if !was_enabled && settings.apple_id_on {renewal.retry(std::time::Instant::now());}
                         tr.reconcile(&d.core, &settings);
                         radio.configure(&d.core, &settings, tr.is_looking());
@@ -837,6 +846,8 @@ async fn run(
                     s.accent = settings.accent.clone();
                     s.sort = settings.sort_received_files;
                     s.finder_look = settings.finder_look;
+                    s.language = settings.language.clone();
+                    s.sort_language = settings.sort_folder_language.clone();
                     s.contacts = settings.receive == "contacts";
                     s.auto_accept = settings.auto_accept_mode.clone();
                     s.original_media=settings.media_format=="original";

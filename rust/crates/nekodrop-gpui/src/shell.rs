@@ -210,10 +210,16 @@ async fn drive(
                             always_accept_label: L::t("accept.always"),
                             decline_label: L::t("decline"),
                         });
+                        // Only remember offers we actually toasted: if a window was
+                        // showing the request when it arrived, closing that window
+                        // must still be able to raise the toast for an unanswered offer.
+                        last_request = pending_id.clone();
                     }
                 }
             }
-            last_request = pending_id;
+            if pending_id.is_empty() {
+                last_request.clear();
+            }
             host.update(settings.clone(), snapshot(&settings, &state));
             if skin::changed(&ui.state, &state) && skin::activate(&state) {
                 let _ = cx.update(|cx| cx.refresh_windows());
@@ -395,7 +401,7 @@ fn hex_digit(c: u8) -> Option<u8> {
 
 #[cfg(test)]
 mod transfer_tests {
-    use super::{Settings, Snapshot, json, percent_decode, snapshot};
+    use super::{Settings, Snapshot, json, snapshot};
     use nekodrop_win_shell::tray::{TrayReceiveState::*, tray_receive_status};
     #[test]
     fn transfer_state_priority_and_cleanup() {

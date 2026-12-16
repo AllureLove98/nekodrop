@@ -3,6 +3,7 @@
 use gpui::{prelude::*, *};
 use nekodrop_core::{
     history::TransferHistory,
+    l10n::L,
     persistence::{AppPaths, SettingsRepository},
 };
 use std::{f32::consts::TAU, time::Instant};
@@ -55,7 +56,7 @@ fn txt(x: f32, y: f32, w: f32, t: impl Into<SharedString>, sz: f32, c: u32) -> D
         .flex()
         .items_center()
         .overflow_hidden()
-        .child(label(t, sz, c))
+        .child(label(t, sz, c).min_w_0().truncate())
 }
 fn center(x: f32, y: f32, w: f32, t: impl Into<SharedString>, sz: f32, c: u32) -> Div {
     txt(x - w / 2., y, w, t, sz, c).justify_center()
@@ -74,7 +75,7 @@ fn icon(x: f32, y: f32, t: &'static str, sz: f32, c: u32) -> Div {
 fn strong(d: Div) -> Div {
     d.font_weight(FontWeight::SEMIBOLD)
 }
-fn button(x: f32, y: f32, w: f32, h: f32, t: &'static str, primary: bool) -> Div {
+fn button(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: bool) -> Div {
     panel(x, y, w, h, skin::button_radius().min(h/2.), if primary { TEAL } else { skin::DIALOG })
         .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
         .flex()
@@ -159,6 +160,9 @@ struct Ui {
     float_choice: Option<&'static str>,
     offline: bool,
     finder_look: bool,
+    language: String,
+    sort_language: String,
+    language_open: Option<u8>,
 }
 impl Ui {
     fn new(args: &[String]) -> Self {
@@ -218,6 +222,9 @@ impl Ui {
             float_choice: None,
             offline: false,
             finder_look: false,
+            language: "auto".into(),
+            sort_language: "auto".into(),
+            language_open: None,
         };
         if demo {
             ui.state.themes = std::sync::Arc::new(skin::builtins());
@@ -290,9 +297,12 @@ impl Ui {
                     peer: r.peer.clone(),
                     name: r.name.clone(),
                     detail: format!(
-                        "{} {} · {}",
-                        if r.is_sent() { "发送到" } else { "来自" },
-                        r.peer,
+                        "{} · {}",
+                        if r.is_sent() {
+                            L::f("hist.to", &[&r.peer])
+                        } else {
+                            L::f("hist.from", &[&r.peer])
+                        },
                         nekodrop_core::history::TransferRecord::format_bytes(r.bytes)
                     ),
                     path: if r.is_link() {
@@ -346,6 +356,7 @@ impl Ui {
         child.plugin_peer=None;
         child.recv_popup = None;
         child.quick_popup = None;
+        child.language_open = None;
         child.tab = tab.unwrap_or(0);
         let (w, h) = match page {
             Main => (
@@ -479,12 +490,12 @@ impl Render for Ui {
         let size = w.viewport_size();
         let width = f32::from(size.width);
         let height = f32::from(size.height);
-        let (glyph, title) = match self.page {
-            Main => ("\u{e93c}", "nekodrop"),
-            History => ("\u{e81c}", "传输历史"),
-            Settings => ("\u{e713}", "设置"),
-            Wifi => ("\u{e701}", "Wi-Fi"),
-            Send => ("\u{e93c}", "用 NekoDrop 发送"),
+        let (glyph, title): (&'static str, String) = match self.page {
+            Main => ("\u{e93c}", "nekodrop".into()),
+            History => ("\u{e81c}", L::t("hist.heading")),
+            Settings => ("\u{e713}", L::t("set.heading")),
+            Wifi => ("\u{e701}", "Wi-Fi".into()),
+            Send => ("\u{e93c}", L::t("send.title")),
         };
         let mac=skin::mac() && matches!(self.page,Main|Settings);
         let title_x=if !mac{38.}else if self.page==Main{96.}else{width/2.-4.};
@@ -661,3 +672,4 @@ mod radio;
 mod shell;
 mod wireless;
 mod xiaomi_panel;
+mod xiaomi_share;

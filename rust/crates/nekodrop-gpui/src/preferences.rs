@@ -20,15 +20,61 @@ const KEYS: [&str; 14] = [
     "AutoCopyReceivedText",
     "DragFloatWindow",
 ];
-fn copy(x: f32, y: f32, w: f32, t: &'static str) -> Div {
-    at(x, y, w, 68.)
+fn copy(x: f32, y: f32, w: f32, h: f32, t: String) -> Div {
+    at(x, y, w, h)
         .text_size(px(12.))
         .line_height(px(16.))
         .text_color(rgb(SUB))
         .child(t)
 }
+
+/// Wrapped-text height estimate for the GPUI `Div` rows: CJK glyphs are about
+/// one em wide, Latin about 0.55 em. Used to grow fixed description boxes when
+/// another locale's text needs more lines than the Chinese original.
+pub(super) fn text_height(t: &str, w: f32, size: f32, line: f32) -> f32 {
+    let mut lines = 1u32;
+    let mut x = 0.0f32;
+    for ch in t.chars() {
+        if ch == '\n' {
+            lines += 1;
+            x = 0.;
+            continue;
+        }
+        let cw = if ch.is_ascii() { size * 0.55 } else { size };
+        if x + cw > w && x > 0. {
+            lines += 1;
+            x = cw;
+        } else {
+            x += cw;
+        }
+    }
+    lines as f32 * line
+}
+
+/// `&'static str` view of an l10n string for helpers whose signatures still
+/// take `&'static str` (e.g. `button`, `xiaomi_card`). One allocation per
+/// (key, locale), so rendering does not leak on every frame.
+fn static_t(key: &'static str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<(&'static str, &'static str), &'static str>>> = OnceLock::new();
+    let code = L::code();
+    let mut cache = CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = cache.get(&(key, code)) {
+        return v;
+    }
+    let leaked: &'static str = Box::leak(L::t(key).into_boxed_str());
+    cache.insert((key, code), leaked);
+    leaked
+}
 impl Ui {
     pub fn save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Saving commits the recorded draft, so leave the recorder idle even
+        // when the save request fails and the settings window stays open.
+        self.prefs.general.recording = false;
         let mut patch = json!({});
         self.prefs.general.patch(&self.state,&mut patch);
         let name = self.edit.text.trim();
@@ -66,8 +112,20 @@ impl Ui {
         if self.finder_look != self.state.finder_look {
             patch["FinderLook"] = json!(self.finder_look);
         }
+        if self.language != self.state.language {
+            patch["Language"] = json!(self.language);
+        }
+        if self.sort_language != self.state.sort_language {
+            patch["SortFolderLanguage"] = json!(self.sort_language);
+        }
         if self.folder != self.state.folder && !self.folder.is_empty() {
             patch["SaveFolder"] = json!(self.folder)
+        }
+        {
+            let (source, base) = with_update_source(self, |d| (d.source.clone(), d.base.clone()));
+            if source != base {
+                patch["UpdateSource"] = json!(source);
+            }
         }
         for (i, (old, new)) in self.state.options.iter().zip(&self.options).enumerate() {
             if old != new {
@@ -118,6 +176,7 @@ impl Ui {
             return;
         }
         let Some(l) = self.live.clone() else { return };
+        let language = (self.language != self.state.language).then(|| self.language.clone());
         self.prefs.busy = true;
         cx.spawn_in(w, async move |weak, cx| {
             let result = async{
@@ -128,7 +187,13 @@ impl Ui {
             let _ = weak.update_in(cx, |ui, w, cx| {
                 ui.prefs.busy = false;
                 match result {
-                    Ok(_) => w.remove_window(),
+                    Ok(_) => {
+                        if let Some(code) = language.as_deref() {
+                            L::use_lang(code);
+                            cx.refresh_windows();
+                        }
+                        w.remove_window()
+                    }
                     Err(e) => {
                         ui.prefs.message = e;
                         cx.notify()
@@ -162,55 +227,37 @@ impl Ui {
             3 => {
                 let has=|id:&str|self.prefs.installed["modules"].as_array().map_or(self.demo,|v|v.iter().any(|m|m==id));
                 let mut top=16.;
-                for (key, module, h, title, desc) in [
-                    (
-                        5,
-                        "mta",
-                        82.,
-                        "启用 OPPO 互传（同局域网）　 实验性",
-                        "纯用户态蓝牙发现 + 局域网直传，无需额外驱动。支持 OPPO / 一加 / 真我手机双向互传；请保持手机与电脑处于同一 Wi-Fi 局域网。",
-                    ),
-                    (
-                        1,
-                        "localsend",
-                        81.,
-                        "启用 LocalSend 互传（同局域网）　 实验性",
-                        "和装了 LocalSend 的手机、电脑互传（安卓、iPhone、Mac、Windows、Linux 都行），需要在同一个 Wi-Fi 或局域网里。使用 TCP / UDP 53317 端口。",
-                    ),
-                    (
-                        2,
-                        "quickshare",
-                        97.,
-                        "启用 Quick Share 互传（同局域网）　 实验性",
-                        "与 Android 系统 Quick Share 在同一局域网收发文件，无需手机另装应用。接收前请在两台设备核对验证码。请使用「所有人」可见。",
-                    ),
-                    (
-                        3,
-                        "huaweishare",
-                        97.,
-                        "启用华为分享（同局域网）　 实验性",
-                        "与华为、鸿蒙手机和平板的「华为分享」在同一局域网收发文件，无需手机另装应用。首次传输请在手机的华为分享中选择「所有人可见」。使用 UDP 5684。",
-                    ),
-                    (
-                        4,
-                        "xiaomi",
-                        129.,
-                        "启用小米澎湃 OS 互传　 实验性",
-                        "电脑 ↔ 手机：首次用小米账号扫码登录后，同一局域网内可直接发现并双向收发。手机 → 电脑请在文件管理中长按文件 → 发送 → 我的笔记本。",
-                    ),
+                for (key, module, base_h, title_key, desc_key) in [
+                    (5, "mta", 82., "mta.on", "mta.onHint"),
+                    (1, "localsend", 81., "ls.on", "ls.onHint"),
+                    (2, "quickshare", 97., "qs.on", "qs.hint"),
+                    (3, "huaweishare", 97., "hw.on", "hw.hint"),
+                    (4, "xiaomi", 129., "mx.on", "mx.onHint"),
                 ] {
                     if !has(module){continue}
+                    let title = format!("{}\u{3000} {}", L::t(title_key), L::t("aid.experimental"));
+                    let desc = L::t(desc_key);
                     let y=top;
                     if module=="xiaomi"{
-                        let (next,height)=self.xiaomi_card(list,y,title,desc,cx);
+                        let (next,height)=self.xiaomi_card(
+                            list,
+                            y,
+                            title,
+                            desc,
+                            cx,
+                        );
                         list=next;
                         top+=height+10.;
                         continue
                     }
+                    let base_h: f32 = base_h;
+                    let desc_h = text_height(&desc, 432., 12., 16.);
+                    let copy_h = desc_h.max(32.);
+                    let h: f32 = base_h.max(36. + desc_h + 8.);
                     top+=h+10.;
                     list = list
                         .child(card(y, h, title))
-                        .child(copy(31., y + 36., 432., desc))
+                        .child(copy(31., y + 36., 432., copy_h, desc))
                         .child(self.switch(key, y + h / 2. - 10., cx));
                 }
                 if has("relay"){
@@ -237,11 +284,11 @@ impl Ui {
             7 => {
                 let release = self.state.update_tag.clone();
                 list = list
-                    .child(card(16., 344., "nekodrop 3.2.5-alpha"))
+                    .child(card(16., 344., "nekodrop 3.2.5-alpha".to_owned()))
                     .child(txt(
                         31.,
                         61.,
-                        393.,
+                        290.,
                         if self.state.update_status.is_empty() {
                             "Windows 10 / 11 x64".to_owned()
                         } else {
@@ -252,14 +299,14 @@ impl Ui {
                     ))
                     .child(click(
                         button(
-                            435.,
+                            330.,
                             46.,
-                            94.,
+                            199.,
                             30.,
                             if release.is_some() {
-                                "下载并安装"
+                                static_t("update.now")
                             } else {
-                                "立即检查更新"
+                                static_t("store.checkUpdates")
                             },
                             release.is_some(),
                         ),
@@ -276,14 +323,16 @@ impl Ui {
                         31.,
                         145.,
                         430.,
-                        "只提示，不会自行安装。安装前会核对 GitHub 公布的 SHA-256。",
+                        68.,
+                        "只提示，不会自行安装。安装前会核对 GitHub 公布的 SHA-256。".to_owned(),
                     ))
-                    .child(txt(31., 181., 420., "更新下载源", 13., INK))
+                    .child(txt(31., 181., 330., "更新下载源", 13., INK))
                     .child(copy(
                         31.,
                         194.,
-                        410.,
-                        "自动先试 GitHub，失败再依次试镜像源。",
+                        330.,
+                        68.,
+                        "自动先试 GitHub，失败再依次试镜像源。".to_owned(),
                     ))
                     .child(at(31., 236., 490., 1.).bg(rgb(EDGE)))
                     .child(txt(31., 257., 430., "安装完成后自动删除安装包", 13., INK))
@@ -292,8 +341,78 @@ impl Ui {
                         31.,
                         270.,
                         435.,
-                        "只在安装成功时删除，安装失败或中途取消时保留。",
-                    ))
+                        68.,
+                        "只在安装成功时删除，安装失败或中途取消时保留。".to_owned(),
+                    ));
+                // 更新下载源（同 WPF UpdateSourceBox）：auto / github / mirrors。
+                // Snapshot has no update_source field, so the draft reads the
+                // saved value from settings.json (same as RelayDraft::load).
+                let draft = with_update_source(self, |d| d.clone());
+                let choices = update_source_choices();
+                let selected = choices
+                    .iter()
+                    .position(|(v, _)| *v == draft.source)
+                    .unwrap_or(0);
+                let open = draft.open;
+                list = list
+                    .child(click(
+                        panel(
+                            379.,
+                            178.,
+                            142.,
+                            26.,
+                            6.,
+                            if open { TINT } else { BG },
+                        )
+                        .child(txt(
+                            10.,
+                            13.,
+                            112.,
+                            choices[selected].1.clone(),
+                            12.,
+                            INK,
+                        ))
+                        .child(icon(126., 13., "\u{e70d}", 8., SUB)),
+                        931_000,
+                        cx,
+                        move |s, _, _| {
+                            with_update_source(s, |d| d.open = !d.open);
+                        },
+                    ));
+                if open {
+                    let n = choices.len();
+                    let mh = 8. + n as f32 * 28.;
+                    let mut menu = panel(379., 208., 142., mh, 6., CARD)
+                        .shadow_md()
+                        .occlude()
+                        .id(("update-source-picker", 0usize));
+                    for (i, (value, name)) in choices.into_iter().enumerate() {
+                        let sel = i == selected;
+                        let mut row = at(4., 4. + i as f32 * 28., 134., 28.).rounded(px(5.));
+                        if sel {
+                            row = row.bg(rgb(TINT));
+                        }
+                        let entry = click(row, 931_100 + i, cx, move |s, _, _| {
+                            let value = value.clone();
+                            with_update_source(s, |d| {
+                                d.source = value;
+                                d.open = false;
+                            });
+                        });
+                        let text = txt(8., 14., 118., name, 12., if sel { TEAL } else { INK });
+                        let text = if sel { strong(text) } else { text };
+                        menu = menu.child(entry.child(text));
+                    }
+                    list = list
+                        .child(at(16., 16., 520., 344.).occlude().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|s, _, _, cx| {
+                                with_update_source(s, |d| d.open = false);
+                                cx.notify()
+                            }),
+                        ))
+                        .child(menu);
+                }
             }
             _ => {}
         }
@@ -313,7 +432,6 @@ impl Ui {
         const X: f32 = 31.;
         const W: f32 = 490.;
         const ID: usize = 920_000;
-        const RAIL: u32 = 0xc4c9cf;
         const WARN: u32 = 0xbf6a02;
         const PALETTE: [u32; 4] = [TEAL, 0x2e9e5b, 0xd08010, 0x8e5bd6];
         let draft = with_relay(self, |d| d.clone());
@@ -325,7 +443,7 @@ impl Ui {
             .map(|r| Relay::blocker(r, &settings))
             .collect::<Vec<_>>();
 
-        // 流程图：左列来源、中间本机、右列去向，最多画四行。
+        // 流程图：左列来源、中间本机、右列去向；来源/去向不截断（同 WPF RelayFlow）。
         let mut srcs: Vec<RelayEnd> = Vec::new();
         let mut tgts: Vec<RelayEnd> = Vec::new();
         for r in &draft.rules {
@@ -336,12 +454,12 @@ impl Ui {
                 tgts.push(r.to.clone());
             }
         }
-        srcs.truncate(4);
-        tgts.truncate(4);
         let rows = srcs.len().max(tgts.len()).max(1);
         let lane = 46.;
         let rows_h = lane * rows as f32 - 10.;
-        let flow_h = 18. + rows_h + 24.;
+        let no_rules = draft.rules.is_empty();
+        // 没有规则时只画两行文字（同 WPF 的 48 高空画布）。
+        let flow_h = if no_rules { 48. } else { 22. + rows_h + 28. };
 
         let mut rules_h = 0.;
         for why in &blockers {
@@ -352,7 +470,8 @@ impl Ui {
         }
 
         let fy = y + 88.;
-        let py = fy + flow_h + rules_h + 8.;
+        let rules_y = fy + flow_h + 10.;
+        let py = rules_y + rules_h + 10.;
         let by = py + 38.;
         let sy = by + 36.;
         let sep = sy + 38.;
@@ -375,85 +494,137 @@ impl Ui {
         ));
         list = list.child(para(X, y + 34., 440., 48., L::t("relay.hint"), 11., SUB));
 
-        // 列标题与连线
-        list = list.child(txt(X, fy, 130., L::t("relay.colFrom"), 10.5, SUB));
-        list = list.child(center(276., fy, 92., L::t("relay.colPc"), 10.5, SUB));
-        list = list.child(txt(358., fy, 130., L::t("relay.colTo"), 10.5, SUB));
-        let t0 = fy + 18.;
-        let mid = t0 + rows_h / 2.;
-        let lane_y = |i: usize| t0 + i as f32 * lane + 18.;
-        if !srcs.is_empty() {
-            let top = lane_y(0) - 1.;
-            let bot = lane_y(srcs.len() - 1);
-            list = list.child(at(213., top - 1., 2., bot - top + 2.).bg(rgb(RAIL)));
-            list = list.child(at(214., mid - 1., 16., 2.).bg(rgb(RAIL)));
-            for i in 0..srcs.len() {
-                list = list.child(at(194., lane_y(i) - 1., 20., 2.).bg(rgb(RAIL)));
+        // 列标题与流程图
+        if no_rules {
+            list = list.child(center(276., fy + 16., 470., L::t("relay.noRulesFlow"), 12.5, SUB));
+            list = list.child(txt(X, fy + 38., 470., L::t("relay.others"), 10.5, SUB));
+        } else {
+            list = list.child(center(112.5, fy + 10., 130., L::t("relay.colFrom"), 10.5, SUB));
+            list = list.child(center(276., fy + 10., 92., L::t("relay.colPc"), 10.5, SUB));
+            list = list.child(center(439.5, fy + 10., 130., L::t("relay.colTo"), 10.5, SUB));
+            let t0 = fy + 22.;
+            let mid = t0 + rows_h / 2.;
+            let lane_y = |i: usize| t0 + i as f32 * lane + 18.;
+            // 每条规则一根曲线：来源框右缘 → 本机左缘，本机右缘 → 去向框左缘。
+            // 可用画目标色 2px 实线，被挡住的画灰色 1.5px 虚线（同 WPF Arrow）。
+            let arrows = draft
+                .rules
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let si = srcs.iter().position(|e| e.same(&r.from)).unwrap_or(0);
+                    let ti = tgts.iter().position(|e| e.same(&r.to)).unwrap_or(0);
+                    (
+                        lane_y(si) - fy,
+                        lane_y(ti) - fy,
+                        blockers[i].is_empty(),
+                        PALETTE[ti % PALETTE.len()],
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mid_local = mid - fy;
+            list = list.child(
+                at(0., fy, 520., flow_h).child(
+                    canvas(
+                        |_, _, _| (),
+                        move |b, _, w, _| {
+                            let pt = |x: f32, y: f32| b.origin + point(px(x), px(y));
+                            let arrow = |a: Point<Pixels>,
+                                         end: Point<Pixels>,
+                                         work: bool,
+                                         c: u32,
+                                         w: &mut Window| {
+                                let color = if work { rgb(c) } else { rgb(SUB) };
+                                let dx = (end.x - a.x) * 0.5;
+                                let mut path =
+                                    PathBuilder::stroke(px(if work { 2. } else { 1.5 }));
+                                if !work {
+                                    path = path.dash_array(&[px(3.), px(3.)]);
+                                }
+                                path.move_to(a);
+                                path.cubic_bezier_to(
+                                    point(end.x - px(6.), end.y),
+                                    point(a.x + dx, a.y),
+                                    point(end.x - dx, end.y),
+                                );
+                                if let Ok(shape) = path.build() {
+                                    w.paint_path(shape, color);
+                                }
+                                let mut head = PathBuilder::fill();
+                                head.move_to(end);
+                                head.line_to(point(end.x - px(7.), end.y - px(4.)));
+                                head.line_to(point(end.x - px(7.), end.y + px(4.)));
+                                head.close();
+                                if let Ok(shape) = head.build() {
+                                    w.paint_path(shape, color);
+                                }
+                            };
+                            for (sy, ty, work, c) in arrows {
+                                arrow(
+                                    pt(X + 163., sy),
+                                    pt(230., mid_local + (sy - mid_local) * 0.25),
+                                    work,
+                                    c,
+                                    w,
+                                );
+                                arrow(
+                                    pt(322., mid_local + (ty - mid_local) * 0.25),
+                                    pt(358., ty),
+                                    work,
+                                    c,
+                                    w,
+                                );
+                            }
+                        },
+                    )
+                    .size_full(),
+                ),
+            );
+            list = list.child(panel(230., mid - 21., 92., 42., 8., CARD));
+            list = list.child(center(276., mid, 88., "nekodrop", 11.5, INK));
+            for (i, e) in srcs.iter().enumerate() {
+                let by = lane_y(i) - 18.;
+                list = list
+                    .child(panel(X, by, 163., 36., 6., PANEL))
+                    .child(txt(X + 9., by + 13., 145., e.name.clone(), 12., INK))
+                    .child(txt(
+                        X + 9.,
+                        by + 26.,
+                        145.,
+                        RelayEnd::protocol_label(&e.protocol),
+                        10.,
+                        SUB,
+                    ));
             }
-        }
-        if !tgts.is_empty() {
-            let top = lane_y(0) - 1.;
-            let bot = lane_y(tgts.len() - 1);
-            list = list.child(at(322., mid - 1., 18., 2.).bg(rgb(RAIL)));
-            list = list.child(at(339., top - 1., 2., bot - top + 2.).bg(rgb(RAIL)));
-            for i in 0..tgts.len() {
-                list = list.child(at(340., lane_y(i) - 1., 18., 2.).bg(rgb(RAIL)));
+            for (i, e) in tgts.iter().enumerate() {
+                let by = lane_y(i) - 18.;
+                list = list
+                    .child(
+                        panel(358., by, 163., 36., 6., PANEL)
+                            .border_color(rgb(PALETTE[i % PALETTE.len()])),
+                    )
+                    .child(txt(367., by + 13., 145., e.name.clone(), 12., INK))
+                    .child(txt(
+                        367.,
+                        by + 26.,
+                        145.,
+                        RelayEnd::protocol_label(&e.protocol),
+                        10.,
+                        SUB,
+                    ));
             }
-        }
-        list = list.child(panel(230., mid - 21., 92., 42., 8., CARD));
-        list = list.child(center(276., mid, 88., "nekodrop", 11.5, INK));
-        for (i, e) in srcs.iter().enumerate() {
-            let by = lane_y(i) - 18.;
-            list = list
-                .child(panel(X, by, 163., 36., 6., PANEL))
-                .child(txt(X + 9., by + 13., 145., e.name.clone(), 12., INK))
-                .child(txt(
-                    X + 9.,
-                    by + 26.,
-                    145.,
-                    RelayEnd::protocol_label(&e.protocol),
-                    10.,
-                    SUB,
-                ));
-        }
-        for (i, e) in tgts.iter().enumerate() {
-            let by = lane_y(i) - 18.;
-            list = list
-                .child(
-                    panel(358., by, 163., 36., 6., PANEL)
-                        .border_color(rgb(PALETTE[i % PALETTE.len()])),
-                )
-                .child(txt(367., by + 13., 145., e.name.clone(), 12., INK))
-                .child(txt(
-                    367.,
-                    by + 26.,
-                    145.,
-                    RelayEnd::protocol_label(&e.protocol),
-                    10.,
-                    SUB,
-                ));
-        }
-        if draft.rules.is_empty() {
-            list = list.child(center(
-                276.,
-                t0 + rows_h / 2.,
+            list = list.child(txt(
+                X,
+                t0 + rows_h + 16.,
                 470.,
-                L::t("relay.noRulesFlow"),
-                11.5,
+                L::t("relay.others"),
+                10.5,
                 SUB,
             ));
         }
-        list = list.child(txt(
-            X,
-            t0 + rows_h + 6.,
-            470.,
-            L::t("relay.others"),
-            10.5,
-            SUB,
-        ));
 
         // 规则表
-        let mut ry = fy + flow_h;
+        let mut ry = rules_y;
         if draft.rules.is_empty() {
             list = list.child(txt(X, ry + 13., W, L::t("relay.noRules"), 11.5, SUB));
             ry += 26.;
@@ -503,7 +674,7 @@ impl Ui {
             }
             list = list.child(click(
                 center(X + W - 16., ry + rh / 2., 22., "✕", 12., SUB),
-                ID + i,
+                ID + 400 + i,
                 cx,
                 move |s, _, _| {
                     with_relay(s, |d| {
@@ -568,8 +739,11 @@ impl Ui {
                 d.scanning = true;
                 d.status.clear();
             });
+            // 扫描只开 8 秒发现。没有主窗口时不要把侧面板拉出来，结束后把发现关回去；
+            // 有主窗口时 shell 用 `visible || looking` 管着 Look，这里不动它。
+            let visible = main_panels_open(cx);
             if let Some(l) = s.live.clone() {
-                l.send(live::Action::Look(true, true));
+                l.send(live::Action::Look(true, visible));
             }
             cx.spawn(async move |weak, cx| {
                 cx.background_executor()
@@ -577,6 +751,11 @@ impl Ui {
                     .await;
                 let _ = weak.update(cx, |ui, cx| {
                     with_relay(ui, |d| d.scanning = false);
+                    if !visible && !main_panels_open(cx) {
+                        if let Some(l) = ui.live.clone() {
+                            l.send(live::Action::Look(false, false));
+                        }
+                    }
                     cx.notify()
                 });
             })
@@ -627,21 +806,16 @@ impl Ui {
             SUB,
         ));
 
-        // 设备下拉
+        // 设备下拉：列出全部端点，放不下时限制在卡片内滚动（同 WPF ComboBox）。
         if let Some(which) = draft.open {
             let pick_x = if which == 0 { X } else { 266. };
-            let n = ends.len().min(6);
-            let mh = if ends.is_empty() {
-                34.
-            } else {
-                8. + n as f32 * 30.
-            };
-            // 下面放不下就往上翻，别被卡片边界切掉。
-            let pm = if py + 34. + mh > y + h {
-                (py - mh - 4.).max(y + 4.)
-            } else {
-                py + 34.
-            };
+            let n = ends.len();
+            let full = if n == 0 { 34. } else { 8. + n as f32 * 30. };
+            let below = (y + h - 6. - (py + 34.)).max(34.);
+            let above = (py - 6. - (y + 4.)).max(34.);
+            let down = full <= below || below >= above;
+            let mh = full.min(if down { below } else { above });
+            let pm = if down { py + 34. } else { py - mh - 4. };
             list = list.child(
                 at(16., y, 520., h).occlude().on_mouse_down(
                     MouseButton::Left,
@@ -653,11 +827,18 @@ impl Ui {
             let mut menu = panel(pick_x, pm, 205., mh, 6., CARD)
                 .shadow_md()
                 .occlude()
-                .id(("relay-picker", which as usize));
+                .id(("relay-picker", which as usize))
+                .overflow_y_scroll()
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()));
+            let mut body = div()
+                .relative()
+                .w_full()
+                .h(px(if n == 0 { 34. } else { 8. + n as f32 * 30. }))
+                .flex_shrink_0();
             if ends.is_empty() {
-                menu = menu.child(txt(10., 17., 185., L::t("def.noNearby"), 11.5, SUB));
+                body = body.child(txt(10., 17., 185., L::t("def.noNearby"), 11.5, SUB));
             }
-            for (i, e) in ends.iter().take(6).enumerate() {
+            for (i, e) in ends.iter().enumerate() {
                 let opt = e.clone();
                 let sel = if which == 0 {
                     draft.from.as_ref().is_some_and(|v| v.same(&opt))
@@ -681,8 +862,9 @@ impl Ui {
                         d.status.clear();
                     })
                 });
-                menu = menu.child(entry.child(txt(10., 15., 179., e.label(), 12., INK)));
+                body = body.child(entry.child(txt(10., 15., 179., e.label(), 12., INK)));
             }
+            menu = menu.child(body);
             list = list.child(menu);
         }
         (list, h)
@@ -791,6 +973,58 @@ impl RelayDraft {
     }
 }
 
+/// 更新下载源草稿（同 `RelayDraft`，按设置窗口 owner 存，避免改动 main.rs 的 `Ui`）。
+#[derive(Clone, Default)]
+struct UpdateSourceDraft {
+    owner: u64,
+    source: String,
+    base: String,
+    open: bool,
+}
+
+static UPDATE_SOURCE: std::sync::Mutex<Option<UpdateSourceDraft>> = std::sync::Mutex::new(None);
+
+/// 与 WPF `UpdateSourceBox` / `Updater.Mirrors` 相同的有限选项集合：
+/// `auto`、`github`，再加上每个镜像源 URL。
+fn update_source_choices() -> Vec<(String, String)> {
+    let mut out = vec![
+        ("auto".to_string(), L::t("set.updateSource.auto")),
+        ("github".to_string(), L::t("set.updateSource.github")),
+    ];
+    for (i, mirror) in nekodrop_core::updater::MIRRORS.iter().enumerate() {
+        let n = i + 1;
+        out.push(((*mirror).to_string(), L::f("set.updateSource.mirror", &[&n])));
+    }
+    out
+}
+
+/// 读取当前设置窗口的草稿；新窗口首次访问时从 settings.json 取 `update_source`。
+fn with_update_source<T>(ui: &Ui, f: impl FnOnce(&mut UpdateSourceDraft) -> T) -> T {
+    let mark = relay_mark(ui);
+    let mut slot = UPDATE_SOURCE.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = match slot.as_ref() {
+        Some(d) => mark != 0 && d.owner != mark,
+        None => true,
+    };
+    if stale {
+        let mut source = "auto".to_string();
+        if !ui.demo {
+            if let Ok(paths) = AppPaths::discover() {
+                if let Ok(s) = SettingsRepository(paths.settings).load() {
+                    source = s.update_source;
+                }
+            }
+        }
+        *slot = Some(UpdateSourceDraft {
+            owner: mark,
+            base: source.clone(),
+            source,
+            open: false,
+        });
+    }
+    f(slot.get_or_insert_with(UpdateSourceDraft::default))
+}
+
 static RELAY: std::sync::Mutex<Option<RelayDraft>> = std::sync::Mutex::new(None);
 
 fn relay_mark(ui: &Ui) -> u64 {
@@ -825,21 +1059,45 @@ fn relay_push(ui: &mut Ui, both: bool) {
             d.status = L::t("relay.samePair");
             return;
         }
-        match Relay::add(
+        let first = Relay::add(
             &mut d.rules,
             RelayRule {
                 from: from.clone(),
                 to: to.clone(),
             },
-        ) {
-            None => d.status = L::t("relay.samePair"),
-            Some(true) => d.status = L::f("relay.replaced", &[&from.name, &to.name]),
-            Some(false) => d.status = L::f("relay.replacedSome", &[&from.name, &to.name]),
+        );
+        match first {
+            None => {
+                d.status = L::t("relay.samePair");
+                return;
+            }
+            Some(true) if !both => {
+                d.status = L::f("relay.replaced", &[&from.name, &to.name])
+            }
+            _ => d.status.clear(),
         }
         if both {
-            Relay::add(&mut d.rules, RelayRule { from: to, to: from });
+            let back = Relay::add(
+                &mut d.rules,
+                RelayRule {
+                    from: to.clone(),
+                    to: from.clone(),
+                },
+            );
+            if first == Some(true) || back == Some(true) {
+                // 与 WPF 一致：双向都加后只要有一条顶掉了旧规则，就提示旧来源改走新设备。
+                d.status = L::f("relay.replacedSome", &[&from.name, &to.name]);
+            }
         }
     });
+}
+
+/// 当前有没有主面板 / 发送窗口（shell 的 `visible`）。
+fn main_panels_open(cx: &gpui::App) -> bool {
+    cx.windows()
+        .iter()
+        .filter_map(|h| h.downcast::<Ui>())
+        .any(|h| h.read(cx).is_ok_and(|u| matches!(u.page, Page::Main | Page::Send)))
 }
 
 fn para(x: f32, y: f32, w: f32, h: f32, t: String, size: f32, c: u32) -> Div {

@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
 use radar::{arc, disc, node, pointer};
+fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
+    panel(x, y, w, h, skin::button_radius().min(h / 2.), if primary { TEAL } else { skin::DIALOG })
+        .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            label(t, 12., if primary { ON_ACCENT } else { INK })
+                .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+        )
+}
 fn default_badge(x:f32,y:f32)->Div{
     disc(x,y,8.,TEAL).border(px(1.5)).border_color(rgb(BG)).child(icon(6.5,6.5,"\u{e735}",8.,ON_ACCENT))
 }
@@ -21,15 +32,24 @@ impl Ui {
         let n = peers.len();
         if n == 0 {
             let (title, hint) = if self.live.is_none() && !self.demo {
-                ("本地只读预览", "")
+                ("本地只读预览".to_owned(), String::new())
             } else if self.state.version == 0 {
-                ("正在启动…", "")
+                (nekodrop_core::l10n::L::t("status.starting"), String::new())
             } else if self.state.online {
-                ("正在寻找附近的设备…", "请确认对方已开启互传并保持亮屏")
+                (
+                    nekodrop_core::l10n::L::t("radar.looking"),
+                    nekodrop_core::l10n::L::t("radar.lookingHint"),
+                )
             } else if self.state.options.iter().take(6).all(|x| !*x) {
-                ("已关闭", "请在设置中开启传输协议")
+                (
+                    nekodrop_core::l10n::L::t("airdrop.off"),
+                    "请在设置中开启传输协议".to_owned(),
+                )
             } else {
-                ("等待传输服务", "请确认已安装服务并启用对应网络")
+                (
+                    "等待传输服务".to_owned(),
+                    "请确认已安装服务并启用对应网络".to_owned(),
+                )
             };
             return d
                 .child(strong(center(w / 2., h - 42., w, title, 13., INK)))
@@ -315,17 +335,21 @@ impl Ui {
                         width - 63.,
                         by + 14.,
                         61.,
-                        "✓ 已发送",
+                        format!("✓ {}", nekodrop_core::l10n::L::t("dev.sent")),
                         12.,
                         GREEN,
                     )))
                 } else if !incoming {
-                    row = row.child(button(
+                    row = row.child(label_button(
                         width - 63.,
                         by,
                         50.,
                         26.,
-                        if done { "再发" } else { "发送" },
+                        if done {
+                            nekodrop_core::l10n::L::t("hist.resend")
+                        } else {
+                            nekodrop_core::l10n::L::t("dev.send")
+                        },
                         false,
                     ))
                 }

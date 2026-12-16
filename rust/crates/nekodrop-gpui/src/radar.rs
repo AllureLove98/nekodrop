@@ -172,9 +172,17 @@ impl Ui {
     // Snapshot fixtures use exactly the same renderer as live protocol events.
     pub fn fixture(&mut self, response: usize) {
         use serde_json::json;
+        let first = self.state.version == 0;
         self.response = response;
         self.state.stored = (response == 3).then(Instant::now);
         self.start = Instant::now();
+        if first {
+            // App.Snapshots.cs stages the same two sample files in every window.
+            self.state.files = vec![
+                r"C:\Users\me\Pictures\IMG_2048.HEIC".into(),
+                r"C:\Users\me\Documents\Plan.pdf".into(),
+            ];
+        }
         self.state.version = 1;
         self.state.online = !self.offline;
         self.state.devices = if self.offline {
@@ -319,13 +327,141 @@ impl Ui {
                 d = d.child(wave(x, y, 29. * scale, t));
             }
         }
-        self.nearby(d, width, h, r, win, cx)
+        let mut d = self.nearby(d, width, h, r, win, cx);
+        if self.page == Main {
+            if let Some((title, detail, color)) = self.main_hint() {
+                if !self.state.devices.is_empty() {
+                    // Keep the top device row clear: status pill sits above it.
+                    if self.mode == 0 {
+                        let line = if detail.is_empty() {
+                            title
+                        } else {
+                            format!("{} · {}", title, detail)
+                        };
+                        let pw = width - 56.;
+                        let line = wireless::fit(win, &line, pw - 16., 12., FontWeight::NORMAL);
+                        d = d.child(
+                            at(28., 4., pw, 24.)
+                                .rounded(px(12.))
+                                .bg(rgb(TINT))
+                                .child(center(pw / 2., 12., pw - 16., line, 12., color)),
+                        );
+                    }
+                } else {
+                    // No device rows: replace the empty-state copy below the ring.
+                    d = d
+                        .child(at(0., h - 74., width, 68.).bg(rgb(PANEL)))
+                        .child(strong(center(
+                            width / 2.,
+                            h - 58.,
+                            width - 24.,
+                            title,
+                            13.,
+                            color,
+                        )));
+                    if !detail.is_empty() {
+                        d = d.child(
+                            at(20., h - 42., width - 40., 38.)
+                                .overflow_hidden()
+                                .text_size(px(11.))
+                                .line_height(px(15.))
+                                .text_color(rgb(SUB))
+                                .text_center()
+                                .child(detail),
+                        );
+                    }
+                }
+            }
+        }
+        d
     }
     fn channels_closed(&self) -> bool {
         self.offline
             || (!self.demo
                 && !self.options.is_empty()
                 && self.options.iter().take(6).all(|on| !*on))
+    }
+    /// Main-window status hint derived purely from what the snapshot already
+    /// carries. Mirrors App.Events.cs (state -> air), RadarView.xaml.cs
+    /// Hint/ShowBlocked, and the receiving / done hub states.
+    fn main_hint(&self) -> Option<(String, String, u32)> {
+        use nekodrop_core::l10n::L;
+        if self.offline {
+            return None;
+        }
+        let peers = &self.state.devices;
+        if let Some(ask) = peers
+            .iter()
+            .map(|v| &v["ask"])
+            .find(|a| a["receiving"] == true)
+        {
+            let p = ask["progress"].as_f64().unwrap_or(0.).clamp(0., 1.);
+            let detail = if p > 0. {
+                L::f("req.receivingPct", &[&p])
+            } else {
+                String::new()
+            };
+            return Some((L::t("req.receiving"), detail, TEAL));
+        }
+        if let Some(stored) = self.state.stored {
+            let done = self.still || stored.elapsed().as_secs_f32() < 3.;
+            if done {
+                let name = peers
+                    .iter()
+                    .filter(|v| v["state"] == "sent")
+                    .filter_map(|v| v["name"].as_str())
+                    .find(|n| !n.is_empty());
+                let text = if let Some(name) = name {
+                    L::f("done.received", &[&name])
+                } else if !self.folder.is_empty() {
+                    L::f("done.savedTo", &[&self.folder])
+                } else {
+                    String::new()
+                };
+                if !text.is_empty() {
+                    return Some((text, String::new(), GREEN));
+                }
+            }
+        }
+        if self.demo || self.live.is_none() {
+            return None;
+        }
+        let wifi = &self.state.wifi;
+        let radio = wifi["radio"].as_str();
+        if self.channels_closed() {
+            return Some((L::t("status.off"), L::t("radar.offHint"), SUB));
+        }
+        if radio == Some("service_stopped") || (wifi.is_null() && self.state.version > 0) {
+            return Some((L::t("status.noService"), L::t("radar.serviceHint"), RED));
+        }
+        if radio == Some("error") {
+            let detail = wifi["detail"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| self.state.error.clone());
+            return Some((L::t("status.error"), detail, RED));
+        }
+        if self.state.version == 0 {
+            return Some((L::t("status.starting"), String::new(), INK));
+        }
+        let mode = wifi["effectiveMode"]
+            .as_str()
+            .or_else(|| wifi["mode"].as_str())
+            .unwrap_or("");
+        if wifi["card"].as_str() == Some("") && mode != "off" {
+            return Some((L::t("radar.noCard"), L::t("radar.noCardHint"), INK));
+        }
+        if radio == Some("starting") {
+            return Some((L::t("status.starting"), String::new(), INK));
+        }
+        if !matches!(radio, Some("on" | "ready")) {
+            if mode == "off" {
+                return Some((L::t("status.off"), L::t("radar.offHint"), SUB));
+            }
+            return Some((L::t("status.standby"), L::t("radar.standby"), SUB));
+        }
+        None
     }
     fn activity_mark(&self) -> Div {
         let peers = &self.state.devices;
@@ -405,51 +541,97 @@ impl Ui {
                     cx.listener(|s, e: &ExternalPaths, _, _| s.stage_files(Self::paths(e))),
                 ))
         }
+        let mut send_extra = 0.;
         if send {
+            use nekodrop_core::l10n::L;
+            use std::path::Path;
+            let files: Vec<(String, String)> = self
+                .state
+                .files
+                .iter()
+                .map(|p| {
+                    let name = Path::new(p)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    (name, p.clone())
+                })
+                .collect();
+            let total = files.len();
+            // Two rows keep the radar, peers and footer clear in the 440x650 window.
+            const MAX_ROWS: usize = 2;
+            let shown = total.min(MAX_ROWS);
+            let extra = if shown == 0 {
+                0.
+            } else {
+                20. * shown as f32 - 18.
+            };
+            send_extra = extra;
+            let hy = if shown == 0 { 77. } else { 66. };
             root = root
-                .child(panel(16., 54., 408., 46., 8., CARD))
-                .child(icon(36., 77., "\u{e7c3}", 14., TEAL))
+                .child(panel(16., 54., 408., 46. + extra, 8., CARD))
+                .child(icon(36., hy, "\u{e7c3}", 14., TEAL))
                 .child(strong(txt(
                     53.,
-                    77.,
-                    235.,
-                    if self.demo {
-                        "IMG_2048.HEIC 等 2 项".to_owned()
-                    } else {
+                    hy,
+                    172.,
+                    if shown == 0 {
                         self.payload()
+                    } else {
+                        L::t("main.files")
                     },
                     13.,
                     INK,
                 )))
                 .child(
-                    at(301., 68., 22., 19.)
+                    at(301., hy - 9.5, 22., 19.)
                         .rounded_full()
                         .bg(rgb(TINT))
-                        .child(center(
-                            11.,
-                            9.,
-                            22.,
-                            if self.demo {
-                                "2".into()
-                            } else {
-                                self.state.files.len().to_string()
-                            },
-                            11.,
-                            TEAL,
-                        )),
+                        .child(center(11., 9., 22., total.to_string(), 11., TEAL)),
                 )
                 .child(click(
-                    txt(335., 77., 42., "粘贴", 12., SUB),
+                    txt(335., hy, 42., "粘贴", 12., SUB),
                     905,
                     cx,
                     |s, _, _| s.paste(),
                 ))
                 .child(click(
-                    txt(378., 77., 42., "清空", 12., SUB),
+                    txt(378., hy, 42., "清空", 12., SUB),
                     906,
                     cx,
                     |s, _, _| s.dispatch(live::Action::Clear),
-                ))
+                ));
+            if total > shown {
+                root = root.child(txt(
+                    232.,
+                    hy,
+                    58.,
+                    format!("+{}", total - shown),
+                    11.,
+                    SUB,
+                ));
+            }
+            for (i, (name, path)) in files.into_iter().take(shown).enumerate() {
+                let cy = 88. + 20. * i as f32;
+                let fit = wireless::fit(win, &name, 354., 12., FontWeight::NORMAL);
+                let file = path.clone();
+                root = root
+                    .child(txt(30., cy, 356., fit, 12., INK))
+                    .child(click(
+                        at(396., cy - 10., 20., 20.)
+                            .child(icon(10., 10., "\u{e711}", 9., SUB)),
+                        990 + i,
+                        cx,
+                        move |s, _, _| {
+                            if s.demo {
+                                s.state.files.retain(|p| p != &file);
+                            } else {
+                                s.dispatch(live::Action::Unstage(file.clone()));
+                            }
+                        },
+                    ));
+            }
         } else {
             root = root
                 .child(click(
@@ -580,7 +762,7 @@ impl Ui {
             }
         }
         let banner=send && !self.state.default_dispatch.is_null();
-        let h = if send { if banner{376.}else{430.} } else { 378. };
+        let h = if send { (if banner{376.}else{430.}) - send_extra } else { 378. };
         let (mut root, top) = if send {
             (root, top)
         } else {
@@ -669,7 +851,7 @@ impl Ui {
         );
         if send {
             use nekodrop_core::l10n::L;
-            let mut top=top;
+            let mut top=top+send_extra;
             if banner{
                 let a=&self.state.default_dispatch;
                 let names=|key:&str|a[key].as_array().into_iter().flatten().filter_map(|n|n.as_str()).collect::<Vec<_>>().join("、");

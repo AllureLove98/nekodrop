@@ -316,7 +316,14 @@ impl Render for Prompt {
             .child(click(
                 at(18., 254., 404., 30.)
                     .child(pages::toggle(0., 5., self.block))
-                    .child(txt(47., 15., 346., "不再允许此插件显示对话框", 12., SUB)),
+                    .child(txt(
+                        47.,
+                        15.,
+                        346.,
+                        nekodrop_core::l10n::L::t("plugin.dialogBlock"),
+                        12.,
+                        SUB,
+                    )),
                 2,
                 cx,
                 |s, _, _| s.block = !s.block,

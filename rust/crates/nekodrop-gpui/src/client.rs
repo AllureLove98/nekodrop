@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::*;
+use nekodrop_core::l10n::L;
 use live::{Action, Snapshot};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -71,6 +72,8 @@ impl Ui {
             self.accent = state.accent.clone();
             self.sort = state.sort;
             self.finder_look = state.finder_look;
+            self.language = state.language.clone();
+            self.sort_language = state.sort_language.clone();
             self.hub = state.hub;
             self.tray = state.tray;
             self.contacts = state.contacts;
@@ -86,14 +89,17 @@ impl Ui {
                     peer: r.peer.clone(),
                     name: r.name.clone(),
                     detail: format!(
-                        "{} {} · {}{}",
-                        if r.is_sent() { "发送到" } else { "来自" },
-                        r.peer,
+                        "{} · {}{}",
+                        if r.is_sent() {
+                            L::f("hist.to", &[&r.peer])
+                        } else {
+                            L::f("hist.from", &[&r.peer])
+                        },
                         nekodrop_core::history::TransferRecord::format_bytes(r.bytes),
                         if r.failed() {
-                            " · 传输未完成"
+                            format!(" · {}", L::t("main.incomplete"))
                         } else {
-                            ""
+                            String::new()
                         }
                     ),
                     sent: r.is_sent(),
@@ -214,7 +220,7 @@ impl Ui {
                 y,
                 width,
                 25. * scale,
-                if accept { "接受" } else { "拒绝" },
+                if accept { L::t("accept") } else { L::t("decline") },
                 accept,
             ),
             6000 + i * 2 + accept as usize,
@@ -233,7 +239,7 @@ impl Ui {
     }
     pub fn payload(&self) -> String {
         let Some(first) = self.state.files.first() else {
-            return "拖放文件到这里".into();
+            return L::t("main.dropHint");
         };
         let name = std::path::Path::new(first)
             .file_name()
@@ -242,7 +248,8 @@ impl Ui {
         if self.state.files.len() == 1 {
             name.into_owned()
         } else {
-            format!("{name} 等 {} 项", self.state.files.len())
+            let n = self.state.files.len();
+            L::f("send.summary", &[&name, &n])
         }
     }
     pub fn note(&self, root: Div, width: f32, cx: &mut Context<Self>) -> Div {

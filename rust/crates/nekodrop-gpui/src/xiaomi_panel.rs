@@ -35,8 +35,8 @@ impl Ui {
         &self,
         mut list: Div,
         y: f32,
-        title: &'static str,
-        desc: &'static str,
+        title: String,
+        desc: String,
         cx: &mut Context<Self>,
     ) -> (Div, f32) {
         let p = self.prefs.xiaomi.clone();
@@ -49,36 +49,40 @@ impl Ui {
             let uid = p["userId"].as_str().unwrap_or("");
             (
                 if uid.is_empty() {
-                    "已登录小米账号。".to_owned()
+                    L::t("acct.xiaomiIn")
                 } else {
-                    format!("已登录小米账号 {uid}")
+                    format!("{} {uid}", L::t("acct.xiaomi"))
                 },
                 GREEN,
             )
         } else if !error.is_empty() {
             (error.to_owned(), RED)
         } else if waiting {
-            ("等待手机扫码确认…".to_owned(), TEAL)
+            (L::t("mx.account.waiting"), TEAL)
         } else if self.live.is_none() {
             ("演示模式：未连接收发引擎。".to_owned(), SUB)
         } else {
-            ("未登录。点「扫码登录」用手机小米互传扫码。".to_owned(), SUB)
+            (L::t("acct.xiaomiOut"), SUB)
         };
-        let h = if code.is_some() { 446. } else { 188. };
+        // Long translations (e.g. English/French mx.onHint) need more lines
+        // than the Chinese original; grow the card and shift what follows.
+        let desc_h = super::preferences::text_height(&desc, 432., 12., 16.).max(68.);
+        let shift = desc_h - 68.;
+        let h = (if code.is_some() { 446. } else { 188. }) + shift;
         list = list
             .child(panel(16., y, 520., h, 8., CARD))
             .child(strong(txt(14., y + 23., 452., title, 13., INK)))
             .child(self.switch(4, y + 13., cx))
             .child(
-                at(31., y + 36., 432., 68.)
+                at(31., y + 36., 432., desc_h)
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(rgb(SUB))
                     .child(desc),
             )
-            .child(at(31., y + 108., 490., 1.).bg(rgb(EDGE)))
+            .child(at(31., y + 108. + shift, 490., 1.).bg(rgb(EDGE)))
             .child(
-                at(31., y + 114., 490., 26.)
+                at(31., y + 114. + shift, 490., 26.)
                     .text_size(px(12.))
                     .line_height(px(13.))
                     .text_color(rgb(colour))
@@ -94,7 +98,7 @@ impl Ui {
         let now = p.clone();
         list = list
             .child(click(
-                button(31., y + 148., 110., 30., label, primary),
+                button(31., y + 148. + shift, 110., 30., label, primary),
                 8700,
                 cx,
                 move |ui, _, cx| {
@@ -111,20 +115,26 @@ impl Ui {
                 },
             ))
             .child(click(
-                button(151., y + 148., 100., 30., "刷新状态", false),
+                button(151., y + 148. + shift, 100., 30., "刷新状态", false),
                 8701,
                 cx,
                 |ui, _, cx| ui.xiaomi_status(cx),
+            ))
+            .child(click(
+                button(261., y + 148. + shift, 130., 30., L::t("mx.showQr"), false),
+                8702,
+                cx,
+                |ui, _, cx| crate::xiaomi_share::open(ui, cx),
             ));
         if let Some(src) = code {
             list = list
-                .child(at(31., y + 186., 240., 240.).child(img(src).size_full()))
+                .child(at(31., y + 186. + shift, 240., 240.).child(img(src).size_full()))
                 .child(
-                    at(289., y + 186., 214., 120.)
+                    at(289., y + 186. + shift, 214., 120.)
                         .text_size(px(12.))
                         .line_height(px(18.))
                         .text_color(rgb(SUB))
-                        .child("打开手机「小米互传」→「扫一扫」，对准左侧二维码并在手机上确认，本机就会出现在「我的笔记本」里。"),
+                        .child(L::t("mx.pairLead")),
                 );
         }
         (list, h)

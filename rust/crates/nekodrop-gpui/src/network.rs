@@ -6,6 +6,24 @@ use serde_json::{json, Value};
 const MODES: [&str; 3] = ["concurrent", "ondemand", "off"];
 const ACCEPT: [&str; 3] = ["off", "contacts", "everyone"];
 const IDLE: [u64; 4] = [15, 30, 60, 90];
+fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
+    panel(
+        x,
+        y,
+        w,
+        h,
+        skin::button_radius().min(h / 2.),
+        if primary { TEAL } else { skin::DIALOG },
+    )
+    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(
+        label(t, 12., if primary { ON_ACCENT } else { INK })
+            .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+    )
+}
 
 #[derive(Clone, Default)]
 pub struct Preferences {
@@ -90,7 +108,7 @@ fn segment(
     x: f32,
     y: f32,
     width: f32,
-    items: &[(&str, f32)],
+    items: &[(String, f32)],
     chosen: usize,
     group: usize,
     cx: &mut Context<Ui>,
@@ -108,7 +126,7 @@ fn segment(
                 *size / 2.,
                 12.,
                 *size,
-                title.to_string(),
+                title.clone(),
                 12.,
                 if selected { TEAL } else { SUB },
             ));
@@ -221,7 +239,12 @@ impl Ui {
                 380.,
                 482.,
                 141.,
-                &[("15s", 34.), ("30s", 34.), ("60s", 34.), ("90s", 33.)],
+                &[
+                    ("15s".to_owned(), 34.),
+                    ("30s".to_owned(), 34.),
+                    ("60s".to_owned(), 34.),
+                    ("90s".to_owned(), 33.),
+                ],
                 idle,
                 0,
                 cx,
@@ -236,10 +259,14 @@ impl Ui {
                 INK,
             )))
             .child(segment(
-                359.,
+                306.,
                 563.,
-                162.,
-                &[("关闭", 38.), ("仅限联系人", 79.), ("全部", 39.)],
+                215.,
+                &[
+                    (L::t("set.autoAccept.off"), 48.),
+                    (L::t("set.autoAccept.contacts"), 78.),
+                    (L::t("set.autoAccept.everyone"), 87.),
+                ],
                 accept,
                 1,
                 cx,
@@ -258,7 +285,10 @@ impl Ui {
                 335.,
                 706.,
                 186.,
-                &[("兼容 (JPG)", 84.), ("原格式 (HEIC)", 96.)],
+                &[
+                    (L::t("set.media.compatible"), 92.),
+                    (L::t("set.media.original"), 88.),
+                ],
                 usize::from(original),
                 2,
                 cx,
@@ -315,7 +345,7 @@ impl Ui {
                 INK,
             )))
             .child(click(
-                button(464., 1027., 57., 28., "添加", false),
+                label_button(464., 1027., 57., 28., L::t("set.trustedAdd"), false),
                 83200,
                 cx,
                 |s, _, _| s.prefs.network.picking = true,

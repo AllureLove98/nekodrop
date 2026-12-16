@@ -353,6 +353,29 @@ pub fn stripe(mut d: Div, width: f32) -> Div {
     d
 }
 
+fn text_width(t: &str, size: f32) -> f32 {
+    t.chars()
+        .map(|c| if (c as u32) >= 0x2E80 { size } else { 0.55 * size })
+        .sum()
+}
+fn label_button(x: f32, y: f32, w: f32, h: f32, t: String, primary: bool) -> Div {
+    panel(
+        x,
+        y,
+        w,
+        h,
+        skin::button_radius().min(h / 2.),
+        if primary { TEAL } else { DIALOG },
+    )
+    .border_color(rgb(if primary { TEAL } else { 0xd6d6d6 }))
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(
+        label(t, 12., if primary { ON_ACCENT } else { INK })
+            .when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
+    )
+}
 fn swatch(t: &Value, sys: (bool, u32)) -> Div {
     let v = &t["swatch"];
     let palette = Palette::new(t, sys);
@@ -465,6 +488,21 @@ impl Ui {
         let choice = selected.map_or("", id);
         let custom = selected.is_some_and(|v| v["_custom"] == true);
         let dy = self.theme_extra();
+        let import_label = L::t("set.themeImport");
+        let import_w = text_width(&import_label, 12.) + 16.;
+        let import_x = 524. - import_w;
+        let remove_label = if custom {
+            Some(L::t("set.themeRemove"))
+        } else {
+            None
+        };
+        let remove_w = remove_label
+            .as_deref()
+            .map_or(0., |t| text_width(t, 12.) + 16.);
+        let remove_x = import_x - 6. - remove_w;
+        let hint_w = (if custom { remove_x } else { import_x }) - 6. - 31.;
+        let system_label = L::t("set.accent.system");
+        let system_w = text_width(&system_label, 12.) + 14.;
         cards = cards
             .child(
                 panel(16., 338., 520., 112. + dy, 8., CARD).drag_over::<ExternalPaths>(
@@ -481,52 +519,52 @@ impl Ui {
                     },
                 ),
             )
-            .child(strong(txt(31., 362., 136., "主题色", 13., INK)))
-            .child(txt(31., 380., 155., "按钮、开关和雷达的颜色", 12., SUB))
-            .child(at(31., 398. + dy, 490., 1.).bg(rgb(EDGE)))
-            .child(txt(
-                31.,
-                423. + dy,
-                if custom { 270. } else { 322. },
-                "拖入 .nekotheme 文件即可安装主题",
-                11.,
-                SUB,
-            ))
+            .child(strong(txt(31., 362., 180., L::t("set.accent"), 13., INK)))
+            .child(txt(31., 380., 490., L::t("set.accentHint"), 12., SUB))
             .child(click(
-                button(382., 409. + dy, 75., 26., "导入主题...", false),
-                17001,
-                cx,
-                |s, _, cx| s.perform("import_theme_dialog", Value::Null, cx),
-            ))
-            .child(click(
-                txt(467., 423. + dy, 60., "主题目录", 12., SUB),
+                txt(384., 362., 140., L::t("set.themeFolder"), 12., SUB),
                 17002,
                 cx,
                 |s, _, cx| s.perform("open_themes", Value::Null, cx),
+            ))
+            .child(at(31., 390. + dy, 490., 1.).bg(rgb(EDGE)))
+            .child(txt(
+                31.,
+                431. + dy,
+                hint_w,
+                L::t("set.themeDropHint"),
+                10.,
+                SUB,
+            ))
+            .child(click(
+                label_button(import_x, 419. + dy, import_w, 26., import_label, false),
+                17001,
+                cx,
+                |s, _, cx| s.perform("import_theme_dialog", Value::Null, cx),
             ));
-        if custom {
+        if let Some(remove_label) = remove_label {
             let key = choice.to_owned();
             let caption = title(selected.unwrap()).to_string();
             cards = cards.child(click(
-                button(319., 409. + dy, 57., 26., "移除", false),
+                label_button(remove_x, 419. + dy, remove_w, 26., remove_label, false),
                 17003,
                 cx,
                 move |s, _, cx| {
-                    if identity::confirm(&format!("移除主题「{caption}」？")) {
+                    if identity::confirm(&L::f("set.themeRemoveAsk", &[&caption])) {
                         s.perform("remove_custom_theme", json!({"id":key}), cx)
                     }
                 },
             ));
         }
-        let mut x = 185.;
-        let mut y = 358.;
+        let mut x = 31.;
+        let mut y = 392. + dy;
         for (i, t) in self.state.themes.iter().enumerate() {
             let key = id(t).to_owned();
             let active = key == choice;
-            let width = if key.is_empty() { 72. } else { 26. };
+            let width = if key.is_empty() { system_w } else { 26. };
             if x + width > 524. {
                 y += 30.;
-                x = 185.;
+                x = 31.;
             }
             let control = if key.is_empty() {
                 at(x, y, width, 26.)
@@ -536,7 +574,7 @@ impl Ui {
                         width / 2.,
                         13.,
                         width,
-                        "跟随系统",
+                        system_label.clone(),
                         12.,
                         if active { TEAL } else { SUB },
                     ))

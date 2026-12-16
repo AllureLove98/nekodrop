@@ -11,7 +11,7 @@ pub struct General {
     startup: Option<bool>,
     hotkey: Option<bool>,
     keys: Option<String>,
-    recording: bool,
+    pub recording: bool,
 }
 
 fn combo(key: &str, m: Modifiers) -> Option<String> {
@@ -69,15 +69,22 @@ impl Ui {
         let startup = g.startup.unwrap_or(self.state.startup);
         let hotkey = g.hotkey.unwrap_or(self.state.global_hotkey);
         let raw = g.keys.as_ref().unwrap_or(&self.state.hotkey_keys);
+        let current = if try_parse_combo(raw).is_some() {
+            raw.as_str()
+        } else {
+            DEFAULT_HOTKEY
+        };
         let display = if g.recording {
             L::t("set.hotkeyPress")
         } else {
-            format_display(if try_parse_combo(raw).is_some() {
-                raw
-            } else {
-                DEFAULT_HOTKEY
-            })
+            format_display(current)
         };
+        let hint = if g.recording {
+            L::t("set.hotkeyRecordTip")
+        } else {
+            L::t("set.hotkeyHint")
+        };
+        let custom = current != DEFAULT_HOTKEY;
         cards = cards
             .child(panel(16., y, 520., 191., 8., CARD))
             .child(strong(txt(
@@ -98,7 +105,7 @@ impl Ui {
             .child(strong(txt(
                 31.,
                 y + 76.,
-                122.,
+                116.,
                 L::t("set.hotkey"),
                 13.,
                 INK,
@@ -109,18 +116,14 @@ impl Ui {
                 cx,
                 move |s, _, _| s.prefs.general.hotkey = Some(!hotkey),
             ))
-            .child(click(
-                center(371., y + 76., 92., L::t("set.hotkeyReset"), 12., SUB),
-                89602,
-                cx,
-                |s, w, _| {
-                    let g = &mut s.prefs.general;
-                    g.recording = false;
-                    g.keys = Some(DEFAULT_HOTKEY.into());
-                    w.blur()
-                },
+            .child(txt(
+                31.,
+                y + 102.,
+                478.,
+                hint,
+                12.,
+                if g.recording { TEAL } else { SUB },
             ))
-            .child(txt(31., y + 102., 445., L::t("set.hotkeyHint"), 12., SUB))
             .child(at(31., y + 123., 490., 1.).bg(rgb(EDGE)))
             .child(strong(txt(
                 31.,
@@ -141,16 +144,17 @@ impl Ui {
             .child(self.switch(6, y + 135., cx));
         if let Some(focus) = g.focus.as_ref() {
             let handle = focus.clone();
-            let button = panel(
-                153.,
+            let edit_handle = handle.clone();
+            let recorder = panel(
+                150.,
                 y + 62.,
-                166.,
+                120.,
                 28.,
                 skin::button_radius(),
                 skin::DIALOG,
             )
             .when(g.recording, |d| d.border_color(rgb(TEAL)))
-            .child(center(83., 14., 162., display, 11., INK))
+            .child(center(60., 14., 118., display, 11., INK))
             .track_focus(focus)
             .on_mouse_down_out(cx.listener(|s, _, w, cx| {
                 if s.prefs.general.recording {
@@ -166,20 +170,59 @@ impl Ui {
                 }
                 cx.stop_propagation();
                 w.prevent_default();
-                if e.keystroke.key != "escape" {
-                    let Some(v) = combo(&e.keystroke.key, e.keystroke.modifiers) else {
-                        return;
-                    };
-                    g.keys = Some(v);
+                if e.keystroke.key == "escape" {
+                    // Esc cancels and keeps the previous draft value: only an
+                    // accepted chord writes `keys`.
+                    g.recording = false;
+                    w.blur();
+                    cx.notify();
+                    return;
                 }
+                let Some(v) = combo(&e.keystroke.key, e.keystroke.modifiers) else {
+                    return;
+                };
+                g.keys = Some(v);
                 g.recording = false;
                 w.blur();
                 cx.notify();
             }));
-            cards = cards.child(click(button, 89603, cx, move |s, w, _| {
-                s.prefs.general.recording = true;
-                w.focus(&handle);
-            }));
+            cards = cards
+                .child(click(recorder, 89603, cx, move |s, w, _| {
+                    s.prefs.general.recording = true;
+                    w.focus(&handle);
+                }))
+                .child(click(
+                    panel(274., y + 62., 56., 28., skin::button_radius(), skin::DIALOG)
+                        .when(g.recording, |d| d.border_color(rgb(TEAL)))
+                        .child(center(
+                            28.,
+                            14.,
+                            56.,
+                            if g.recording { "录制中" } else { "修改" },
+                            11.,
+                            INK,
+                        )),
+                    89604,
+                    cx,
+                    move |s, w, _| {
+                        s.prefs.general.recording = true;
+                        w.focus(&edit_handle);
+                    },
+                ));
+            if custom {
+                cards = cards.child(click(
+                    panel(334., y + 62., 92., 28., skin::button_radius(), skin::DIALOG)
+                        .child(center(46., 14., 92., L::t("set.hotkeyReset"), 11., SUB)),
+                    89602,
+                    cx,
+                    |s, w, _| {
+                        let g = &mut s.prefs.general;
+                        g.recording = false;
+                        g.keys = Some(DEFAULT_HOTKEY.into());
+                        w.blur()
+                    },
+                ));
+            }
         }
         cards
     }
