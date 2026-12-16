@@ -284,7 +284,7 @@ impl Ui {
             7 => {
                 let release = self.state.update_tag.clone();
                 list = list
-                    .child(card(16., 344., "nekodrop 3.2.5-alpha".to_owned()))
+                    .child(card(16., 344., format!("nekodrop {}", nekodrop_core::APP_VERSION)))
                     .child(txt(
                         31.,
                         61.,

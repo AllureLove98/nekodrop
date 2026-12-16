@@ -528,7 +528,7 @@ async fn run(
                             }
                         }
                     }
-                    Action::Dismiss => {}
+                    Action::Dismiss => { s.error.clear(); }
                     Action::Transfer(name, args) => match tr.command(&d, name, &args) {
                         Ok(_) => {
                             if name == "send_to_devices" && args["files"].is_null() {

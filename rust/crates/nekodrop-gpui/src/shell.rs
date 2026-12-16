@@ -154,11 +154,19 @@ async fn drive(
         if let Some(state) = l.changed(ui.state.version) {
             if state.saved != ui.state.saved {
                 if let Ok(s) = repo.load() {
-                    if settings.start_with_windows!=s.start_with_windows {
+                    let language_changed = settings.language != s.language;
+                    if language_changed {
+                        L::use_lang(&s.language);
+                    }
+                    if settings.start_with_windows != s.start_with_windows || language_changed {
                         if let Ok(exe)=std::env::current_exe(){
                             if exe.with_file_name("nekodrop-engine.exe").is_file() ||
                                exe.with_file_name("nekodrop-service-rs.exe").is_file(){
-                                nekodrop_win_shell::shell_reg::register_startup(&exe.to_string_lossy(),s.start_with_windows);
+                                if language_changed {
+                                    nekodrop_win_shell::shell_reg::register_shell(s.start_with_windows, L::code(), &L::t("verb"));
+                                } else {
+                                    nekodrop_win_shell::shell_reg::register_startup(&exe.to_string_lossy(),s.start_with_windows);
+                                }
                             }
                         }
                     }
@@ -296,7 +304,9 @@ async fn drive(
  if files.is_empty(){open=Some(if send{Send}else{Main})}else{l.send(Action::Explorer(files,send));open=Some(Send)}
  }
  }
- _=>{}
+ // The WebView drag callbacks are only emitted by the Tauri drop hook, and the
+ // native host never deactivates the app; accept them so the match stays exhaustive.
+ E::WebViewDropQuery{..}|E::WebViewDragLeft{..}|E::WebViewDropped{..}|E::AppDeactivated{..}=>{}
  }
         }
         if cx
