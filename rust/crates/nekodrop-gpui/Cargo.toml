@@ -24,5 +24,8 @@ base64.workspace = true
 zip.workspace = true
 tempfile.workspace = true
 
+[build-dependencies]
+tauri-winres = "0.3.7"
+
 [dev-dependencies]
 nekodrop-localsend = {path="../nekodrop-localsend"}

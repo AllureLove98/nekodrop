@@ -84,6 +84,46 @@ fn button(x: f32, y: f32, w: f32, h: f32, t: impl Into<SharedString>, primary: b
         .justify_center().overflow_hidden().px(px(4.)).child(label(t, 12., if primary { ON_ACCENT } else { INK }).min_w_0().truncate().when(primary, |a| a.font_weight(FontWeight::SEMIBOLD)),
         )
 }
+// A synchronous Win32 file chooser pumps messages while GPUI still has
+// the window/entity borrowed. Run the dialog on rfd's STA and only apply
+// the result after returning to the owning window's event loop.
+fn pick_path<T: 'static>(
+    window: &mut Window,
+    cx: &mut Context<T>,
+    dialog: rfd::AsyncFileDialog,
+    folder: bool,
+    apply: impl FnOnce(&mut T, &std::path::Path, &mut Context<T>) + 'static,
+) {
+    // GPUI 0.2.2 implements HWND but panics on Windows display_handle().
+    // rfd requests both, so provide the stateless Windows display directly.
+    use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle};
+    struct Owner<'a>(&'a Window);
+    impl HasWindowHandle for Owner<'_> {
+        fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, HandleError> {
+            HasWindowHandle::window_handle(self.0)
+        }
+    }
+    impl HasDisplayHandle for Owner<'_> {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            Ok(DisplayHandle::windows())
+        }
+    }
+    let dialog = dialog.set_parent(&Owner(window));
+    cx.spawn_in(window, async move |weak, cx| {
+        let selected = if folder {
+            dialog.pick_folder().await
+        } else {
+            dialog.pick_file().await
+        };
+        if let Some(selected) = selected {
+            let _ = weak.update_in(cx, |ui, _, cx| {
+                apply(ui, selected.path(), cx);
+                cx.notify();
+            });
+        }
+    }).detach();
+}
+
 fn click<T: 'static>(
     d: Div,
     id: usize,
@@ -143,6 +183,7 @@ struct Ui {
     start: Instant,
     scroll: ScrollHandle,
     glide: motion::Glide,
+    thumb_drag: Option<pages::ThumbDrag>,
     peers: ScrollHandle,
     peer_glide: motion::Glide,
     frames: Option<Vec<Instant>>,
@@ -205,6 +246,7 @@ impl Ui {
             start: Instant::now(),
             scroll: ScrollHandle::new(),
             glide: Default::default(),
+            thumb_drag: None,
             peers: ScrollHandle::new(),
             peer_glide: Default::default(),
             frames: (demo && has("--measure")).then(Vec::new),
@@ -351,6 +393,7 @@ impl Ui {
         child.scroll = ScrollHandle::new();
         child.peers = ScrollHandle::new();
         child.glide = Default::default();
+        child.thumb_drag = None;
         child.peer_glide = Default::default();
         child.scene = Default::default();
         child.start = Instant::now();
@@ -566,6 +609,7 @@ impl Render for Ui {
         let content=self.peer_options(content,width,height,cx);
         let content = self.note(content, width, cx);
         let content = self.panel_frame(content, w);
+        let content = self.track_thumb(content, cx);
         if matches!(self.page, Main | Send) {
             // MainWindow.xaml.cs:352 / SendWindow.xaml.cs:74 bind Ctrl+V to paste.
             content.on_key_down(cx.listener(|s, e: &KeyDownEvent, _w, cx| {

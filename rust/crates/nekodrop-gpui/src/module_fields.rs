@@ -374,16 +374,17 @@ impl Ui {
                             button(440., y, 64., 32., "选择…", false),
                             token,
                             cx,
-                            move |s, _, cx| {
-                                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                            move |_, w, cx| {
+                                let key = key.clone();
+                                pick_path(w, cx, rfd::AsyncFileDialog::new(), true, move |s, folder, cx| {
                                     let picked = folder.to_string_lossy().into_owned();
                                     // A folder longer than the setting allows is
                                     // dropped, as the reference does
                                     // (`dialog.FolderName.Length <= s.MaxLength`).
                                     if max.is_none_or(|max| picked.chars().count() <= max) {
-                                        s.put_option(key.clone(), picked, cx);
+                                        s.put_option(key, picked, cx);
                                     }
-                                }
+                                });
                             },
                         ));
                 }

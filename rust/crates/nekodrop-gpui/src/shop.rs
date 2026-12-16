@@ -118,16 +118,15 @@ impl Ui {
             cx,
         )
     }
-    fn package_file(&mut self, cx: &mut Context<Self>) {
+    fn package_file(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.prefs.busy {
             return;
         }
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter(L::t("store.fileFilter"), &["zip", "nekoplugin"])
-            .pick_file()
-        {
-            self.perform("install_plugin_file", json!({"path":path}), cx)
-        }
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter(L::t("store.fileFilter"), &["zip", "nekoplugin"]);
+        pick_path(w, cx, dialog, false, |s, path, cx| {
+            s.perform("install_plugin_file", json!({"path":path}), cx)
+        });
     }
     pub fn pending_modules(&self) -> Option<&Vec<String>> {
         let want = self.prefs.shop.pending.as_ref()?;
@@ -419,7 +418,7 @@ impl Ui {
             label_button(16., y, 154., 33., L::t("store.fromFile"), false),
             2200,
             cx,
-            |s, _, cx| s.package_file(cx),
+            |s, w, cx| s.package_file(w, cx),
         ))
         .h(px(y + 55.))
     }
@@ -488,7 +487,7 @@ impl Ui {
                 label_button(from_file_x, 25., from_file_w, 29., from_file, false),
                 2250,
                 cx,
-                |s, _, cx| s.package_file(cx),
+                |s, w, cx| s.package_file(w, cx),
             ))
             .child(click(
                 label_button(refresh_x, 25., refresh_w, 29., refresh, false),

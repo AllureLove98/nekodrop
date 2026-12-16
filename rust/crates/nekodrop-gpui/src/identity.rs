@@ -561,18 +561,14 @@ impl Render for Login {
                     lbutton(329., y + 12., 73., 36., L::t("aid.browse"), false),
                     20 + i,
                     cx,
-                    move |s, _, cx| {
-                        let path = if i == 0 {
-                            rfd::FileDialog::new().pick_folder()
-                        } else {
-                            rfd::FileDialog::new()
-                                .add_filter("vCard", &["vcf"])
-                                .pick_file()
-                        };
-                        if let Some(path) = path {
-                            s.fields[i]
-                                .update(cx, |e, _| e.reset(path.to_string_lossy().into_owned()));
-                        }
+                    move |_, w, cx| {
+                        let dialog = rfd::AsyncFileDialog::new();
+                        let dialog = if i == 0 { dialog } else { dialog.add_filter("vCard", &["vcf"]) };
+                        pick_path(w, cx, dialog, i == 0, move |s, path, cx| {
+                            if let Some(field) = s.fields.get(i) {
+                                field.update(cx, |e, _| e.reset(path.to_string_lossy().into_owned()));
+                            }
+                        });
                     },
                 ));
             }

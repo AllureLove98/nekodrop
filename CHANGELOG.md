@@ -17,6 +17,9 @@
 - 主程序从 WPF 切换到 Rust + GPUI，不再依赖中间试验版的 WebView2。主面板、发送、历史、无线网卡、设置、账号、商店和 Finder 式文件窗口共用收发控制器；原生托盘、快捷键、拖放浮窗、剪贴板、通知和资源管理器入口接回新界面。
 - 雷达、列表、网格只展示已安装的视图，只剩一个时隐藏切换条。空闲设备显示协议，传输时显示进度、速率及完成状态。雷达动效、页面过渡、惯性滚动、跨屏 DPI 和鼠标所在屏幕停靠重新调整；面板记住拖动位置，不再因短暂失焦自动收起。
 - 托盘、浮窗和状态横幅反映实际传输。支持逐文件查看和移除、无效文件提示、部分送达记录、收件分类和历史列表虚拟化。来件可在系统通知中直接接受或拒绝。中继规则支持增删、附近设备选择、方向编辑与流向图。
+- 修复“接收文件保存位置 → 更改…”闪退：首页、设置、插件目录、账号导入和本地安装改用异步系统对话框。取消不改原路径，设置页仍需保存。首页、设置和历史的滚动条支持按住滑块拖动和点击轨道。
+- GPUI 主程序嵌入图标和 Windows 版本信息，解决桌面和开始菜单快捷方式显示空白图标的问题。新安装默认勾选创建桌面快捷方式，可在安装时取消。
+- 从旧 WPF 升级时，按文件清单清理安装目录里随旧版本分发的 .NET 运行库、WPF 组件和语言资源，不卸载系统 .NET，不清理插件、主题、个人设置或历史。遇到仍被占用的旧库时留待下次升级重试。
 - 支持九种界面语言及跟随系统，即时切换并更新资源管理器菜单。补齐按钮宽度、长文案、空状态、小窗口、键盘操作和无障碍提示；修正中文拖放浮窗字重、全局快捷键录制与冲突提示、管理员运行提示、诊断报告和设置草稿重置。
 - Apple ID 登录、验证码、证书与 Mac 身份导入、联系人和状态提示重新布局。补齐小米账号扫码登录、SSID 与密钥、配对二维码、退出登录及配对重试退避；支持手动选择网卡和型号。
 
@@ -39,7 +42,7 @@
 - **#526**：服务新启动的 radio 与 awdld 纳入 Windows 作业对象，服务异常退出时系统回收对应进程，避免长时间占用管道和网卡句柄。不清理其他实例或旧版本遗留的同名进程。
 - 保留 3.2.4 的 Clash TUN 重连、AX201 SoF/HR2、MT7902 空闲功耗、协议标签和文本中继修复。补充客户端、插件生命周期、设备选择、双网卡、服务进程和安装自测，更新构建、回退、协议、主题及兼容性文档。
 
-**Windows GPUI preview, cumulative since v3.2.4.** Replaces the previous installation. Includes native desktop and shell integration, nine languages, account and relay UI, local and store themes, safe plugin stop/update/removal and wrapping descriptions, verified firmware preflight, unified engines, AirDrop receiver pinning and radio coordination, BE200 aggregation, RTL8832CU recovery, MT7922 recognition, Huawei Share network selection and service-child cleanup. Hardware performance varies; some radio and wake issues still need device testing.
+**Windows GPUI preview, cumulative since v3.2.4.** Replaces the previous installation. Includes native desktop and shell integration, async folder pickers, draggable scrollbars, restored shortcut icons, cleanup of obsolete app-local WPF/.NET files, nine languages, account and relay UI, local and store themes, safe plugin stop/update/removal and wrapping descriptions, verified firmware preflight, unified engines, AirDrop receiver pinning and radio coordination, BE200 aggregation, RTL8832CU recovery, MT7922 recognition, Huawei Share network selection and service-child cleanup. Hardware performance varies; some radio and wake issues still need device testing.
 
 [全部提交与文件差异 / Full comparison](https://github.com/zheznanohana/nekodrop/compare/v3.2.4...v3.3.0)
 

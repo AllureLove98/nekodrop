@@ -1029,14 +1029,6 @@ impl Ui {
             body = body.child(self.row(r, i, 548. + extra + 48. * i as f32, width - 32., false, cx))
         }
         let viewport = height - top - 44.;
-        if viewport < full {
-            let pos = -f32::from(self.scroll.offset().y) * viewport / full;
-            root = root.child(
-                at(413.5, top + pos, 5., viewport * viewport / full)
-                    .rounded_full()
-                    .bg(rgb(0xcccccc)),
-            );
-        }
         root.child(
             at(0., top, width, height - top - 44.)
                 .id("scroll")
@@ -1044,6 +1036,10 @@ impl Ui {
                 .overflow_y_scroll()
                 .child(body.on_scroll_wheel(cx.listener(Self::wheel))),
         )
+        .when(viewport < full, |root| {
+            root.child(self.scrollbar(width - 6.5, 5., top, viewport,
+                (viewport * viewport / full).max(28.).min(viewport), cx))
+        })
         .child(
             at(0., height - 44., 420., 44.)
                 .bg(rgb(CARD))
@@ -1063,12 +1059,11 @@ impl Ui {
             txt(296., height - 22., 46., "更改...", 12., TEAL),
             25,
             cx,
-            |s, _, _| {
-                if let Some(path) = rfd::FileDialog::new()
+            |s, w, cx| {
+                let dialog = rfd::AsyncFileDialog::new()
                     .set_title("选择保存文件夹")
-                    .set_directory(&s.folder)
-                    .pick_folder()
-                {
+                    .set_directory(&s.folder);
+                pick_path(w, cx, dialog, true, |s, path, _| {
                     if s.demo {
                         s.folder = path.to_string_lossy().into_owned()
                     } else {
@@ -1076,7 +1071,7 @@ impl Ui {
                             serde_json::json!({"SaveFolder":path}),
                         ))
                     }
-                }
+                });
             },
         ))
         .child(click(

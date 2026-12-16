@@ -95,7 +95,7 @@ uk.ClashEgress=Стежити за Wi-Fi nekodrop у клієнтах Clash (д�
 uk.ServiceDisabled=nekodrop оновлено. AirDrop призупинено, бо його службу Windows вимкнено.%n%nЩоб знову користуватися ним, установіть для служби nekodrop AirDrop тип запуску «Автоматично» і запустіть її в «Службах» Windows.
 
 [Tasks]
-Name: "desktop"; Description: "{cm:Desktop}"; Flags: unchecked
+Name: "desktop"; Description: "{cm:Desktop}"
 
 [Files]
 #ifdef WpfRollback

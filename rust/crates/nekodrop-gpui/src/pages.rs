@@ -183,7 +183,67 @@ pub(crate) fn admin_hint_height() -> f32 {
     super::preferences::text_height(&text, 452., 12., 16.).max(18.) + 24.
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ThumbDrag {
+    origin: f32,
+    travel: f32,
+}
+impl ThumbDrag {
+    fn offset(self, y: f32, max: f32) -> f32 {
+        ((y - self.origin) / self.travel.max(1.)).clamp(0., 1.) * max
+    }
+}
+
 impl Ui {
+    pub(super) fn scrollbar(&self, x: f32, width: f32, top: f32, height: f32, thumb: f32,
+                 cx: &mut Context<Self>) -> Div {
+        let max = f32::from(self.scroll.max_offset().height);
+        if max <= 0. || height <= thumb { return div().absolute(); }
+        let travel = height - thumb;
+        let offset = (-f32::from(self.scroll.offset().y) / max).clamp(0., 1.) * travel;
+        let color = if self.thumb_drag.is_some() { 0x888888 } else { 0xcccccc };
+        // Widen the hit area inward without covering the adjacent buttons.
+        at(x - 7., top, width + 9., height)
+            .occlude()
+            .cursor_pointer()
+            .child(at(7., offset, width, thumb).rounded_full().bg(rgb(color)))
+            .on_scroll_wheel(cx.listener(Self::wheel))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |ui, e: &MouseDownEvent, _, cx| {
+                let y = f32::from(e.position.y);
+                let within = y - top - offset;
+                let grab = if within >= 0. && within <= thumb { within } else { thumb / 2. };
+                let drag = ThumbDrag { origin: top + grab, travel };
+                ui.glide = Default::default();
+                ui.thumb_drag = Some(drag);
+                ui.scroll.set_offset(point(px(0.), px(-drag.offset(y, max))));
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    // Keep tracking when the cursor strays horizontally from the narrow thumb.
+    pub(super) fn track_thumb(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        let Some(drag) = self.thumb_drag else { return root };
+        let release = |ui: &mut Ui, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Ui>| {
+            ui.thumb_drag = None;
+            cx.stop_propagation();
+            cx.notify();
+        };
+        root.child(div().absolute().inset_0().occlude()
+            .on_mouse_move(cx.listener(move |ui, e: &MouseMoveEvent, _, cx| {
+                if e.dragging() {
+                    let max = f32::from(ui.scroll.max_offset().height);
+                    ui.scroll.set_offset(point(px(0.), px(-drag.offset(f32::from(e.position.y), max))));
+                } else {
+                    ui.thumb_drag = None;
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release)))
+    }
+
     fn history_payload(&self, id: &str) -> Option<&TransferRecord> {
         self.state.history.iter().find(|item| item.id == id)
     }
@@ -470,19 +530,8 @@ impl Ui {
                 })
                 .child(list.on_scroll_wheel(cx.listener(Self::wheel))),
         )
-        .child(
-            at(
-                HISTORY_SCROLLBAR_X,
-                HISTORY_VIEWPORT_TOP
-                    - f32::from(self.scroll.offset().y)
-                        * (HISTORY_VIEWPORT_HEIGHT - thumb)
-                        / overflow.max(1.),
-                HISTORY_SCROLLBAR_W,
-                if overflow > 0. { thumb } else { 0. },
-            )
-            .rounded_full()
-            .bg(rgb(0xcccccc)),
-        )
+        .child(self.scrollbar(HISTORY_SCROLLBAR_X, HISTORY_SCROLLBAR_W,
+            HISTORY_VIEWPORT_TOP, HISTORY_VIEWPORT_HEIGHT, thumb, cx))
         .child(
             at(0., 576., 520., 44.)
                 .bg(rgb(CARD))
@@ -680,10 +729,11 @@ impl Ui {
                 lbutton(change_x, 152., change_w, 30., change_label, false),
                 931,
                 cx,
-                |s, _, _| {
-                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                        s.folder = p.to_string_lossy().into_owned()
-                    }
+                |s, w, cx| {
+                    let dialog = rfd::AsyncFileDialog::new().set_directory(&s.folder);
+                    pick_path(w, cx, dialog, true, |s, path, _| {
+                        s.folder = path.to_string_lossy().into_owned();
+                    });
                 },
             ))
             .child(panel(16., 210., 520., 50., 8., CARD))
@@ -912,16 +962,7 @@ impl Ui {
                 .overflow_y_scroll()
                 .child(cards.on_scroll_wheel(cx.listener(Self::wheel))),
         )
-        .child(
-            at(
-                553.,
-                80. - f32::from(self.scroll.offset().y) * (584.-thumb)/overflow.max(1.),
-                5.,
-                if overflow>0.{thumb}else{0.},
-            )
-            .rounded_full()
-            .bg(rgb(0xcccccc)),
-        )
+        .child(self.scrollbar(553., 5., 80., 584., thumb, cx))
         .child(
             at(0., 664., 560., 56.)
                 .bg(rgb(CARD))
@@ -1263,5 +1304,18 @@ mod history_tests {
             history_content_height(ONE_PAGE_ROWS) - HISTORY_VIEWPORT_HEIGHT,
             56.
         );
+    }
+}
+
+#[cfg(test)]
+mod thumb_tests {
+    use super::ThumbDrag;
+    #[test]
+    fn dragging_scroll_thumb_respects_grab_point_and_clamps_to_track() {
+        let drag = ThumbDrag { origin: 105., travel: 300. };
+        assert_eq!(drag.offset(0., 900.), 0.);
+        assert_eq!(drag.offset(105., 900.), 0.);
+        assert_eq!(drag.offset(255., 900.), 450.);
+        assert_eq!(drag.offset(600., 900.), 900.);
     }
 }
