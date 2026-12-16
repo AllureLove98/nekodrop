@@ -646,7 +646,7 @@ impl Ui {
                 }
             }
             rows.push(row);
-            y += if expanded { 137. } else { 59. };
+            y += if expanded { 141. } else { 63. };
         }
         if let Some(known) = wifi["known"].as_array() {
             rows.push(strong(txt(
@@ -657,7 +657,7 @@ impl Ui {
                 12.,
                 SUB,
             )));
-            y += 40.;
+            y += 37.;
             for (i, n) in known.iter().enumerate() {
                 let name = n["ssid"].as_str().unwrap_or_default().to_owned();
                 let auto = n["auto"] != false;
@@ -724,7 +724,7 @@ impl Ui {
                         },
                     )),
                 );
-                y += 44.;
+                y += 49.;
             }
         }
         d.child(

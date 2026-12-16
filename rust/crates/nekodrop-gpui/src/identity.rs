@@ -523,7 +523,7 @@ impl Render for Login {
         } else {
             L::t("aid.signInHint")
         };
-        let mut d=div().size_full().bg(rgb(BG)).font_family("Segoe UI Variable Text").relative()
+        let mut d=div().size_full().bg(material::background(w, cx)).font_family("Segoe UI Variable Text").relative()
             .child(at(0.,0.,378.,39.).window_control_area(WindowControlArea::Drag))
             .child(icon(22.,20.,"\u{e77b}",13.,INK))
             .child(strong(txt(38.,20.,337.,title,13.,INK)))

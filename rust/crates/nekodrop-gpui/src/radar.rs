@@ -140,7 +140,7 @@ fn dashed(x: f32, y: f32, r: f32, turn: f32, spinner: bool) -> Div {
         .size_full(),
     )
 }
-pub(super) fn pointer(x: f32, base: f32, below: bool) -> Div {
+pub(super) fn pointer(x: f32, base: f32, below: bool, side: bool) -> Div {
     at(x - 7., base - 7., 14., 14.).child(
         canvas(
             |_, _, _| (),
@@ -152,7 +152,10 @@ pub(super) fn pointer(x: f32, base: f32, below: bool) -> Div {
                     } else {
                         PathBuilder::stroke(px(1.))
                     };
-                    let at = |x: f32, y: f32| b.origin + point(px(x), px(7. + sign * y));
+                    let at = |x: f32, y: f32| {
+                        let tip = px(7. + sign * y);
+                        b.origin + if side { point(tip, px(x)) } else { point(px(x), tip) }
+                    };
                     path.move_to(at(0., -1.));
                     path.line_to(at(7., 6.));
                     path.line_to(at(14., -1.));
@@ -921,7 +924,7 @@ impl Ui {
                         s.stage_files(Self::paths(e))
                     }))
                     .border_dashed()
-                    .border_color(rgb(0xd4d4d4)),
+                    .border_color(rgb(0xd1d1d1)),
             )
             .child(icon(35., 470., "\u{e7c3}", 14., SUB))
             .child(txt(
@@ -929,7 +932,7 @@ impl Ui {
                 462.,
                 202.,
                 if self.state.files.is_empty() {
-                    "拖放文件到这里，或直接拖到上方设".into()
+                    "拖放文件到这里".into()
                 } else {
                     wireless::fit(win, &self.payload(), 202., 12., FontWeight::NORMAL)
                 },
@@ -937,7 +940,7 @@ impl Ui {
                 SUB,
             ))
             .when(self.state.files.is_empty(), |e| {
-                e.child(txt(50., 478., 70., "备上", 12., SUB))
+                e.child(txt(50., 478., 200., "或直接拖到上方设备", 12., SUB))
             })
             .when(!self.state.files.is_empty(), |e| {
                 e.child(txt(50., 478., 96., "点击设备发送", 12., SUB))

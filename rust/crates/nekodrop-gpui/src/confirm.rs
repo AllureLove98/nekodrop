@@ -151,7 +151,7 @@ impl Render for Confirm {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(rgb(BG))
+            .bg(material::background(w, cx))
             .font_family("Segoe UI Variable Text")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(

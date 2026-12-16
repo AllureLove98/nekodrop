@@ -15,6 +15,35 @@ fn default_badge(x:f32,y:f32)->Div{
 fn field<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
+// Place side offers outside the central computer's 80px exclusion zone.
+fn offer_span(w:f32, h:f32, x:f32, top:f32, height:f32, wide:bool) -> (f32,f32) {
+    let mid = w * 0.5;
+    let near_hub = top < h * 0.5 + 54. && top + height > h * 0.5 - 40.;
+    let width = if wide { 224. } else { 140. };
+    if !near_hub || mid < 180. {
+        return ((x - width * 0.5).clamp(4., (w - width - 4.).max(4.)),width);
+    }
+    let width = width.min(mid - 47.);
+    let left = if x >= mid - 6. {
+        (x - width*0.5).max(mid + 40.).min(w - width - 7.)
+    } else {
+        (x - width*0.5).min(mid - 40. - width).max(7.)
+    };
+    (left,width)
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn radar_request_clears_hub_and_panel_edges() {
+    for x in [56.,108.,189.,275.,328.] {
+        for wide in [false,true] {
+            let (left,width) = offer_span(386.,376.,x,151.,94.,wide);
+            assert!(left >= 7. && left + width <= 379.);
+            assert!(left >= 233. || left + width <= 153.);
+        }
+    }
+}
+
 impl Ui {
     pub fn nearby(
         &self,
@@ -208,28 +237,23 @@ impl Ui {
                 if p["isDefault"]==true {item=item.child(default_badge(56.+19.*scale,29.-19.*scale));}
                 d = d.child(self.device(item, i, p, cx));
                 if waiting {
-                    let below = y < 105. || (self.page == Main && y < 125.);
-                    let top = if below { y + 69. } else { y - 103. };
-                    let left = (x - 70.).clamp(2., w - 142.);
                     let k = 0.85 + 0.15 * fade;
                     let alpha = if animated { (offer / 0.2).min(1.) } else { 1. };
                     let text = field(ask, "wants");
                     let wide = text.chars().count() > 11;
-                    let bw = if wide { 224. } else { 140. };
-                    let left = if wide {
-                        (x - bw / 2.).clamp(2., w - bw - 2.)
-                    } else {
-                        left
-                    };
                     let bh = if wide { 94. } else { 70. };
-                    let top = if wide && !below {
-                        (top - 24.).max(1.)
-                    } else {
-                        top
-                    };
-                    let left = left + bw * (1. - k) * 0.5;
-                    let top = if below { top } else { top + bh * (1. - k) };
+                    let below = y < bh + if self.page == Main { 55. } else { 35. };
+                    let top = if below { y + 59. } else { y - 36. - bh };
+                    let (left, bw) = offer_span(w, h, x, top, bh, wide);
+                    // With a single sender, point sideways at the avatar instead
+                    // of letting the tail float over an empty part of the orbit.
+                    let side = n == 1 && x + 39. + bw <= w - 5.;
+                    let left = if side { x + 39. } else { left + bw * (1. - k) * 0.5 };
+                    let top = if side {
+                        (y - bh * k * 0.5).max(30.)
+                    } else if below { top } else { top + bh * (1. - k) };
                     let (bw, bh) = (bw * k, bh * k);
+                    let tip = x.clamp(left + 15., left + bw - 15.);
                     let bubble = panel(left, top, bw, bh, 10. * k, BG)
                         .shadow_md()
                         .border_color(rgb(0x45958f))
@@ -243,6 +267,7 @@ impl Ui {
                             )
                             .overflow_hidden()
                             .text_center()
+                            .text_color(rgb(INK))
                             .text_size(px(11. * k))
                             .line_height(px(15. * k))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -269,8 +294,12 @@ impl Ui {
                             cx,
                         ));
                     bubbles.push(bubble);
-                    bubbles
-                        .push(pointer(x, top + if below { 0. } else { bh }, !below).opacity(alpha))
+                    let arrow = if side {
+                        pointer(left, y.clamp(top + 15., top + bh - 15.), false, true)
+                    } else {
+                        pointer(tip, top + if below { 0. } else { bh }, !below, false)
+                    };
+                    bubbles.push(arrow.opacity(alpha));
                 }
             } else {
                 let (x, y, width, height) = if grid {
@@ -316,39 +345,26 @@ impl Ui {
                             color,
                         ))
                 }
-                let by = if grid { 98. } else { 15. };
+                let by = if grid { 101. } else { 15. };
+                let action_x = if grid { (width - 106.) / 2. } else { width - 118. };
                 if waiting {
                     row = row
-                        .child(self.answer(i, rid, true, width - 118., by, 48., 1., cx))
-                        .child(self.answer(i, rid, false, width - 63., by, 50., 1., cx))
+                        .child(self.answer(i, rid, true, action_x, by, 48., 1., cx))
+                        .child(self.answer(i, rid, false, action_x + 56., by, 50., 1., cx))
                 } else if busy {
                     row = row.child(
-                        at(width - 110., by + 10., 96., 6.)
+                        at(if grid { a - 48. } else { width - 110. }, by + 10., 96., 6.)
                             .bg(rgb(EDGE))
                             .rounded_full()
                             .child(at(0., 0., 96. * progress, 6.).rounded_full().bg(rgb(TEAL))),
                     )
                 } else if done {
-                    row = row.child(strong(txt(
-                        width - 63.,
-                        by + 14.,
-                        61.,
-                        format!("✓ {}", nekodrop_core::l10n::L::t("dev.sent")),
-                        12.,
-                        GREEN,
-                    )))
+                    row = row.child(icon(if grid { a } else { width - 36. },
+                        by + 12., "\u{e73e}", 15., GREEN))
                 } else if !incoming {
                     row = row.child(label_button(
-                        width - 63.,
-                        by,
-                        50.,
-                        26.,
-                        if done {
-                            nekodrop_core::l10n::L::t("hist.resend")
-                        } else {
-                            nekodrop_core::l10n::L::t("dev.send")
-                        },
-                        false,
+                        if grid { a - 32. } else { width - 75. }, by, 64., 26.,
+                        nekodrop_core::l10n::L::t("dev.send"), false,
                     ))
                 }
                 if waiting || incoming {

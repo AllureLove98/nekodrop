@@ -201,12 +201,12 @@ impl Ui {
         if max <= 0. || height <= thumb { return div().absolute(); }
         let travel = height - thumb;
         let offset = (-f32::from(self.scroll.offset().y) / max).clamp(0., 1.) * travel;
-        let color = if self.thumb_drag.is_some() { 0x888888 } else { 0xcccccc };
+        let color = if self.thumb_drag.is_some() { SUB } else { 0xd1d1d1 };
         // Widen the hit area inward without covering the adjacent buttons.
         at(x - 7., top, width + 9., height)
             .occlude()
             .cursor_pointer()
-            .child(at(7., offset, width, thumb).rounded_full().bg(rgb(color)))
+            .child(at(7., offset + 2., width - 1., thumb - 4.).rounded_full().bg(rgb(color)))
             .on_scroll_wheel(cx.listener(Self::wheel))
             .on_mouse_down(MouseButton::Left, cx.listener(move |ui, e: &MouseDownEvent, _, cx| {
                 let y = f32::from(e.position.y);
@@ -596,7 +596,7 @@ impl Ui {
                 .iter()
                 .map(|t| measure_text(cx, t, size, FontWeight::SEMIBOLD) + 1.)
                 .collect();
-            for gap in [8., 6., 4., 2.] {
+            for gap in [20., 18., 16., 14., 12., 10., 8., 6., 4., 2.] {
                 if gap < 4. && size > 9. {
                     continue;
                 }
@@ -673,7 +673,7 @@ impl Ui {
                 },
             ))
         }
-        let dy = self.theme_extra();
+        let dy = self.theme_extra() + 32.;
         let show_float = self.prefs.installed["modules"].as_array()
             .map_or(self.demo, |list| list.iter().any(|v| v == "dragfloat"));
         let finder_y = 806. + dy + if show_float { 144. } else { 0. };
@@ -681,7 +681,7 @@ impl Ui {
         for (y, h, t) in [
             (16., 109., L::t("set.name")),
             (135., 65., L::t("set.folder")),
-            (270., 58., L::t("set.language")),
+            (290., 58., L::t("set.language")),
             (460. + dy, 60., L::t("set.hubIcon")),
             (530. + dy, 65., L::t("set.trayIcon")),
         ] {
@@ -736,15 +736,15 @@ impl Ui {
                     });
                 },
             ))
-            .child(panel(16., 210., 520., 50., 8., CARD))
-            .child(strong(txt(31., 224., 400., L::t("set.sortReceivedFiles"), 13., INK)))
-            .child(click(toggle(483., 214., self.sort), 50, cx, |s, _, _| {
+            .child(panel(16., 210., 520., 70., 8., CARD))
+            .child(strong(txt(31., 230., 400., L::t("set.sortReceivedFiles"), 13., INK)))
+            .child(click(toggle(483., 220., self.sort), 50, cx, |s, _, _| {
                 s.sort = !s.sort
             }))
             .child(
                 txt(
                     31.,
-                    246.,
+                    260.,
                     348.,
                     nekodrop_core::l10n::L::t("set.sortFolderLanguage"),
                     11.,
@@ -755,7 +755,7 @@ impl Ui {
             .child(click(
                 panel(
                     391.,
-                    234.,
+                    248.,
                     130.,
                     24.,
                     6.,
@@ -775,7 +775,7 @@ impl Ui {
             .child(click(
                 panel(
                     391.,
-                    285.,
+                    305.,
                     130.,
                     28.,
                     6.,
@@ -1014,7 +1014,7 @@ impl Ui {
     fn language_overlay(&self, d: Div, which: u8, cx: &mut Context<Self>) -> Div {
         let choices = locale_choices();
         let scroll = f32::from(self.scroll.offset().y);
-        let trigger_top = 80. + if which == 0 { 285. } else { 234. } + admin_hint_height() + scroll;
+        let trigger_top = 80. + if which == 0 { 305. } else { 248. } + admin_hint_height() + scroll;
         let h = 8. + choices.len() as f32 * 28.;
         let mut y = trigger_top + if which == 0 { 28. } else { 24. } + 4.;
         if y + h > 716. {

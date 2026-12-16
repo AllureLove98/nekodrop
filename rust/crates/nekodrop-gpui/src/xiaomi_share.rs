@@ -383,7 +383,7 @@ impl Render for Pairing {
         let reveal = self.reveal;
         let mut root = div()
             .size_full()
-            .bg(rgb(BG))
+            .bg(material::background(_window, cx))
             .font_family("Segoe UI Variable Text")
             .relative()
             .overflow_hidden()

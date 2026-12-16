@@ -22,6 +22,7 @@ mod plugin_views;
 mod confirm;
 mod shop;
 mod skin;
+mod material;
 use skin::{ON_ACCENT, rgb};
 const BG: u32 = 0xf3f5f9;
 const PANEL: u32 = 0xf9fafc;
@@ -38,7 +39,9 @@ fn at(x: f32, y: f32, w: f32, h: f32) -> Div {
 }
 fn panel(x: f32, y: f32, w: f32, h: f32, r: f32, c: u32) -> Div {
     let d=at(x, y, w, h)
-        .bg(rgb(c))
+        .bg(if w >= 200. && h >= 40. && r >= 8. && matches!(c, CARD | PANEL) {
+            material::surface(c)
+        } else { solid_background(rgb(c)) })
         .rounded(px(r))
         .border_1()
         .border_color(rgb(EDGE));
@@ -237,7 +240,7 @@ impl Ui {
                 0
             },
             tab: 0,
-            banner: demo,
+            banner: has("--snapshot") || (demo && has("--update-banner")),
             folder: String::new(),
             name: String::new(),
             records: vec![],
@@ -269,9 +272,19 @@ impl Ui {
         if demo {
             ui.state.themes = std::sync::Arc::new(skin::builtins());
             ui.state.accent = "teal".into();
-            ui.state.system = (false, 0x0067c0);
+            ui.state.system = (has("--dark"), 0x0067c0);
+            ui.state.materials = !ui.frozen && material::supported();
+            if let Some(theme) = args.iter().find_map(|arg|arg.strip_prefix("--theme=")) {
+                ui.state.accent = theme.to_owned();
+            }
             skin::activate(&ui.state);
             ui.fixture(ui.response);
+            if has("--one-peer") {
+                ui.state.devices.truncate(1);
+                ui.tracks.clear();
+                motion::sync(&mut ui.tracks, &ui.state.devices);
+            }
+            if has("--empty") { ui.state.devices.clear(); ui.state.files.clear(); }
             ui.state.wifi = wireless::example();
             ui.state.address = ("192.168.0.5".into(), "192.168.0.1".into());
             ui.folder = r"E:\nekodrop".into();
@@ -544,7 +557,7 @@ impl Render for Ui {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(rgb(BG))
+            .text_color(rgb(INK))
             .font_family("Segoe UI Variable Text")
             .child(
                 at(
@@ -608,7 +621,7 @@ impl Render for Ui {
         };
         let content=self.peer_options(content,width,height,cx);
         let content = self.note(content, width, cx);
-        let content = self.panel_frame(content, w);
+        let content = self.panel_frame(content, w).bg(material::root(w, cx, matches!(self.page, Main | Send)));
         let content = self.track_thumb(content, cx);
         if matches!(self.page, Main | Send) {
             // MainWindow.xaml.cs:352 / SendWindow.xaml.cs:74 bind Ctrl+V to paste.

@@ -215,7 +215,7 @@ impl Ui {
             (progress, (1. - progress) * 18.)
         };
         w.request_animation_frame();
-        div().size_full().overflow_hidden().bg(rgb(BG)).child(
+        div().size_full().overflow_hidden().child(
             content
                 .absolute()
                 .top(px(self.panel.sign * y))

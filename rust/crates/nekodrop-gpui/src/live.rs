@@ -59,6 +59,7 @@ pub struct Snapshot {
     pub accent: String,
     pub themes: Arc<Vec<Value>>,
     pub system: (bool, u32),
+    pub materials: bool,
     pub devices: Vec<Value>,
     pub default_devices: Vec<String>,
     pub history: Arc<Vec<TransferRecord>>,
@@ -321,6 +322,7 @@ async fn run(
     let mut s = Snapshot {
         themes: Arc::new(d.themes()),
         system: crate::skin::system(),
+        materials: crate::material::supported(),
         ..Snapshot::default()
     };
     // The public service event is sanitized for plugins. Only the local UI
@@ -871,7 +873,9 @@ async fn run(
                 }
                 if counter % 25 == 1 {
                     let system = crate::skin::system();
-                    dirty |= s.system != system;
+                    let materials = crate::material::supported();
+                    dirty |= s.system != system || s.materials != materials;
+                    s.materials = materials;
                     s.system = system;
                     dirty |= tr.sweep();
                     let status = d.core.status();

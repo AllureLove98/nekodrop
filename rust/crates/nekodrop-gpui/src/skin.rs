@@ -49,6 +49,7 @@ fn hex(v: &Value, base: u32) -> Option<u32> {
 }
 #[derive(Clone, Copy, PartialEq)]
 struct Palette {
+    style: material::Style,
     failed: u32,
     declined: u32,
     asking: u32,
@@ -78,7 +79,10 @@ struct Palette {
     dialog: u32,
 }
 impl Palette {
-    fn new(t: &Value, (windows_dark, system): (bool, u32)) -> Self {
+    fn new(t: &Value, system: (bool,u32)) -> Self {
+        Self::with_material(t,system,false)
+    }
+    fn with_material(t: &Value, (windows_dark, system): (bool, u32), enabled: bool) -> Self {
         let dark = match t["mode"].as_str() {
             Some("dark") => true,
             Some("light") => false,
@@ -166,6 +170,7 @@ impl Palette {
                 .clamp(0., 48.) as f32
         };
         Self {
+            style: material::Style::resolve(t, dark, enabled),
             mac: t["chrome"]["titleBar"] == "macos",
             framed,
             line,
@@ -244,6 +249,7 @@ thread_local! {static CURRENT:Cell<Option<Palette>>=const{Cell::new(None)};}
 pub fn changed(prev: &live::Snapshot, s: &live::Snapshot) -> bool {
     prev.accent != s.accent
         || prev.system != s.system
+        || prev.materials != s.materials
         || !std::sync::Arc::ptr_eq(&prev.themes, &s.themes)
 }
 fn selected(s: &live::Snapshot) -> &Value {
@@ -255,12 +261,8 @@ fn selected(s: &live::Snapshot) -> &Value {
 pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTokens {
     use nekodrop_win_shell::contract::{NativeThemeTokens as Tokens, RgbaColor};
     let t = selected(s);
-    let dark = match t["mode"].as_str() {
-        Some("dark") => true,
-        Some("light") => false,
-        _ => s.system.0,
-    };
-    let p = Palette::new(t, s.system);
+    let p = Palette::with_material(t, s.system, s.materials);
+    let dark = p.style.dark;
     let mut v = if p.mac {
         Tokens::macos(dark)
     } else if p.framed {
@@ -276,6 +278,7 @@ pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTo
             .find_map(|value| hex(value, p.bg))
             .unwrap_or(def)
     };
+    p.style.apply(&mut v);
     v.theme_id = id(t).into();
     v.dark = dark;
     v.use_cat_mark = t["brandMark"].as_str().map_or(p.framed, |k| k == "cat");
@@ -310,8 +313,12 @@ pub fn native(s: &live::Snapshot) -> nekodrop_win_shell::contract::NativeThemeTo
     v
 }
 pub fn activate(s: &live::Snapshot) -> bool {
-    let next = Some(Palette::new(selected(s), s.system));
+    let t = selected(s);
+    let next = Some(Palette::with_material(t, s.system, s.materials));
     CURRENT.replace(next) != next
+}
+pub fn style() -> material::Style {
+    CURRENT.get().map(|p| p.style).unwrap_or_default()
 }
 pub fn rgb(key: u32) -> Rgba {
     gpui::rgb(CURRENT.get().map_or_else(
@@ -468,7 +475,7 @@ fn swatch(t: &Value, sys: (bool, u32)) -> Div {
 impl Ui {
     pub fn theme_extra(&self) -> f32 {
         if self.state.themes.is_empty() {
-            -122.
+            -134.
         } else {
             self.state.themes.len().saturating_sub(9).div_ceil(10) as f32 * 30.
         }
@@ -502,7 +509,7 @@ impl Ui {
         let system_w = text_width(&system_label, 12.) + 14.;
         cards = cards
             .child(
-                panel(16., 338., 520., 112. + dy, 8., CARD).drag_over::<ExternalPaths>(
+                panel(16., 358., 520., 124. + dy, 8., CARD).drag_over::<ExternalPaths>(
                     |style, drop, _, _| {
                         let paths = Ui::paths(drop);
                         if paths.len() == 1
@@ -516,25 +523,25 @@ impl Ui {
                     },
                 ),
             )
-            .child(strong(txt(31., 362., 180., L::t("set.accent"), 13., INK)))
-            .child(txt(31., 380., 490., L::t("set.accentHint"), 12., SUB))
+            .child(strong(txt(31., 380., 188., L::t("set.accent"), 13., INK)))
+            .child(txt(220., 380., 180., selected.map(title).unwrap_or_default().to_owned(), 12., SUB).justify_end())
+            .child(txt(31., 400., 490., L::t("set.accentHint"), 12., SUB))
             .child(click(
-                txt(384., 362., 140., L::t("set.themeFolder"), 12., SUB),
+                txt(412., 380., 110., L::t("set.themeFolder"), 12., TEAL).justify_end(),
                 17002,
                 cx,
                 |s, _, cx| s.perform("open_themes", Value::Null, cx),
             ))
-            .child(at(31., 390. + dy, 490., 1.).bg(rgb(EDGE)))
             .child(txt(
                 31.,
-                431. + dy,
+                458. + dy,
                 hint_w,
                 L::t("set.themeDropHint"),
-                10.,
+                11.,
                 SUB,
             ))
             .child(click(
-                label_button(import_x, 419. + dy, import_w, 26., import_label, false),
+                label_button(import_x, 445. + dy, import_w, 26., import_label, false),
                 17001,
                 cx,
                 |s, _, cx| s.perform("import_theme_dialog", Value::Null, cx),
@@ -543,7 +550,7 @@ impl Ui {
             let key = choice.to_owned();
             let caption = title(selected.unwrap()).to_string();
             cards = cards.child(click(
-                label_button(remove_x, 419. + dy, remove_w, 26., remove_label, false),
+                label_button(remove_x, 445. + dy, remove_w, 26., remove_label, false),
                 17003,
                 cx,
                 move |_s, w, cx| {
@@ -559,7 +566,7 @@ impl Ui {
             ));
         }
         let mut x = 31.;
-        let mut y = 392. + dy;
+        let mut y = 411.;
         for (i, t) in self.state.themes.iter().enumerate() {
             let key = id(t).to_owned();
             let active = key == choice;

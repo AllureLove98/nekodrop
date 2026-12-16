@@ -183,7 +183,7 @@ impl Render for Finder {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(rgb(BG))
+            .bg(material::background(w, cx))
             .font_family("Segoe UI Variable Text")
             .on_drop(cx.listener(|s: &mut Finder, e: &ExternalPaths, _, cx| {
                 let files = Ui::paths(e);
@@ -282,7 +282,7 @@ impl Render for Finder {
         });
         root.child(
             at(0., HEAD + 1., width, body_h)
-                .bg(rgb(PANEL))
+                .bg(material::surface(PANEL))
                 .overflow_hidden()
                 .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(rgb(TINT)))
                 .child(grid),

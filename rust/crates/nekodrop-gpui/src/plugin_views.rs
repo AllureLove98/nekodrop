@@ -229,7 +229,7 @@ impl Prompt {
     }
 }
 impl Render for Prompt {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let v = &self.data;
         let has_input = v["input"].is_object();
         // A module's dialog is third-party by definition: the reference stamps the
@@ -245,7 +245,7 @@ impl Render for Prompt {
         let mut d = div()
             .relative()
             .size_full()
-            .bg(rgb(BG))
+            .bg(material::background(w, cx))
             .font_family("Segoe UI Variable Text")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
