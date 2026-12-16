@@ -77,7 +77,9 @@
 
 ## 目前架構
 
-[![nekodrop · 目前架構 · C# / Rust / C++](../architecture.zh-CN.svg)](../ARCHITECTURE.zh-CN.md)
+自 3.3.0 起，用戶端和背景服務以 Rust 編寫，無線驅動以 C++ 編寫。`app/` 裡的 C# 是舊版 WPF 用戶端和服務，僅作保留，不再隨新版安裝檔發布；3.2.x 及更早版本仍使用 C# 用戶端。下圖為 3.3.0 的架構。
+
+[![nekodrop · 目前架構 · Rust / C++](../architecture.zh-CN.svg)](../ARCHITECTURE.zh-CN.md)
 
 [全景架構](../ARCHITECTURE.zh-CN.md) · [運作原理](../HOW-IT-WORKS.zh-CN.md)
 

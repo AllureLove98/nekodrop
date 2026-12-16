@@ -77,9 +77,11 @@
 
 ## 当前架构
 
-**3.3.0 预览版**使用 Rust + GPUI 原生界面，统一协议引擎按需启动，华为分享和第三方插件宿主独立运行。详见[更新日志](CHANGELOG.md)。下图为迁移前的架构。
+**3.3.0 预览版**使用 Rust + GPUI 原生界面，统一协议引擎按需启动，华为分享和第三方插件宿主独立运行。详见[更新日志](CHANGELOG.md)。
 
-[![nekodrop 旧版架构：C# 客户端、六个 Rust 协议引擎、Rust 系统服务与五个用户态无线电后端](docs/architecture.zh-CN.svg)](docs/ARCHITECTURE.zh-CN.md)
+自 3.3.0 起，客户端和后台服务用 Rust 编写，无线驱动用 C++。`app/` 里的 C# 是旧版 WPF 客户端和服务，仅作保留，不再随新版安装包发布；3.2.x 及更早版本仍使用 C# 客户端。下图为 3.3.0 的架构。
+
+[![nekodrop 当前架构：Rust + GPUI 客户端、统一 Rust 协议引擎、Rust 系统服务与五个 C / C++ 用户态无线电后端](docs/architecture.zh-CN.svg)](docs/ARCHITECTURE.zh-CN.md)
 
 [全景架构](docs/ARCHITECTURE.zh-CN.md) · [工作原理](docs/HOW-IT-WORKS.zh-CN.md)
 

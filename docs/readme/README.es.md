@@ -77,7 +77,9 @@
 
 ## Arquitectura actual
 
-[![nekodrop · Arquitectura actual · C# / Rust / C++](../architecture.svg)](../ARCHITECTURE.md)
+Desde la versión 3.3.0, el cliente (GPUI) y el servicio en segundo plano están escritos en Rust, y los controladores de radio en C++. El código C# de `app/` corresponde al antiguo cliente y servicio WPF; se conserva como referencia y ya no se incluye en los nuevos instaladores. Las versiones 3.2.x y anteriores siguen usando el cliente C#. El diagrama muestra la 3.3.0.
+
+[![nekodrop · Arquitectura actual · Rust / C++](../architecture.svg)](../ARCHITECTURE.md)
 
 [Arquitectura](../ARCHITECTURE.md) · [Cómo funciona](../HOW-IT-WORKS.md)
 

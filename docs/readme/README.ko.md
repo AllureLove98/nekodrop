@@ -77,7 +77,9 @@
 
 ## 현재 아키텍처
 
-[![nekodrop · 현재 아키텍처 · C# / Rust / C++](../architecture.svg)](../ARCHITECTURE.md)
+3.3.0부터 클라이언트(GPUI)와 백그라운드 서비스는 Rust로, 무선 드라이버는 C++로 작성되어 있습니다. `app/`의 C# 코드는 이전 WPF 클라이언트와 서비스로, 참고용으로만 남겨 두었으며 새 설치 파일에는 포함되지 않습니다. 3.2.x 이하 버전은 여전히 C# 클라이언트를 사용합니다. 아래 그림은 3.3.0의 구조입니다.
+
+[![nekodrop · 현재 아키텍처 · Rust / C++](../architecture.svg)](../ARCHITECTURE.md)
 
 [아키텍처 개요](../ARCHITECTURE.md) · [동작 원리](../HOW-IT-WORKS.md)
 

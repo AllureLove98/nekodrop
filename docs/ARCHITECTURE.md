@@ -1,13 +1,10 @@
 # Architecture overview
 
-## 3.3.0 mainline preview
-
-The installer ships `nekodrop-gpui` as `nekodrop.exe`. GPUI renders windows, the shared controller hosts CoreRuntime and `nekodrop-win-shell` handles the tray, shortcuts and drag panels. The Rust service manages the adapter. The unified engine has per-protocol entry points; Huawei Share and the plugin host run separately. Tauri/WebView2 is an earlier experiment, not a runtime requirement. Legacy diagrams below are for migration reference.
-
-
 English · [简体中文](ARCHITECTURE.zh-CN.md) · [Back to README](readme/README.en.md) · [How it works](HOW-IT-WORKS.md)
 
-This is the **historical architecture** of nekodrop `v3.2.3`. The Windows client handles interaction, Rust engines transfer files, and a separate Rust service manages the network adapter. Built-in protocols use neither Python nor a fallback engine.
+This is the architecture of nekodrop `v3.3.0`. The client, written in Rust with GPUI, handles interaction. Rust engines transfer files, a Rust service manages the network adapter, and the radio drivers are written in C / C++.
+
+Versions 3.2.x and earlier use a C# WPF client. Its source stays in `app/` and no longer ships in new installers.
 
 ```mermaid
 flowchart TB
@@ -27,29 +24,31 @@ flowchart TB
         Sources["Sources you add<br/>Any module or catalog repository (not reviewed)"]
     end
 
-    subgraph Client["User Session · nekodrop.exe (Rust · Tauri 2)"]
+    subgraph Client["User Session · nekodrop.exe (Rust · GPUI)"]
         direction TB
         UI["User Interface<br/>Radar / List / Grid · Tray · Explorer Menu · Finder Window · Toasts"]
         Modules["Module Layer (one plugin.json format)<br/>Settings → Plugins: nekodrop's own modules on/off (modules.json)<br/>Settings → Store: install · update · from file · submit"]
         Relay["Rule-Based Cross-Ecosystem Relay<br/>One-way / two-way per-device rules"]
-        subgraph Engines["Rust Protocol Core · nekodrop-core / nekodrop-transfer"]
+        subgraph Engines["Rust Protocol Engines · One process each, started on demand"]
             direction LR
-            AirDropEng["AirDrop (Rust)<br/>mDNS · HTTPS 8771 · BLE Wake"]
-            subgraph Host["LAN Protocols · Loaded when on, released when off"]
+            AirDropEng["AirDrop (nekodrop-engine.exe)<br/>mDNS · HTTPS 8771 · BLE Wake"]
+            subgraph Host["LAN Protocols (nekodrop-engine.exe) · Loaded when on, released when off"]
                 direction LR
-                MtaEng["OPPO Share (Rust)<br/>BLE + LAN"]
-                LsEng["LocalSend (Rust)<br/>mTLS · 53317"]
-                QsEng["Quick Share (Rust)<br/>mDNS · UKEY2"]
-                HwEng["Huawei Share (Rust)<br/>CoAP · DFile"]
+                MtaEng["OPPO Share<br/>BLE + LAN"]
+                LsEng["LocalSend<br/>mTLS · 53317"]
+                QsEng["Quick Share<br/>mDNS · UKEY2"]
+                MiEng["Xiaomi Share<br/>Account Lyra both ways · QR fallback"]
             end
-            MiEng["Xiaomi Share (Rust)<br/>Account Lyra both ways · QR fallback"]
-            Plugins["Third-Party Modules (nekodrop-plugin-host.exe)<br/>Own process · JSON lines<br/>Enforced permissions · Own settings"]
+            HwEng["Huawei Share (nekodrop-huaweishare.exe)<br/>Separate program · CoAP · DFile"]
+            Plugins["Third-Party Modules (nekodrop-plugin-host.exe)<br/>AppContainer sandbox · JSON lines<br/>Enforced permissions · Own settings"]
         end
         UI --- Modules
         UI --- Relay
         Relay <--> AirDropEng
         Relay <--> Host
+        Relay <--> HwEng
         Modules -. "on/off · install" .-> Host
+        Modules -. "on/off · install" .-> HwEng
         Modules -. "on/off · install" .-> Plugins
     end
 
@@ -57,14 +56,16 @@ flowchart TB
         direction LR
         Awdl["awdl0 Virtual Interface<br/>Wintun IPv6 · awdld (OWL AWDL Stack)"]
         Lan["LAN Data Path (IPv4)<br/>nekodrop TAP Adapter<br/>or Native Windows Wi-Fi / Ethernet"]
-        Svc["NekoDropService (Rust · SYSTEM)<br/>Card Catalog · Concurrent / On-Demand · Wi-Fi Manager · Watchdogs<br/>One backend per vendor: Intel / MediaTek / Realtek<br/>One chip module per chip family (launch and behaviour)"]
+        Svc["NekoDropService (Rust · SYSTEM)<br/>Also run by nekodrop-engine.exe<br/>Card Catalog · Concurrent / On-Demand · Wi-Fi Manager · Watchdogs<br/>One backend per vendor: Intel / MediaTek / Realtek<br/>One chip module per chip family (launch and behaviour)"]
     end
 
     subgraph Driver["Pure User-Mode Radio & Hardware (No Kernel Driver by Default)"]
         direction TB
+        Fw["Wi-Fi Firmware<br/>Downloaded per card at setup · SHA-256 checked"]
         Radio["5 User-Mode Radio Programs (C / C++ · one per chip)<br/>Intel: iwxradio (AX200~AX211 / AX203 / 9560 / BE200 / BE201)<br/>MediaTek: mtradio (MT7902 / MT7925 / MT7927) · mtkradio (MT7921 / MT7922)<br/>Realtek: devourer (RTL8852BE / CE / RTL8822CE) · rtw89radio (RTL8922AE), AirDrop only"]
         Proxy["UMDF Register-Proxy Driver (winawdl_regproxy) · WinUSB for USB cards<br/>User-Mode DMA · No Secure Boot Off / No Test Signing"]
         Nic["PCIe / CNVi / USB Wi-Fi Card<br/>MAC 0: AWDL (ch 6 / 44 / 149) · MAC 1: Router Wi-Fi Station"]
+        Fw --> Radio
         Radio --> Proxy --> Nic
     end
 
@@ -79,8 +80,8 @@ flowchart TB
     HwPeer <-->|"LAN"| HwEng
 
     AirDropEng <--> Awdl
-    Host <--> Lan
-    MiEng <--> Lan
+    MtaEng & LsEng & QsEng & MiEng <--> Lan
+    HwEng <--> Lan
     Plugins <--> Lan
     UI -.->|"JSON Named Pipe"| Svc
 
@@ -97,7 +98,9 @@ flowchart TB
     style Driver fill:transparent,stroke:#f59e0b,stroke-width:1.5px
 ```
 
-The system service manages the adapter without handling file contents.
+AirDrop, LocalSend, Quick Share, OPPO Share, Xiaomi Share and the system service share one program, `nekodrop-engine.exe`. Its launch arguments select the function, and each still runs as its own process. Huawei Share is built separately because its license differs (GPL-3.0). The system service manages the adapter without handling file contents.
+
+The installer does not bundle Wi-Fi firmware. Setup checks the local cache, downloads only the firmware this card needs, and verifies its SHA-256 before stopping the old service.
 
 ## How does a file reach another device?
 

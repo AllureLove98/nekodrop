@@ -77,7 +77,9 @@
 
 ## Current architecture
 
-[![nekodrop current architecture: a C# client, six Rust protocol engines, a Rust system service, and five user-mode radio backends](../architecture.svg)](../ARCHITECTURE.md)
+Since 3.3.0, the client (GPUI) and the background service are written in Rust, and the radio drivers in C++. The C# code in `app/` is the old WPF client and service; it is kept for reference and no longer ships in new installers. Versions 3.2.x and earlier still use the C# client. The diagram shows 3.3.0.
+
+[![nekodrop current architecture: a Rust and GPUI client, a unified Rust protocol engine, a Rust system service, and five C / C++ user-mode radio backends](../architecture.svg)](../ARCHITECTURE.md)
 
 [Architecture overview](../ARCHITECTURE.md) · [How it works](../HOW-IT-WORKS.md)
 
