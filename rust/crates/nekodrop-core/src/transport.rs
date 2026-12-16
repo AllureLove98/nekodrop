@@ -152,6 +152,9 @@ impl Launch {
         if self.name == "quickshare" {
             return (all_networks(&LanAddress::live_candidates()), 24);
         }
+        if self.name == "huaweishare" {
+            return huawei_network(&LanAddress::live_candidates());
+        }
         LanAddress::pick_ipv4_with_prefix(None)
             .map(|(ip, prefix)| (ip.to_string(), prefix))
             .unwrap_or_default()
@@ -451,6 +454,16 @@ impl Adapter {
     }
 }
 
+// Huawei discovery is subnet-scoped. Prefer a usable station over a
+// competing Ethernet default route, retaining the actual interface mask.
+fn huawei_network(candidates: &[LanCandidate]) -> Network {
+    let ranked = crate::networking::rank_lan_candidates(candidates);
+    ranked.iter().find(|c| c.interface_name.eq_ignore_ascii_case("nekodrop"))
+        .or_else(|| ranked.first())
+        .map(|c| (c.addr.to_string(), c.prefix_len()))
+        .unwrap_or_default()
+}
+
 /// `ip/prefix,ip/prefix` of the adapters with a gateway, in a stable order.
 fn all_networks(candidates: &[LanCandidate]) -> String {
     let usable = |c: &&LanCandidate| {
@@ -657,6 +670,18 @@ mod tests {
         }
         launch.name = "huaweishare".into();
         assert_eq!(launch.resolve_command(), (app.join("nekodrop-huaweishare.exe"), vec![]));
+    }
+
+    #[test]
+    fn huawei_prefers_station_to_ethernet_and_falls_back() {
+        let mut list = [
+            LanCandidate::from_cidr("vEthernet", "ExternalSwitch", "192.168.1.5/24", Some("192.168.1.1".parse().unwrap())).unwrap(),
+            LanCandidate::from_cidr("nekodrop", "TAP", "192.168.10.129/25", Some("192.168.10.130".parse().unwrap())).unwrap(),
+        ];
+        assert_eq!(huawei_network(&list), ("192.168.10.129".into(), 25));
+        list[1].ipv4 = "169.254.1.1".parse().unwrap();
+        assert_eq!(huawei_network(&list), ("192.168.1.5".into(), 24));
+        assert_eq!(huawei_network(&[]), Network::default());
     }
 
     #[test]

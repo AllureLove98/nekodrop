@@ -1,5 +1,7 @@
 # Theme packs on the Rust desktop (`.nekotheme` v3)
 
+**3.3.0 GPUI preview:** local and store packs use the same validator. GPUI reads supported palette and layout tokens from v1/v2/v3 manifests. It does not execute XAML or CSS. Use manifest colors for portable themes. The CSS and WebView tools below apply only to the earlier experimental frontend.
+
 Use a single JSON manifest, or a ZIP with `theme.json`, optional `styles.css` and local images in `assets/`. Set `schemaVersion` to 3 for CSS. The desktop reads v1/v2 manifests but does not execute WPF `styles.xaml` or install bundled fonts. Port those styles explicitly. The native tray and drop panels do not render HTML. They consume color and geometry tokens rather than arbitrary CSS.
 
 For WebView text, set `metrics.uiFont` to a system family or to `font://Display.ttf#Display` with `fonts/Display.ttf` inside the pack. The latter is loaded with a document-local CSS font face, never installed into Windows. A missing or unsupported font falls back to the system UI face. Use `chrome.backdrop`, `chrome.corners` and `geometry` for window styling. The OS may disable transparency.

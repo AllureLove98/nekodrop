@@ -77,7 +77,9 @@
 
 ## 当前架构
 
-[![nekodrop 当前架构：C# 客户端、六个 Rust 协议引擎、Rust 系统服务与五个用户态无线电后端](docs/architecture.zh-CN.svg)](docs/ARCHITECTURE.zh-CN.md)
+**3.3.0 预览版**使用 Rust + GPUI 原生界面，统一协议引擎按需启动，华为分享和第三方插件宿主独立运行。详见[更新日志](CHANGELOG.md)。下图为迁移前的架构。
+
+[![nekodrop 旧版架构：C# 客户端、六个 Rust 协议引擎、Rust 系统服务与五个用户态无线电后端](docs/architecture.zh-CN.svg)](docs/ARCHITECTURE.zh-CN.md)
 
 [全景架构](docs/ARCHITECTURE.zh-CN.md) · [工作原理](docs/HOW-IT-WORKS.zh-CN.md)
 

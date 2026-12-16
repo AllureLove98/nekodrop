@@ -114,6 +114,8 @@ struct Incoming {
 #[derive(Default)]
 pub(super) struct Transfers {
     peers: Vec<PeerDevice>,
+    // Pin the UI selection itself, not just the send-time address lookup.
+    air_targets: HashMap<String, String>,
     plugin_labels: HashMap<String, String>,
     stale: HashMap<String, Instant>,
     outgoing: HashMap<String, Outgoing>,
@@ -238,7 +240,10 @@ impl Transfers {
         let reasons = session
             .disabled()
             .iter()
-            .map(|t| DefaultDevices::protocol_blocked_reason(t, &s))
+            .map(|t| {
+                let reason = DefaultDevices::protocol_blocked_reason(t, &s);
+                if reason.is_empty() { L::f("def.ambiguous", &[&t.name]) } else { reason }
+            })
             .collect::<Vec<_>>();
         self.auto_status = if waiting || session.timed_out() || !reasons.is_empty() {
             json!({"phase":if waiting{"waiting"}else if session.timed_out(){"timeout"}else{"blocked"},"pendingNames":pending,"pendingCount":pending.len(),"seconds":session.remaining_seconds(now),"dispatchedCount":session.dispatched_device_ids().len(),"reasons":reasons})
@@ -260,6 +265,7 @@ impl Transfers {
         if !self.incoming.is_empty() || !self.outgoing.is_empty(){return false}
         if core.protocol("protocol.stop",&json!({"protocol":"airdrop"})).is_err(){return false}
         self.workers.remove("airdrop");
+        self.air_targets.clear();
         self.peers.retain(|p|worker(&p.protocol)!="airdrop");
         self.reconcile(core,s);
         true
@@ -423,6 +429,21 @@ impl Transfers {
         if id.is_empty() && event != "pairing_ready" {
             return Ok(false);
         }
+        let target;
+        let id = if protocol == "airdrop" && event == "peer" && field(msg, "targetId").starts_with("airdrop:") {
+            let token = field(msg, "targetId");
+            if let Some(old) = self.air_targets.insert(id.into(), token.into()) {
+                if old != token {
+                    self.stale.insert(old, Instant::now());
+                }
+            }
+            token
+        } else if protocol == "airdrop" && event == "peer_gone" {
+            target = self.air_targets.remove(id);
+            target.as_deref().unwrap_or(id)
+        } else {
+            id
+        };
         match event {
             "peer" => {
                 self.stale.remove(id);
@@ -850,7 +871,7 @@ impl Transfers {
             let Some(p) = self
                 .peers
                 .iter_mut()
-                .find(|p| p.id == key && !p.busy && !p.for_ask)
+                .find(|p| p.id == key && !p.busy && !p.for_ask && !self.stale.contains_key(&key))
             else {
                 errors.push(key);
                 continue;
@@ -1019,6 +1040,28 @@ impl Transfers {
 #[cfg(test)]
 mod transfer_parity {
     use super::*;
+    #[test]
+    fn air_selection_cannot_follow_reused_address() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = CoreRuntime::new(
+            nekodrop_core::persistence::AppPaths::new(tmp.path(), tmp.path()),
+            vec![],
+        );
+        let mut tr = Transfers::default();
+        for target in ["airdrop:first", "airdrop:second"] {
+            tr.event(&core, &json!({"protocol":"airdrop","data":{
+                "event":"peer", "id":"fe80::1","targetId":target,"name":"phone"
+            }})).unwrap();
+        }
+        assert!(tr.stale.contains_key("airdrop:first"));
+        assert!(!tr.stale.contains_key("airdrop:second"));
+        tr.event(&core, &json!({"protocol":"airdrop","data":{
+            "event":"peer_gone","id":"fe80::1"
+        }})).unwrap();
+        assert!(tr.stale.contains_key("airdrop:second"));
+        assert!(tr.air_targets.is_empty());
+    }
+
     #[test]
     fn rate_and_partial_completion() {
         let mut meter = Meter::default();

@@ -1,8 +1,8 @@
 # nekodrop：Windows 客户端与服务设计
 
-## 桌面迁移分支
+## 3.3.0 主线预览版
 
-安装包入口是 `rust/crates/nekodrop-desktop` 生成的 `nekodrop.exe`。Tauri 2 在用户会话中直接持有 CoreRuntime，桌面端无需启动 CLI。原生托盘、快捷键、拖放浮窗由 `nekodrop-win-shell` 的 STA 线程负责；普通窗口由 WebView2 加载打包的 `ui/dist`。默认隐藏 45 秒后销毁窗口，重新打开会取消回收；开启热待机会保留窗口。独立的 Rust 服务仍通过命名管道管理网卡。第三方 .NET SDK 仅供插件作者使用。
+安装包入口是 `rust/crates/nekodrop-gpui` 生成的 `nekodrop.exe`，通过共享控制器使用 CoreRuntime。GPUI 渲染窗口，`nekodrop-win-shell` 处理原生托盘、快捷键和拖放；独立 Rust 服务管理网卡。统一引擎按协议启动，华为分享与第三方插件宿主独立运行。Tauri / WebView2 属于早期试验分支，不是当前安装依赖。下方旧客户端资料供迁移和回退参考。
 
 
 ### 预览与回退构建
@@ -14,9 +14,9 @@
 | 预览，默认 | `.\scripts\build-installer.ps1 -ClientBackend rust` | `build\stage` | `nekodrop-<version>-setup.exe` |
 | 迁移期回退 | `.\scripts\build-installer.ps1 -ClientBackend wpf` | `build\stage-wpf` | `rollback-wpf-<version>-setup.exe` |
 
-回退构建要求 .NET 8 SDK 和原客户端源码，不依赖 WebView2。两套安装器使用同一应用 ID，不能当作并行安装使用。只有 Rust 包参与预览工作流。迁移分支不签名、不发布。推送分支会执行工作区测试、客户端自测、固定场景截图、传输测试、安装包和示例插件安装/更新/移除检查。构建和截图通过不等于六种协议实机互传通过，不能据此移除旧版源码。
+回退构建要求 .NET 8 SDK 和原客户端源码，不依赖 WebView2。两套安装器使用同一应用 ID，不能当作并行安装使用。只有 Rust 包参与预览工作流。主线发布工作流构建 GPUI 包。推送分支会执行工作区测试、客户端自测、固定场景截图、传输测试、安装包和示例插件安装/更新/移除检查。构建和截图通过不等于六种协议实机互传通过，不能据此移除旧版源码。
 
-### 离线性能测量
+### 旧 WebView2 试验版离线性能测量
 
 在 Release 构建完成后运行 `pwsh -File scripts/measure-desktop.ps1`。该命令用临时配置和四个示例设备启动桌面进程，不启动网卡服务。它对比隐藏初期与回收后的 WebView2 子进程数、工作集和私有提交。空闲回收后会主动请求一次工作集裁剪，不能将该时点的工作集当作长期内存占用。随后依次测量四个原生浮窗从消息入队到离屏呈现调用返回的时间，并检查前台窗口是否改变。测量包含已预绘制的静止帧，不等于首启、活动传输或屏幕实际亮起耗时。
 

@@ -457,7 +457,7 @@ async fn run(
                         requests.spawn(async move {
                             tokio::select! {
                                 biased;
-                                _=tx.closed()=>{},
+                                _=tx.closed(), if !matches!(name, "remove_plugin" | "install_plugin_file" | "install_store_plugin" | "update_all_plugins" | "set_builtin_modules")=>{},
                                 result=desktop.call(name,&args)=>{
                                     if let Ok(value)=&result {
                                         if matches!(name,"appleid_refresh"|"appleid_sign_in"|"appleid_submit_2fa"|"mac_import_apply"|"appleid_import_contacts_vcf"|"appleid_sign_out")

@@ -8,6 +8,43 @@
 
 ## Unreleased
 
+## v3.3.0 (Preview / 预览版)
+
+**从 v3.2.4 升级：GPUI 原生 Windows 客户端成为主线预览版。** 以下汇总 3.2.4 之后的完整发布差异，包括 3.2.5～3.2.7 Alpha 的功能，不需要逐个安装。沿用原安装位置，会替换原客户端和服务，不能并排安装。建议备份重要设置；需要稳定版请留在 v3.2.0。
+
+### 桌面与传输
+
+- 主程序从 WPF 切换到 Rust + GPUI，不再依赖中间试验版的 WebView2。主面板、发送、历史、无线网卡、设置、账号、商店和 Finder 式文件窗口共用收发控制器；原生托盘、快捷键、拖放浮窗、剪贴板、通知和资源管理器入口接回新界面。
+- 雷达、列表、网格只展示已安装的视图，只剩一个时隐藏切换条。空闲设备显示协议，传输时显示进度、速率及完成状态。雷达动效、页面过渡、惯性滚动、跨屏 DPI 和鼠标所在屏幕停靠重新调整；面板记住拖动位置，不再因短暂失焦自动收起。
+- 托盘、浮窗和状态横幅反映实际传输。支持逐文件查看和移除、无效文件提示、部分送达记录、收件分类和历史列表虚拟化。来件可在系统通知中直接接受或拒绝。中继规则支持增删、附近设备选择、方向编辑与流向图。
+- 支持九种界面语言及跟随系统，即时切换并更新资源管理器菜单。补齐按钮宽度、长文案、空状态、小窗口、键盘操作和无障碍提示；修正中文拖放浮窗字重、全局快捷键录制与冲突提示、管理员运行提示、诊断报告和设置草稿重置。
+- Apple ID 登录、验证码、证书与 Mac 身份导入、联系人和状态提示重新布局。补齐小米账号扫码登录、SSID 与密钥、配对二维码、退出登录及配对重试退避；支持手动选择网卡和型号。
+
+### 插件、主题与兼容
+
+- 修复运行中的第三方插件（包括 Tailscale Taildrop）卸载或更新时出现“另一个程序正在使用此文件”。确认后先让目标宿主退出，等待释放占用，操作期间禁止自动重启；取消、失败或批量更新结束后按磁盘实际状态恢复仍安装的插件，不按进程名结束其他应用。
+- 插件页固定显示待应用改动的“放弃 / 应用”，确认框列出模块变更；单独卸载第三方插件也需确认。内置模块、已安装插件和在线商店的描述改为自动换行，权限、来源和操作区随内容增高。支持商店来源管理、校验、本地安装、批量更新、可选权限和六类设置，敏感配置通过 Windows DPAPI 保存。
+- 主题选择、明暗配色、渐变色样、主题确认框和选择持久化接入 GPUI。本地与在线主题安装后出现在选择页；兼容 v1/v2/v3 清单的受支持字段。GPUI 不执行 WPF XAML 或 WebView CSS，复杂样式可能不同。
+- 迁移旧配置、账号和历史记录。恢复定时更新检查、下载源选择、预览通道偏好、Alpha 到同版本正式包的升级判断和安装包 SHA-256 校验。升级时处理旧组件、占用文件及防火墙规则。
+
+### 协议、性能与网卡
+
+- 将 AirDrop、LocalSend、MTA、Quick Share 和小米互传收敛到统一 Rust 引擎入口，华为分享与插件宿主保持独立。按网卡选择固件，缓存缺失时先下载并校验 SHA-256，准备完成后再停止旧服务。首次安装可能需要联网。
+- AirDrop 传输期间暂停竞争的蓝牙发现、保留正在传输的 MTA 并维持服务活跃。成功上传和等待对端确认分别计时，记录在 %LOCALAPPDATA%\nekodrop\airdrop-speed.log；补齐 MTA 诊断和传输状态联动。
+- **#507**：AirDrop 发送绑定已选择的接收方，端口变化后重新探测，地址轮换后验证身份再重试；接收方变化时提示重新选择。多个同名目标匹配时不再自动发送，需手动确认。
+- **#528**：Intel BE200 启用 A-MPDU 聚合发送，并在多次发送间保留会话。贡献者单机向 iPhone 发送约从 4 提升到 32 MB/s，不是所有硬件的速度承诺。
+- **#531**：Realtek RTL8832CU USB 限制控制传输和接收排空的等待时间，改善拔卡和卡死恢复；驱动光盘模式自动切回网卡，仅在对应设备在位时安装 WinUSB。兼容表晋级 Gold。
+- **#532 / #529**：补全 MediaTek MT7922 的 PCI 0B48:7922 别名，覆盖安装、固件预检、服务、驱动匹配、诊断和还原。
+- **#527**：华为分享在以太网和 NekoDrop Wi-Fi 同时可用时优先选有效的 NekoDrop TAP 地址与实际子网前缀，不可用时回退到常规局域网。
+- **#526**：服务新启动的 radio 与 awdld 纳入 Windows 作业对象，服务异常退出时系统回收对应进程，避免长时间占用管道和网卡句柄。不清理其他实例或旧版本遗留的同名进程。
+- 保留 3.2.4 的 Clash TUN 重连、AX201 SoF/HR2、MT7902 空闲功耗、协议标签和文本中继修复。补充客户端、插件生命周期、设备选择、双网卡、服务进程和安装自测，更新构建、回退、协议、主题及兼容性文档。
+
+**Windows GPUI preview, cumulative since v3.2.4.** Replaces the previous installation. Includes native desktop and shell integration, nine languages, account and relay UI, local and store themes, safe plugin stop/update/removal and wrapping descriptions, verified firmware preflight, unified engines, AirDrop receiver pinning and radio coordination, BE200 aggregation, RTL8832CU recovery, MT7922 recognition, Huawei Share network selection and service-child cleanup. Hardware performance varies; some radio and wake issues still need device testing.
+
+[全部提交与文件差异 / Full comparison](https://github.com/zheznanohana/nekodrop/compare/v3.2.4...v3.3.0)
+
+---
+
 ## v3.2.7-alpha (Alpha / 测试版)
 
 **GPUI Windows 测试版，覆盖现有安装，不支持并排安装。** 日常使用建议留在稳定版。

@@ -224,10 +224,12 @@ impl Desktop {
             | "install_plugin_file"
             | "set_builtin_modules" => {
                 let tmp = tempfile::tempdir().map_err(err)?;
+                let mut ids = Vec::new();
                 let args = match cmd {
                     "install_store_plugin" => {
                         let entry = find_package(self, &a["entry"])?;
                         let mut args = vec!["install".into()];
+                        ids.push(entry.manifest.id.clone());
                         args.extend(package_args(&entry, tmp.path()).await?);
                         args
                     }
@@ -235,6 +237,7 @@ impl Desktop {
                         let mut args = vec!["update".into()];
                         for v in a["entries"].as_array().ok_or("entries required")? {
                             let entry = find_package(self, v)?;
+                            ids.push(entry.manifest.id.clone());
                             args.extend(package_args(&entry, tmp.path()).await?);
                         }
                         args
@@ -258,6 +261,7 @@ impl Desktop {
                         if answer != rfd::MessageDialogResult::Ok {
                             return Ok(json!(""));
                         }
+                        ids.push(m.id);
                         vec!["install".into(), path.to_string_lossy().into_owned(), sha]
                     }
                     "set_builtin_modules" => {
@@ -265,15 +269,24 @@ impl Desktop {
                             serde_json::from_value(a["modules"].clone()).map_err(err)?;
                         vec!["modules".into(), modules.join(",")]
                     }
-                    _ => vec![
-                        "remove".into(),
-                        a["id"].as_str().ok_or("plugin required")?.to_owned(),
-                    ],
+                    _ => {
+                        let id = a["id"].as_str().ok_or("plugin required")?;
+                        ids.push(id.to_owned());
+                        vec!["remove".into(), id.to_owned()]
+                    }
+                };
+                let change = if ids.is_empty() {
+                    None
+                } else {
+                    Some(self.core.begin_plugin_change(&ids).await?)
                 };
                 let message = tokio::task::spawn_blocking(move || elevated(args))
                     .await
                     .map_err(err)??;
-                self.core.reload_plugins();
+                if change.is_none() {
+                    self.core.reload_plugins();
+                }
+                drop(change);
                 Ok(json!(message))
             }
             _ => Err("unknown store command".into()),

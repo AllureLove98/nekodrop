@@ -1,13 +1,13 @@
 # 全景架构
 
-## 桌面迁移分支
+## 3.3.0 主线预览版
 
-安装包入口是 `rust/crates/nekodrop-desktop` 生成的 `nekodrop.exe`。Tauri 2 在用户会话中直接持有 CoreRuntime，桌面端无需启动 CLI。原生托盘、快捷键、拖放浮窗由 `nekodrop-win-shell` 的 STA 线程负责；普通窗口由 WebView2 加载打包的 `ui/dist`。默认隐藏 45 秒后销毁窗口，重新打开会取消回收；开启热待机会保留窗口。独立的 Rust 服务仍通过命名管道管理网卡。第三方 .NET SDK 仅供插件作者使用。
+安装包入口是 `rust/crates/nekodrop-gpui` 生成的 `nekodrop.exe`，通过共享控制器使用 CoreRuntime。GPUI 渲染窗口，`nekodrop-win-shell` 处理原生托盘、快捷键和拖放；独立 Rust 服务管理网卡。统一引擎按协议启动，华为分享与第三方插件宿主独立运行。Tauri / WebView2 属于早期试验分支，不是当前安装依赖。下方旧客户端资料供迁移和回退参考。
 
 
 [English](ARCHITECTURE.md) · 简体中文 · [返回 README](../README.md) · [工作原理](HOW-IT-WORKS.zh-CN.md)
 
-这是 nekodrop `v3.2.3` 的**当前架构**。Windows 客户端负责交互，Rust 协议引擎负责收发，Rust 系统服务负责网卡。内置协议不依赖 Python，也不再启动旧引擎作为备用。
+这是 nekodrop `v3.2.3` 的**历史架构**。Windows 客户端负责交互，Rust 协议引擎负责收发，Rust 系统服务负责网卡。内置协议不依赖 Python，也不再启动旧引擎作为备用。
 
 ```mermaid
 flowchart TB

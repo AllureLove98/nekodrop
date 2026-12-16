@@ -33,6 +33,17 @@ fn strings(v: &Value) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
+// Unlike a one-line label, the body determines the card height. Measure
+// with the same font, line height and available width as the rendered text.
+fn card_text(cx: &App, y: f32, width: f32, value: String, size: f32) -> (Div, f32) {
+    let h = module_fields::wrapped_height(cx, &value, width, size);
+    let body = at(31., y, width, h)
+        .text_size(px(size))
+        .line_height(px(size + 5.))
+        .text_color(rgb(SUB))
+        .child(value);
+    (body, h)
+}
 fn text_width(t: &str, size: f32) -> f32 {
     t.chars()
         .map(|c| if (c as u32) >= 0x2E80 { size } else { 0.55 * size })
@@ -252,10 +263,12 @@ impl Ui {
                         .flex_none()
                         .child(label(L::t("store.firstParty"), 11., SUB)),
                 );
+            let (body, lines) = card_text(cx, y + 35., 431., desc, 12.);
+            let h = 48. + lines.max(17.);
             d = d
-                .child(panel(16., y, 520., 65., 8., CARD))
+                .child(panel(16., y, 520., h, 8., CARD))
                 .child(heading)
-                .child(txt(31., y + 43., 389., desc, 12., SUB))
+                .child(body)
                 .child(txt(
                     330.,
                     y + 13.,
@@ -306,7 +319,7 @@ impl Ui {
                         }
                     },
                 ));
-            y += 75.;
+            y += h + 10.;
         }
         for (i, v) in plugins.iter().enumerate() {
             if !cat.is_empty() && text(v, "category") != cat {
@@ -318,7 +331,12 @@ impl Ui {
                 .into_iter()
                 .filter(|p| permissions::OPTIONAL.contains(&p.as_str()))
                 .collect::<Vec<_>>();
-            let h = 90. + perms.len() as f32 * 34.;
+            let desc = if v["error"].is_string() { text(v, "error") } else { text(v, "description") };
+            let (body, lines) = card_text(cx, y + 42., 490., desc.to_owned(), 12.);
+            let (granted, details) = card_text(cx, y + 48. + lines, 490.,
+                L::f("store.detail.permissions", &[&grants(v)]), 11.);
+            let controls = 61. + lines + details;
+            let h = controls + perms.len() as f32 * 34.;
             let base = 3000 + i * 128;
             let name = text(v, "name").to_owned();
             d = d
@@ -331,27 +349,8 @@ impl Ui {
                     13.,
                     INK,
                 )))
-                .child(txt(
-                    31.,
-                    y + 45.,
-                    466.,
-                    if v["error"].is_string() {
-                        text(v, "error")
-                    } else {
-                        text(v, "description")
-                    }
-                    .to_owned(),
-                    12.,
-                    SUB,
-                ))
-                .child(txt(
-                    31.,
-                    y + 68.,
-                    468.,
-                    L::f("store.detail.permissions", &[&grants(v)]),
-                    11.,
-                    SUB,
-                ));
+                .child(body)
+                .child(granted);
             if !v["error"].is_string() {
                 let key = id.clone();
                 d = d.child(click(
@@ -393,7 +392,7 @@ impl Ui {
             for (j, perm) in perms.into_iter().enumerate() {
                 let allow = strings(&v["grantedPermissions"]).contains(&perm);
                 let key = id.clone();
-                let top = y + 93. + j as f32 * 34.;
+                let top = y + controls + j as f32 * 34.;
                 d = d
                     .child(txt(31., top + 10., 360., perm.clone(), 12., INK))
                     .child(click(
@@ -595,41 +594,31 @@ impl Ui {
                 .iter()
                 .any(|p| p["id"] == v["id"]);
             let update = v["update"] == true;
+            let (body, lines) = card_text(cx, y + 43., 490., text(v, "description").to_owned(), 12.);
+            let source = format!(
+                "{} · {} · {}",
+                text(v, "author"),
+                text(v, "source"),
+                if v["reviewed"] == true {
+                    L::t("store.reviewed")
+                } else {
+                    L::t("store.notReviewed")
+                }
+            );
+            let (metadata, details) = card_text(cx, y + 49. + lines, 490., source, 11.);
+            let h = 62. + lines + details;
             d = d
-                .child(panel(16., y, 520., 92., 8., CARD))
+                .child(panel(16., y, 520., h, 8., CARD))
                 .child(strong(txt(
                     31.,
                     y + 22.,
-                    368.,
+                    360.,
                     format!("{}  {}", text(v, "name"), text(v, "version")),
                     13.,
                     INK,
                 )))
-                .child(txt(
-                    31.,
-                    y + 46.,
-                    473.,
-                    text(v, "description").to_owned(),
-                    12.,
-                    SUB,
-                ))
-                .child(txt(
-                    31.,
-                    y + 69.,
-                    473.,
-                    format!(
-                        "{} · {} · {}",
-                        text(v, "author"),
-                        text(v, "source"),
-                        if v["reviewed"] == true {
-                            L::t("store.reviewed")
-                        } else {
-                            L::t("store.notReviewed")
-                        }
-                    ),
-                    11.,
-                    SUB,
-                ));
+                .child(body)
+                .child(metadata);
             if has && !update {
                 d = d.child(txt(453., y + 23., 68., L::t("store.installed"), 12., SUB))
             } else {
@@ -658,7 +647,7 @@ impl Ui {
                     },
                 ))
             }
-            y += 102.;
+            y += h + 10.;
         }
         let themes = items(&self.prefs.shop.catalog["themes"]);
         if !themes.is_empty() && !self.state.themes.is_empty() {
@@ -727,6 +716,24 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::{Ui, json};
+    #[test]
+    #[ignore = "requires a Windows desktop text system"]
+    fn shop_cards_measure_full_descriptions() {
+        gpui::Application::new().run(|cx| {
+            for w in [431., 490.] {
+                for text in ["Taildrop".into(), "line one\nline two\nline three".into(),
+                    "通过内嵌 Tailscale Taildrop 在设备间收发文件。".repeat(7),
+                    "This plugin shares files with your other devices. ".repeat(8)] {
+                    let (_, height) = super::card_text(cx, 0., w, text.clone(), 12.);
+                    println!("width={w} chars={} height={height}", text.chars().count());
+                    if text == "Taildrop" { assert_eq!(height, 17.); }
+                    else { assert!(height >= 51.); }
+                }
+            }
+            cx.quit();
+        });
+    }
+
     #[test]
     fn apply_footer_tracks_removal_and_undo() {
         let mut ui = Ui::new(&["qa".into()]);

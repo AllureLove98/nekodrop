@@ -1,13 +1,13 @@
 # Architecture overview
 
-## Desktop migration branch
+## 3.3.0 mainline preview
 
-The installed client is the Rust binary in `rust/crates/nekodrop-desktop`. It embeds CoreRuntime rather than launching the CLI. A dedicated Win32 STA in `nekodrop-win-shell` owns the tray, shortcuts and drag panels. Tauri 2 creates WebView2 windows on demand from the embedded `ui/dist` bundle. Hidden windows are destroyed after 45 seconds unless reopened or warm standby is enabled. The system service still owns the adapter. The .NET SDK is for third-party developers, not a desktop dependency.
+The installer ships `nekodrop-gpui` as `nekodrop.exe`. GPUI renders windows, the shared controller hosts CoreRuntime and `nekodrop-win-shell` handles the tray, shortcuts and drag panels. The Rust service manages the adapter. The unified engine has per-protocol entry points; Huawei Share and the plugin host run separately. Tauri/WebView2 is an earlier experiment, not a runtime requirement. Legacy diagrams below are for migration reference.
 
 
 English · [简体中文](ARCHITECTURE.zh-CN.md) · [Back to README](readme/README.en.md) · [How it works](HOW-IT-WORKS.md)
 
-This is the **current architecture** of nekodrop `v3.2.3`. The Windows client handles interaction, Rust engines transfer files, and a separate Rust service manages the network adapter. Built-in protocols use neither Python nor a fallback engine.
+This is the **historical architecture** of nekodrop `v3.2.3`. The Windows client handles interaction, Rust engines transfer files, and a separate Rust service manages the network adapter. Built-in protocols use neither Python nor a fallback engine.
 
 ```mermaid
 flowchart TB

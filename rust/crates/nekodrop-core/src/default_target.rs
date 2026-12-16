@@ -211,6 +211,7 @@ impl DefaultDevices {
 #[derive(Debug)]
 pub struct DefaultAutoDispatch {
     targets: Vec<DefaultTarget>,
+    ambiguous: HashSet<usize>,
     dispatched_indices: HashSet<usize>,
     dispatched_device_ids: HashSet<String>,
     sent_device_ids: HashSet<String>,
@@ -236,6 +237,7 @@ impl DefaultAutoDispatch {
     pub fn new() -> Self {
         Self {
             targets: Vec::new(),
+            ambiguous: HashSet::new(),
             dispatched_indices: HashSet::new(),
             dispatched_device_ids: HashSet::new(),
             sent_device_ids: HashSet::new(),
@@ -277,6 +279,7 @@ impl DefaultAutoDispatch {
 
     pub fn reset(&mut self) {
         self.targets.clear();
+        self.ambiguous.clear();
         self.dispatched_indices.clear();
         self.dispatched_device_ids.clear();
         self.sent_device_ids.clear();
@@ -337,7 +340,11 @@ impl DefaultAutoDispatch {
             if self.dispatched_indices.contains(&i) {
                 continue;
             }
-            if !DefaultDevices::protocol_blocked_reason(target, settings).is_empty() {
+            // Losing one namesake later cannot resolve the original ambiguity.
+            if live.iter().filter(|d| target.matches(d)).nth(1).is_some() {
+                self.ambiguous.insert(i);
+            }
+            if self.ambiguous.contains(&i) || !DefaultDevices::protocol_blocked_reason(target, settings).is_empty() {
                 self.disabled.push(target.clone());
                 continue;
             }
@@ -439,6 +446,23 @@ impl DefaultAutoDispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ambiguous_defaults_stay_blocked_until_a_new_batch() {
+        let mut dispatch = DefaultAutoDispatch::new();
+        let now = Instant::now();
+        let targets = [DefaultTarget::new("airdrop", "iPhone", "iPhone")];
+        let a = PeerDevice::new("a", "iPhone", "airdrop");
+        let mut b = PeerDevice::new("b", "iPhone", "airdrop");
+        b.busy = true;
+        let s = Settings::default();
+        dispatch.start(&targets, now, None);
+        assert!(dispatch.poll(&[a.clone(), b], &s, now).is_empty());
+        assert_eq!(dispatch.disabled(), &targets);
+        assert!(dispatch.poll(std::slice::from_ref(&a), &s, now).is_empty());
+        dispatch.start(&targets, now, None);
+        assert_eq!(dispatch.poll(&[a], &s, now).len(), 1);
+    }
 
     #[test]
     fn default_targets_roundtrip_toggle_and_dispatch() {
