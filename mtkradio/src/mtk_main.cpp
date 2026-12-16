@@ -1198,6 +1198,22 @@ int main(int argc, char **argv) {
               }
             }
           }
+          /* awdld's plain Data that nothing above upgraded (all of it on MT7921, and
+           * multicast on every chip) goes out as QoS Data the way Apple sends it:
+           * iPadOS 26.4 on Apple N1 drops plain Data, so it never saw our mDNS or our
+           * TCP replies. Unicast takes the per-peer sequence, as the path above does. */
+          if (is_data && frame[0] == 0x08u) {
+            const uint16_t seq = is_unicast ? peers.peek_next_qos_seq(frame + 4) : 0u;
+            const size_t qlen = awdl::build_apple_qos_data(frame, flen, seq, qos_buf);
+            if (qlen > 0) {
+              frame = qos_buf.data();
+              flen = qlen;
+              if (is_unicast) {
+                next_qos_seq = seq;
+                assigned_qos_seq = true;
+              }
+            }
+          }
           if (awdl::is_awdl_action(frame, flen)) {
             unsigned counter = 0, period = 0;
             if (frame_sync(frame, flen, counter, period)) aw_clock.note(c.at_us, counter, period);
