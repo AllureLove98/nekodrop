@@ -76,6 +76,7 @@ $WifiChips = @{
   '10EC:B85B' = @('supported-rtl', 'Realtek RTL8852BE')
   '10EC:B851' = @('rtl', 'Realtek RTL8851BE')
   '10EC:8922' = @('supported-rtw89', 'Realtek RTL8922AE')
+  '10EC:892B' = @('supported-rtw89', 'Realtek RTL8922AE-VS')
   '10EC:C822' = @('supported-rtl', 'Realtek RTL8822CE (experimental)')
   '10EC:B822' = @('rtl', 'Realtek RTL8822BE')
   '10EC:C821' = @('rtl', 'Realtek RTL8821CE')

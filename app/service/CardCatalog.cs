@@ -186,6 +186,8 @@ public static class CardCatalog
         // AWDL monitor and inject only (on-demand), 1 MiB BAR0.
         new AdapterProfile("10EC", "8922", "Realtek", "RTL8922AE", ChipKind.Rtw89, Rtw89Caps,
             ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
+        new AdapterProfile("10EC", "892B", "Realtek", "RTL8922AE-VS", ChipKind.Rtw89, Rtw89Caps,
+            ProxyInf, ProxyService, ProxyProvider, ["Realtek"], Active: true),
         // MediaTek MT7902 (nekodrop-radio-mt.exe, ported from Linux mt76/mt7921):
         // Concurrent with a 5 GHz network (the radio's host-side station shares the
         // card's one channel with AWDL); 1 MiB BAR0.
@@ -415,7 +417,7 @@ public static class CardCatalog
         var m = ManualModels.FirstOrDefault(x => x.Key == modelKey);
         if (m is null || m.Bus != bus || m.VendorId != v || (m.Key == "mt7925" && d is not ("7925" or "0717"))) return null;
         if (m.Key == "mt7927" && d is not ("7927" or "6639" or "0738")) return null;
-        if (m.Chip == ChipKind.Rtw89 && d != "8922") return null;
+        if (m.Chip == ChipKind.Rtw89 && d is not ("8922" or "892B")) return null;
         // An MT7925 or MT7927 picked as its MT7902 sibling still runs its own path (same daemon, --mt7925 / --mt7927).
         var chip = m.Chip == ChipKind.Mt7902 && d is "7925" or "0717" ? ChipKind.Mt7925
                  : m.Chip == ChipKind.Mt7902 && d is "7927" or "6639" or "0738" ? ChipKind.Mt7927 : m.Chip;
@@ -481,11 +483,11 @@ public static class CardCatalog
               "chip start channels");
 
         // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8852BE (B852/B85B),
-        // RTL8922AE, MT7902, MT7925 and its RZ717 ID (#195), five MT7922/MT7921/MT7920 IDs, three MT7927 IDs
-        // and the RTL8832CU USB adapter: 37 active profiles.
+        // RTL8922AE (8922/892B), MT7902, MT7925 and its RZ717 ID (#195), five MT7922/MT7921/MT7920 IDs, three MT7927 IDs
+        // and the RTL8832CU USB adapter: 39 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 19, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 19}");
+        Check(ActiveProfiles.Count == intel.Length + 20, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 20}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
