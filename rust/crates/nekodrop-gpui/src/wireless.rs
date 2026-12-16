@@ -437,7 +437,7 @@ impl Ui {
                 SUB,
             ));
             if n["connected"] == true {
-                row = row.child(strong(txt(338., 29., 45., "已连接", 12., TEAL)))
+                row = row.child(strong(txt(332., 29., 45., "已连接", 12., TEAL)))
             } else {
                 row = row.child(click(
                     button(328., 13., 46., 30., "连接", false),
@@ -481,7 +481,7 @@ impl Ui {
                 }
             }
             rows.push(row);
-            y += if expanded { 135. } else { 57. };
+            y += if expanded { 137. } else { 59. };
         }
         if let Some(known) = wifi["known"].as_array() {
             rows.push(strong(txt(

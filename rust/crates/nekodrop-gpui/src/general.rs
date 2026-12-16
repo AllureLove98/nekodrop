@@ -104,7 +104,7 @@ impl Ui {
                 INK,
             )))
             .child(click(
-                pages::toggle(483., y + 74., hotkey),
+                pages::toggle(483., y + 66., hotkey),
                 89601,
                 cx,
                 move |s, _, _| s.prefs.general.hotkey = Some(!hotkey),
@@ -138,7 +138,7 @@ impl Ui {
                 12.,
                 SUB,
             ))
-            .child(self.switch(6, y + 144., cx));
+            .child(self.switch(6, y + 135., cx));
         if let Some(focus) = g.focus.as_ref() {
             let handle = focus.clone();
             let button = panel(

@@ -206,13 +206,13 @@ impl Ui {
         let heic = n.heic.unwrap_or(state.heic);
         d = d
             .child(click(
-                pages::toggle(483., 335., keep),
+                pages::toggle(483., 318., keep),
                 83110,
                 cx,
                 move |s, _, _| s.prefs.network.keep = Some(!keep),
             ))
             .child(click(
-                pages::toggle(483., 411., quick),
+                pages::toggle(483., 394., quick),
                 83111,
                 cx,
                 move |s, _, _| s.prefs.network.quick = Some(!quick),
@@ -294,13 +294,13 @@ impl Ui {
         }
         d = d
             .child(click(
-                pages::toggle(483., 793., heic),
+                pages::toggle(483., 779., heic),
                 83112,
                 cx,
                 move |s, _, _| s.prefs.network.heic = Some(!heic),
             ))
-            .child(self.switch(12, 868., cx))
-            .child(self.switch(11, 943., cx));
+            .child(self.switch(12, 854., cx))
+            .child(self.switch(11, 929., cx));
         let list = n.devices(state);
         let bottom = 1076. + list.len().max(1) as f32 * 36.;
         d = d

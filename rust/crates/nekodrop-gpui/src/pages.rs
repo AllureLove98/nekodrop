@@ -81,7 +81,8 @@ impl Ui {
                     if r.failed { RED } else { SUB },
                 ))
                 .child(click(
-                    icon(width - 26., 27., "\u{e711}", 8., SUB),
+                    at(width - 46., 8., 44., 40.)
+                        .child(icon(22., 20., "\u{e711}", 8., SUB)),
                     3000 + i,
                     cx,
                     move |s, _, _| {
@@ -272,7 +273,7 @@ impl Ui {
             SUB,
         ))
         .child(click(
-            txt(448., 598., 65., "清空历史", 12., SUB),
+            txt(439., 598., 65., "清空历史", 12., SUB),
             902,
             cx,
             |s, _, _| {

@@ -152,11 +152,11 @@ impl Ui {
         let p = &self.prefs.identity;
         let signed = p["signedIn"] == true;
         let enabled = self.options.get(10).copied().unwrap_or(false);
-        let mut d=div().relative().w_full().h(px(if enabled{1020.}else{110.}))
+        let mut d=div().relative().w_full().h(px(if enabled{948.}else{110.}))
             .child(panel(16.,16.,520.,82.,8.,CARD))
-            .child(strong(txt(31.,40.,145.,"Apple ID 与仅限联系人",13.,INK)))
-            .child(txt(178.,40.,80.,"实验性",11.,SUB))
-            .child(at(31.,52.,432.,41.).text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child("打开后可以登录 Apple ID 或导入 Mac 的证书，让这台电脑像 Mac 一样支持「仅限联系人」。关闭时只用「所有人」，已有的身份保留但不使用。"))
+            .child(strong(txt(31.,40.,160.,"Apple ID 与仅限联系人",13.,INK)))
+            .child(txt(182.,40.,80.,"实验性",11.,SUB))
+            .child(at(31.,52.,432.,41.).overflow_hidden().text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child("打开后可以登录 Apple ID 或导入 Mac 的证书，让这台电脑像 Mac 一样支持「仅限联系人」。关闭时只用「所有人」，已有的身份保留但不使用。"))
             .child(self.switch(10,47.,cx));
         if !enabled {
             return d;
@@ -194,6 +194,7 @@ impl Ui {
                 .child(strong(txt(35., 20., 425., label, 13., INK)))
                 .child(
                     at(35., 31., 447., 39.)
+                        .overflow_hidden()
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(rgb(SUB))
@@ -227,16 +228,16 @@ impl Ui {
         };
         d = d
             .child(panel(16., 313., 520., 151., 8., CARD))
-            .child(strong(txt(31., 337., 460., "AirDrop 身份", 13., INK)))
-            .child(txt(31., 358., 480., summary, 12., SUB));
+            .child(strong(txt(31., 341., 460., "AirDrop 身份", 13., INK)))
+            .child(txt(31., 366., 480., summary, 12., SUB));
         for (i, (x, y, width, t)) in [
-            (31., 375., 124., "用 Apple ID 登录..."),
-            (163., 375., 124., "从 Mac 导入证书..."),
-            (295., 375., 135., "导入通讯录（.vcf）..."),
-            (31., 411., 104., "导出登录日志..."),
-            (143., 411., 111., "退出 / 删除身份"),
-            (262., 411., 91., "刷新身份"),
-            (361., 411., 87., "重置 ADI"),
+            (31., 386., 155., "用 Apple ID 登录..."),
+            (194., 386., 155., "从 Mac 导入证书..."),
+            (357., 386., 164., "导入通讯录（.vcf）..."),
+            (31., 436., 115., "导出登录日志..."),
+            (156., 436., 115., "退出 / 删除身份"),
+            (281., 436., 115., "刷新身份"),
+            (406., 436., 115., "重置 ADI"),
         ]
         .into_iter()
         .enumerate()
@@ -268,23 +269,24 @@ impl Ui {
                 _ => {}
             }));
         }
-        d=d.child(panel(16.,474.,520.,247.,8.,CARD)).child(strong(txt(31.,498.,480.,"登录请求头（高级）",13.,INK)))
-            .child(at(31.,510.,490.,40.).text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child("Apple 拒绝登录（HTTP 503、401 或 -22410）时，可以试着自己填这两项。留空使用默认值；改动在下次登录时生效。"));
+        d=d.child(panel(16.,474.,520.,212.,8.,CARD)).child(strong(txt(31.,490.,480.,"登录请求头（高级）",13.,INK)))
+            .child(at(31.,502.,490.,40.).overflow_hidden().text_size(px(12.)).line_height(px(16.)).text_color(rgb(SUB)).child("Apple 拒绝登录（HTTP 503、401 或 -22410）时，可以试着自己填这两项。留空使用默认值；改动在下次登录时生效。"));
         if let Some(fields) = &self.prefs.headers {
             for (i, t) in ["Client Info (X-MMe-Client-Info)", "User Agent"]
                 .into_iter()
                 .enumerate()
             {
-                let y = 558. + i as f32 * 70.;
+                let y = 550. + i as f32 * 70.;
                 d = d
                     .child(txt(31., y, 470., t, 12., SUB))
                     .child(at(31., y + 11., 490., 35.).child(fields[i].clone()))
             }
         }
-        d = d.child(panel(16., 731., 520., 270., 8., CARD));
+        d = d.child(panel(16., 696., 520., 236., 8., CARD));
         for (i, key) in ["aid.howAppleId", "aid.howMac"].into_iter().enumerate() {
             d = d.child(
-                at(31., 755. + (i as f32) * 115., 490., 111.)
+                at(31., [720., 818.][i], 490., [86., 102.][i])
+                    .overflow_hidden()
                     .text_size(px(12.))
                     .line_height(px(17.))
                     .text_color(rgb(SUB))
@@ -496,10 +498,10 @@ impl Login {
 }
 impl Render for Login {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let end = if self.mac { 355. } else { 271. };
+        let end = if self.mac { 354. } else { 270. };
         let mut d=div().size_full().bg(rgb(BG)).font_family("Segoe UI Variable Text").relative()
             .child(at(0.,0.,378.,39.).window_control_area(WindowControlArea::Drag))
-            .child(icon(23.,20.,"\u{e77b}",13.,INK))
+            .child(icon(22.,20.,"\u{e77b}",13.,INK))
             .child(strong(txt(38.,20.,337.,if self.mac{"从 Mac 导入证书"}else{"用 Apple ID 登录"},13.,INK)))
             .child(at(0.,39.,420.,1.).bg(rgb(EDGE)))
             .child(click(at(380.,0.,40.,39.).child(icon(18.,20.,"\u{e8bb}",10.,SUB)),1,cx,|_,w,_|w.remove_window()))
@@ -545,7 +547,7 @@ impl Render for Login {
         let busy = self.task.is_some();
         d = d
             .child(
-                at(18., end - 42., 384., 41.)
+                at(18., end - 40., 384., 38.)
                     .text_size(px(12.))
                     .line_height(px(14.))
                     .id("status")

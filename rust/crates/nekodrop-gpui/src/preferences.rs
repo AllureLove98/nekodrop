@@ -226,7 +226,7 @@ impl Ui {
                     .child(click(
                         button(
                             435.,
-                            35.,
+                            46.,
                             94.,
                             30.,
                             if release.is_some() {
@@ -244,7 +244,7 @@ impl Ui {
                     .child(txt(31., 102., 420., "自动检查更新", 13., INK))
                     .child(self.switch(7, 92., cx))
                     .child(txt(31., 134., 420., "包括预览版", 13., INK))
-                    .child(self.switch(8, 133., cx))
+                    .child(self.switch(8, 124., cx))
                     .child(copy(
                         31.,
                         145.,

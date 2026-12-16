@@ -231,7 +231,7 @@ impl Ui {
                     .items_center()
                     .child(label(text, 12., INK).max_w(px(width - 34.)).truncate()),
             )
-            .child(icon(width - 15., 14., "\u{e70d}", 8., SUB));
+            .child(icon(width - 17., 14., "\u{e70d}", 8., SUB));
         if rows.is_empty() || i == 2 && self.state.wifi.is_null() {
             return control.opacity(0.55);
         }
@@ -287,7 +287,7 @@ impl Ui {
                 s.prefs.message.clear();
             }))
         }
-        root.child(at(0., 0., 550., extent).occlude().on_mouse_down(
+        root.child(at(0., 0., 560., extent).occlude().on_mouse_down(
             MouseButton::Left,
             cx.listener(|s, _, _, cx| {
                 s.prefs.hardware.open = None;
