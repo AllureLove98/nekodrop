@@ -214,6 +214,14 @@ int main(int argc, char **argv) {
     } else {
       std::printf("ok   mld_tx_agg is BE211 WH and BE200 only\n");
     }
+    if (!be200_card.mld_agg_keep_session || be211_card.mld_agg_keep_session || late_card.mld_agg_keep_session ||
+        e440_gf_card.mld_agg_keep_session || ax203_card.mld_agg_keep_session || qu_card.mld_agg_keep_session ||
+        so_card.mld_agg_keep_session) {
+      std::printf("FAIL mld_agg_keep_session is BE200 only\n");
+      failures++;
+    } else {
+      std::printf("ok   mld_agg_keep_session is BE200 only\n");
+    }
 
     using iwx_listener::State;
     using iwx_listener::SuspendAction;
@@ -563,6 +571,11 @@ int main(int argc, char **argv) {
             "BE211 keeps BA 6 s after the last A-MPDU");
       CHECK(awdl::ba_tx_session_idle(false, 0, 0, 1000000, 500000, 9200000, awdl::kBzBaTxIdleEndUS),
             "BE211 ends BA 8.2 s after the last A-MPDU");
+      /* BE200 keeps the session; each send on it must get a Block Ack. */
+      CHECK(awdl::ba_tx_kept_send_check(10, 0) == awdl::KeptSendCheck::Wait, "kept BA: waits for the first acks");
+      CHECK(awdl::ba_tx_kept_send_check(255, 0) == awdl::KeptSendCheck::Wait, "kept BA: 255 frames unacked still waits");
+      CHECK(awdl::ba_tx_kept_send_check(256, 0) == awdl::KeptSendCheck::Stalled, "kept BA: 256 frames unacked ends it");
+      CHECK(awdl::ba_tx_kept_send_check(300, 1) == awdl::KeptSendCheck::Acked, "kept BA: one ack clears the send");
     }
     {
       /* --coex-plan (ForbiddenItlwm PR #30). */
