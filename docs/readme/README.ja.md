@@ -4,6 +4,8 @@
 
 <h1 align="center">nekodrop</h1>
 
+<p align="center"><a href="../wiki/MCP-en.md">MCP · v3.4.1 Preview</a></p>
+
 <p align="center">
   <b>ノートPCの内蔵 Wi-Fi カードを使って Windows でネイティブ AirDrop を送受信（Wi-Fi 接続も維持）—<br>さらに OPPO Share、Xiaomi Share、Google Quick Share、Huawei Share、LocalSend、ルールベースのクロスエコシステム中継にも対応。</b><br>
   外付け USB アダプタ不要、セキュアブート無効化不要、Linux VM 不要、Mac 不要。

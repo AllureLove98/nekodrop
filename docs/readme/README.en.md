@@ -80,6 +80,14 @@ Starting with `v3.3.0`, nekodrop **drops the legacy C# WPF client and .NET runti
 
 > **v3.4.0** is the current stable release. Install over your existing version to keep settings, accounts, history and plugins. The previous WPF client is still available at [v3.2.0](https://github.com/zheznanohana/nekodrop/releases/tag/v3.2.0).
 
+## AI assistant · MCP ([v3.4.1 Preview](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.1))
+
+Select the MCP component during setup, open the lightning bolt and copy the setup prompt into your client. Ask why a phone cannot see your PC, review the offline Wiki and transfer stages, or compare temporary radio options. Try a two-PC round trip or a phone-assisted test. Connect GitHub tools to prepare an issue or a fix PR.
+
+Tune buffers in KiB, save and restore `.nekotune` profiles, or install [adapter experiments](../wiki/Experiments.md) from the store or a local file.
+
+[Client setup, permissions and testing →](../wiki/MCP-en.md)
+
 ## Highlights
 
 - **Up to 74.6 MB/s direct transfers:** The v3 native Rust AirDrop engine moved an 846 MB file at **74.6 MB/s** (~30% faster than the old engine). Verified community speeds include **53 MB/s** both ways on Intel AX201 (0 drops), **~48 MB/s** on MediaTek MT7922, and **25.8 MB/s** cross-channel Concurrent RX / **~32 MB/s** A-MPDU TX on Intel BE200 Wi-Fi 7 ([benchmarks](#speed)).

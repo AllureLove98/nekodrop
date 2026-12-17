@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://nekodrop.studiozhe.com/">官网</a> · <a href="../../releases/latest">下载</a> · <a href="docs/ARCHITECTURE.zh-CN.md">全景架构</a> · <a href="docs/COMPATIBILITY.zh-CN.md">网卡兼容性</a> · <a href="#自助适配网卡">自助适配网卡</a> · <a href="docs/SPONSOR.zh-CN.md">硬件补贴计划</a> · <a href="CHANGELOG.md">更新日志</a>
+  <a href="https://nekodrop.studiozhe.com/">官网</a> · <a href="../../releases/latest">下载</a> · <a href="docs/ARCHITECTURE.zh-CN.md">全景架构</a> · <a href="docs/COMPATIBILITY.zh-CN.md">网卡兼容性</a> · <a href="#自助适配网卡">自助适配网卡</a> · <a href="docs/SPONSOR.zh-CN.md">硬件补贴计划</a> · <a href="docs/wiki/MCP.md">AI 助手 · MCP</a> · <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p align="center">
@@ -79,6 +79,17 @@
 - **富媒体系统通知**：接收图片直接出图、视频自动提取封面，B 站（含 `b23.tv`）与 YouTube 链接自动抓取标题与封面，在通知栏内即可一键接受、拒绝、打开或复制。
 
 > 当前稳定版为 **v3.4.0**。直接覆盖安装即可保留设置、账号、历史记录和插件。旧版 WPF 客户端仍可从 [v3.2.0](https://github.com/zheznanohana/nekodrop/releases/tag/v3.2.0) 下载。
+
+## AI 助手 · MCP（[v3.4.1 预览版](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.1)）
+
+AI 助手默认不安装。安装时选中 **AI 助手 (MCP)**，点击侧栏闪电图标，开启服务并把配置提示词复制给客户端。可以直接问：“iPhone 搜不到电脑，帮我看看卡在哪一步？”
+
+- **诊断与修复**：查询服务日志分类和收发历史，从协议、网卡和传输事件查起，结合离线 Wiki 和仓库技能排查。读写分开授权。
+- **测试与调优**：两台电脑双端对测，或用手机实测；比较网卡参数变化前后的速度，试验结束自动恢复。
+- **调优配置**：按 KiB 试调七条传输路径的缓冲区，导出、导入或还原 `.nekotune`。通过商店或本地文件安装 [网卡实验包](docs/wiki/Experiments.md)，为匹配的网卡添加实验开关。
+- **反馈与协作**：先分析卡在哪一步，生成带系统、驱动和协议原始字段的 Markdown 排障报告。可把报告发到 QQ 用户群；使用 GitHub 时，助手会查重并起草补充评论、问题反馈、网卡适配申请或修复 PR。
+
+[连接 Codex、客户端配置、工具和测试流程 →](docs/wiki/MCP.md)
 
 ## 核心亮点
 

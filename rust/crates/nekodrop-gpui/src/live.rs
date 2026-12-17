@@ -16,7 +16,9 @@ mod transfers;
 #[rustfmt::skip]
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
+mod experiments;
 mod options;
+pub(super) mod mcp;
 mod plugins {
     include!("../../nekodrop-desktop/src/desktop/plugins_shared.rs");
 }
@@ -50,6 +52,7 @@ struct Desktop {
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub mcp: mcp::Status,
     pub bars: Vec<Value>,
     pub peer_menu: Value,
     pub tray_groups: Vec<nekodrop_win_shell::contract::ShellPluginMenuGroup>,
@@ -121,6 +124,7 @@ impl Desktop {
             | "remove_custom_theme"
             | "install_store_theme"
             | "open_themes" => self.theme_action(name, args).await,
+            "experiment_file"|"experiment_install"|"experiment_remove"=>self.experiment_action(name,args).await,
             "installed" => {
                 let root = self
                     .core
@@ -131,7 +135,7 @@ impl Desktop {
                 let modules = load_enabled_modules(&root.join("modules.json"));
                 let settings = self.core.settings().map_err(err)?;
                 Ok(
-                    json!({"plugins":self.installed_with_options()?,"sources":settings.store_sources,
+                    json!({"experiments":self.experiments(),"plugins":self.installed_with_options()?,"sources":settings.store_sources,
                     "modules":Modules::ALL.iter().filter(|m|modules.listed(m)).collect::<Vec<_>>()}),
                 )
             }
@@ -171,6 +175,11 @@ impl Desktop {
     }
 }
 pub enum Action {
+    Mcp(bool, bool),
+    McpTune(bool),
+    McpDuration(usize),
+    McpSave(bool),
+    McpImport(Value),
     PluginAction(Value),
     PluginAnswer(Value),
     Request(&'static str, Value, tokio::sync::oneshot::Sender<Reply>),
@@ -555,6 +564,8 @@ async fn run(
         Duration::from_secs(6 * 3600),
     );
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut access = mcp::Access::default();
+    access.init(&d,&mut s.mcp);
     enum Input {
         Identity(bool,bool,bool),
         Updated(String, Option<updater::Release>),
@@ -580,6 +591,12 @@ async fn run(
                      }));
                      continue;
                  },
+                 call=access.next()=>{
+                    if let Some(call)=call { access.answer(call,&mut s,&d,&recent,!tr.finished(),&events); }
+                    else { access.revoke(&d,&mut s.mcp);access.configure(&mut s.mcp,false,false);s.mcp.failed=true; }
+                    dirty=true;
+                    continue;
+                 }
                  cmd=rx.recv()=>Input::Command(cmd),
                  Some(event)=identity_rx.recv()=>event,
                  Some(event)=updates.recv()=>event,
@@ -590,6 +607,7 @@ async fn run(
                };
         if let Input::Frame(Ok(v)) = &input {
             recent.record(v);
+            if s.mcp.enabled{access.observe(v);}
         }
         match input {
             Input::Identity(automatic,changed,pending)=>{
@@ -636,10 +654,29 @@ async fn run(
                 dirty = true;
                 s.error.clear();
                 match cmd {
+                    Action::Mcp(on,write)=>{
+                        if !on || !write {access.revoke(&d,&mut s.mcp);}
+                        access.configure(&mut s.mcp,on,write);
+                    }
+                    Action::McpDuration(i)=>access.grant(&d,&mut s.mcp,i),
+                    Action::McpSave(reset)=>{
+                        s.mcp.failed=access.profile(&d,&s,None,reset,!tr.finished()).is_err();
+                    }
+                    Action::McpImport(file)=>{
+                        s.mcp.failed=access.profile(&d,&s,Some(file),false,!tr.finished()).is_err();
+                    }
+                    Action::McpTune(tune)=>{
+                        s.mcp.tune=s.mcp.write && tune;
+                        if !s.mcp.tune {access.restore(&d);}
+                    }
                     Action::Stop => break,
                     Action::Request("hardware_options",args,tx)=>{
                         let result=(||->Reply{
                             for command in args.as_array().ok_or("缺少网卡选项")? {
+                                if command["do"]=="experiment-transfer"{
+                                    access.experiment(&d,&s.wifi,command,!tr.finished()).map_err(|_|L::t("mcp.invalid"))?;
+                                    continue
+                                }
                                 #[cfg(test)]
                                 if fixture.is_some(){println!("QA hardware {command}");continue;}
                                 let link=d.core.service_link().filter(|v|v.is_connected()).ok_or_else(|| L::t("status.noService"))?;
@@ -944,6 +981,7 @@ async fn run(
                 Ok(v) => match v["event"].as_str().unwrap_or("") {
                     "protocol.log" if v["protocol"] == "airdrop" => {
                         if let Some(line) = v["data"]["line"].as_str().filter(|line| speed_metric(line)) {
+                            if s.mcp.enabled {access.sample(line,&s.wifi);}
                             let file = d.core.paths().settings.with_file_name("airdrop-speed.log");
                             let line = format!("{} {} mta={} quickshare={}\n",
                                 nekodrop_core::APP_VERSION, line, settings.mta_on, settings.quick_share_on);
@@ -978,7 +1016,11 @@ async fn run(
                         tr.air_stopped();
                         dirty = true;
                     }
-                    "protocol.started" if v["protocol"] == "quickshare" => radio.proxy(&d.core),
+                    "protocol.started" => {
+                        if v["protocol"]=="quickshare"{ radio.proxy(&d.core); }
+                        access.buffers.started(v["protocol"].as_str().unwrap_or_default(),&d);
+                    }
+
                     "protocol.event" => {
                         if v["protocol"] == "quickshare" && v["data"]["event"] == "bt_ready" {
                             radio.ready(&settings, &v["data"])
@@ -1079,6 +1121,7 @@ async fn run(
                 },
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 Err(_) => {
+                    access.gap(&d);
                     s.error = "传输事件队列已满，请检查传输历史".into();
                     history = true;
                     dirty = true
@@ -1149,6 +1192,10 @@ async fn run(
                     }
                 }
                 if counter % 25 == 1 {
+                    dirty |= access.expire(&mut s.mcp);
+                    if !s.mcp.tune{access.restore(&d);}
+                    access.buffers.tick(&d,s.mcp.tune);
+                    if s.mcp.trial!=access.buffers.active(){s.mcp.trial=access.buffers.active();dirty=true;}
                     let system = crate::skin::system();
                     let materials = crate::material::supported();
                     let reduced_motion=!crate::motion::enabled();
@@ -1251,6 +1298,11 @@ async fn run(
                         modules.has(Modules::APPLE_ID_PLUS) && settings.apple_id_plus_on,
                     ];
                     s.version += 1;
+                    if crate::mcp::installed() || access.buffers.saved() || s.mcp.buffers.is_null(){
+                        s.mcp.buffers=access.buffers.summary();
+                        s.mcp.saved=access.buffers.saved();
+                        s.mcp.trial=access.buffers.active();
+                    }
                     *out.lock().unwrap() = s.clone();
                     dirty = false
                 }
@@ -1302,7 +1354,7 @@ fn loopback() {
     use nekodrop_localsend::{Config, Engine, tls::Identity};
     use std::fs;
     // Exercise the real TLS engines on ephemeral loopback sockets with no LAN advertisement.
-    struct Adapter(Arc<Engine>);
+    struct Adapter(Arc<Engine>,tokio::sync::broadcast::Sender<Value>);
     impl ShareProtocol for Adapter {
         fn apply(&self, _: &Settings) {}
         fn look(&self, _: bool) {}
@@ -1318,6 +1370,10 @@ fn loopback() {
         fn submit(&self, v: &Value) -> Result<(), String> {
             let id = v["id"].as_str().unwrap_or_default();
             match v["do"].as_str().unwrap_or_default() {
+                "buffers"=>{
+                    let result=nekodrop_transfer::tuning::command("localsend",v);
+                    self.1.send(json!({"event":"protocol.event","protocol":"localsend","data":result})).unwrap();
+                }
                 "look" => {}
                 "answer" => self.answer(id, v["accept"] == true),
                 "send" => self.send_files(
@@ -1354,6 +1410,7 @@ fn loopback() {
         tokio::spawn(engine.clone().serve(socket));
         let (forward, events) = tokio::sync::broadcast::channel(1000);
         let changes=forward.clone();
+        let status=forward.clone();
         tokio::spawn(async move {
             while let Some(data) = wire.recv().await {
                 let _ = forward
@@ -1366,7 +1423,7 @@ fn loopback() {
             owns_peer: Box::new(|p| p.starts_with("ls:")),
             owns_request: Box::new(|p| p.starts_with("lsr:")),
             detect: Box::new(Readiness::yes),
-            create: Box::new(move || Arc::new(Adapter(engine.clone()))),
+            create: Box::new(move || Arc::new(Adapter(engine.clone(),status.clone()))),
             sends_urls: true,
             untrusted_names: true,
             resident: false,
@@ -1382,6 +1439,15 @@ fn loopback() {
             }
         });
         let actor = tokio::spawn(async move { run(core, rx, &out, events).await });
+        let bridge=if std::env::var_os("NEKODROP_MCP_LOOPBACK").is_some() {
+            let (ready,started)=tokio::sync::oneshot::channel();
+            let (done,finish)=tokio::sync::oneshot::channel();
+            let commands=tx.clone();
+            let state=observer.clone();
+            let task=tokio::spawn(async move {mcp::exercise(&commands,&state,ready,finish).await});
+            started.await.unwrap();
+            Some((done,task))
+        }else{None};
         tx.send(Action::Look(true, true)).unwrap();
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1494,6 +1560,7 @@ fn loopback() {
             server.abort()
         })
         .await;
+        if let Some((done,task))=bridge {done.send(()).unwrap();task.await.unwrap();}
         tx.send(Action::Stop).unwrap();
         actor.await.unwrap().unwrap();
         let s = observer.lock().unwrap();

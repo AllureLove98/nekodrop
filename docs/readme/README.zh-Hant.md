@@ -4,6 +4,8 @@
 
 <h1 align="center">nekodrop</h1>
 
+<p align="center"><a href="../wiki/MCP-en.md">MCP · v3.4.1 Preview</a></p>
+
 <p align="center">
   <b>用筆電內建無線網卡在 Windows 上原生收發 AirDrop，Wi-Fi 照常上網；<br>同時打通OPPO 互傳、小米互傳、Google Quick Share、華為分享、LocalSend 與跨生態規則中繼。</b><br>
   不需要 USB 網卡，不需要關閉安全啟動，不需要 Linux 虛擬機，也不需要 Mac。

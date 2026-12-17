@@ -4,6 +4,8 @@
 
 <h1 align="center">nekodrop</h1>
 
+<p align="center"><a href="../wiki/MCP-en.md">MCP · v3.4.1 Preview</a></p>
+
 <p align="center">
   <b>노트북 내장 Wi-Fi 카드로 Windows에서 Wi-Fi 인터넷 연결을 유지한 채 네이티브 AirDrop 송수신 —<br>여기에 OPPO Share, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend 및 규칙 기반 크로스 생태계 중계까지 지원합니다.</b><br>
   USB 동글 불필요, Secure Boot 해제 불필요, Linux 가상머신 불필요, Mac 불필요.

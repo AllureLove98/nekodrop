@@ -4,6 +4,8 @@
 
 <h1 align="center">nekodrop</h1>
 
+<p align="center"><a href="../wiki/MCP-en.md">MCP · v3.4.1 Preview</a></p>
+
 <p align="center">
   <b>Нативний AirDrop на Windows через вбудований Wi-Fi адаптер ноутбука без втрати інтернету —<br>плюс OPPO Share, Xiaomi Share, Google Quick Share, Huawei Share, LocalSend і міжекосистемний ретранслятор за правилами.</b><br>
   Без USB-адаптера, без вимкнення Secure Boot, без Linux-віртуалки і без Mac.
