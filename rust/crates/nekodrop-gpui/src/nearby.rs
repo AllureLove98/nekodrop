@@ -160,7 +160,7 @@ impl Ui {
                 let scale = (0.9 + 0.1 * enter)
                     * track.map_or(1., |p| p.grow(!animated))
                     * motion::peer_pop(t);
-                let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true {
+                let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true && !incoming && !busy {
                     0.45
                 } else {
                     if animated { (age / 0.2).min(1.) } else { 1. }

@@ -126,6 +126,7 @@ pub(super) struct Transfers {
     stale: HashMap<String, Instant>,
     outgoing: HashMap<String, Outgoing>,
     outcomes: HashMap<String, String>,
+    reset_at: HashMap<String, Instant>,
     incoming: HashMap<String, Incoming>,
     foreground: bool,
     workers: HashSet<String>,
@@ -280,8 +281,7 @@ impl Transfers {
         if !self.incoming.is_empty() || !self.outgoing.is_empty(){return false}
         if core.protocol("protocol.stop",&json!({"protocol":"airdrop"})).is_err(){return false}
         self.workers.remove("airdrop");
-        self.air_targets.clear();
-        self.peers.retain(|p|worker(&p.protocol)!="airdrop");
+        self.air_stopped();
         self.reconcile(core,s);
         true
     }
@@ -311,6 +311,9 @@ impl Transfers {
                     wanted.insert(protocol);
                 }
             }
+        }
+        if self.workers.contains("airdrop") && !wanted.contains("airdrop") {
+            self.air_stopped();
         }
         self.workers.retain(|p| {
             if wanted.contains(p) {
@@ -347,6 +350,20 @@ impl Transfers {
             let _ = core.protocol("protocol.look", &json!({"protocol":protocol,"on":on}));
         }
     }
+    pub fn has_air_work(&self) -> bool {
+        self.incoming.values().any(|r| r.protocol == "airdrop")
+            || self.peers.iter().any(|p| p.protocol == "airdrop" && p.busy)
+    }
+
+    pub fn wake_empty_radar(&self, core: &CoreRuntime) {
+        if self.is_looking() && self.finished() && self.workers.contains("airdrop")
+            && !self.peers.iter().any(|p| p.protocol == "airdrop" && !self.stale.contains_key(&p.id))
+        {
+            // The engine rate-limits BLE pulses and suppresses them during transfers.
+            let _ = core.protocol("protocol.look", &json!({"protocol":"airdrop","on":true}));
+        }
+    }
+
     pub fn finished(&self) -> bool {
         self.incoming.is_empty() && self.outgoing.is_empty()
     }
@@ -356,6 +373,20 @@ impl Transfers {
     pub fn is_looking(&self) -> bool {
         self.looking.is_some()
     }
+    fn reset_completed(&mut self, now: Instant) -> bool {
+        let mut changed = false;
+        for p in &mut self.peers {
+            if self.reset_at.get(&p.id).is_some_and(|at| now >= *at) {
+                self.reset_at.remove(&p.id);
+                if !p.busy && matches!(p.state.as_str(), "sent" | "cancelled") {
+                    p.state.clear();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     pub fn sweep(&mut self) -> bool {
         let secs = match self.looking {
             None => 600,
@@ -371,11 +402,9 @@ impl Transfers {
                     .get(&p.id)
                     .is_some_and(|t| t.elapsed().as_secs() >= secs)
         });
-        self.stale
-            .retain(|id, _| self.peers.iter().any(|p| &p.id == id));
-        self.outcomes
-            .retain(|id, _| self.peers.iter().any(|p| p.id == *id));
+        self.prune_results();
         let mut changed = self.peers.len() != before;
+        changed |= self.reset_completed(Instant::now());
         for send in self.outgoing.values_mut() {
             if send.armed.is_some_and(|t| t.elapsed().as_secs() >= 3) {
                 send.armed = None;
@@ -453,11 +482,98 @@ impl Transfers {
         }
         self.peers.retain(|p| !p.for_ask || p.ask.is_some());
     }
+    // A browse target is valid for one discovery only. Never revive it by
+    // name or by address. A live upload can outlast that target; keep just
+    // the request as a non-sendable row until a new peer can adopt it.
+    fn retire_air_target(&mut self, id: &str, remove: bool) {
+        self.stale.entry(id.into()).or_insert_with(Instant::now);
+        let Some(i) = self.peers.iter().position(|p| p.protocol == "airdrop" && p.id == id) else { return };
+        if self.peers[i].busy {
+            return;
+        }
+        if let Some(req) = self.peers[i].ask.take() {
+            self.peers.remove(i);
+            DeviceRoster::attach_with_protocol(&mut self.peers, "airdrop", req);
+        } else if remove {
+            self.peers.remove(i);
+        }
+    }
+
+    fn retire_old_address(&mut self, address: &str) {
+        if address.is_empty() { return; }
+        self.peers.retain(|p| {
+            p.protocol != "airdrop" || p.busy || p.ask.is_some()
+                || !self.stale.contains_key(&p.id)
+                || !DeviceRoster::same_peer(p, address)
+        });
+    }
+
+    pub fn air_stopped(&mut self) {
+        let ended: Vec<_> = self.incoming.iter()
+            .filter(|(_, r)| r.protocol == "airdrop")
+            .map(|(id, _)| id.clone()).collect();
+        for id in ended { self.clear_request(&id); }
+        self.air_targets.clear();
+        // The supervisor reports failed outgoing jobs before "stopped".
+        // Also discard orphaned jobs if we missed the terminal frame.
+        self.outgoing.retain(|_, job| !self.peers.iter().any(|p|
+            p.id == job.device && p.protocol == "airdrop"));
+        self.peers.retain(|p| p.protocol != "airdrop");
+        self.prune_results();
+    }
+
+    fn prune_results(&mut self) {
+        self.stale.retain(|id, _| self.peers.iter().any(|p| &p.id == id));
+        self.outcomes.retain(|id, _| self.peers.iter().any(|p| &p.id == id));
+        self.reset_at.retain(|id, _| self.peers.iter().any(|p| &p.id == id));
+    }
+
+    fn receive_row(&mut self, protocol: &str, msg: &Value, sender: &str, model: &str) {
+        let peer = msg["peer"].as_str().filter(|s| !s.is_empty());
+        let address = msg["address"].as_str().filter(|s| !s.is_empty())
+            .or_else(|| if protocol == "airdrop" { peer } else { None });
+        if protocol == "airdrop" {
+            self.retire_old_address(address.unwrap_or_default());
+        }
+        DeviceRoster::attach_with_protocol(&mut self.peers, family(protocol), TransferRequest {
+            id: field(msg, "id").into(),
+            sender: sender.into(),
+            model: model.into(),
+            peer_id: peer.map(str::to_owned),
+            peer_address: address.map(str::to_owned),
+        });
+    }
+
+    fn recover_incoming(&mut self, msg: &Value) {
+        let id = field(msg, "id");
+        // Progress comes only from the built-in receiver after it accepted
+        // an upload. Rebuild the display, never issue a second answer.
+        if !self.incoming.contains_key(id) {
+            self.incoming.insert(id.into(), Incoming {
+                protocol: "airdrop".into(), what: L::t("what.some"), total: 0,
+                progress: 0., meter: Meter::default(), receiving: true,
+                icon: None, deferred: None, token: Uuid::new_v4().to_string(),
+            });
+            self.receive_row("airdrop", msg, "AirDrop", "");
+        } else if let Some(req) = self.peers.iter().filter(|p| p.protocol == "airdrop")
+            .filter_map(|p| p.ask.as_ref()).find(|r| r.id == id && r.peer_address.is_none())
+            .cloned()
+        {
+            if msg["address"].is_string() || msg["peer"].is_string() {
+                self.receive_row("airdrop", msg, &req.sender, &req.model);
+            }
+        }
+    }
+
     pub fn event(&mut self, core: &CoreRuntime, frame: &Value) -> Result<bool, String> {
         let protocol = field(frame, "protocol");
         let msg = &frame["data"];
         let id = field(msg, "id");
         let event = field(msg, "event");
+        if protocol == "airdrop" && event == "ready" {
+            self.air_stopped();
+            return Ok(false);
+        }
         if id.is_empty() && event != "pairing_ready" {
             return Ok(false);
         }
@@ -466,7 +582,7 @@ impl Transfers {
             let token = field(msg, "targetId");
             if let Some(old) = self.air_targets.insert(id.into(), token.into()) {
                 if old != token {
-                    self.stale.insert(old, Instant::now());
+                    self.retire_air_target(&old, true);
                 }
             }
             token
@@ -479,6 +595,9 @@ impl Transfers {
         match event {
             "peer" => {
                 self.stale.remove(id);
+                if protocol == "airdrop" {
+                    self.retire_old_address(msg["address"].as_str().unwrap_or_else(|| field(msg, "id")));
+                }
                 let index = self
                     .peers
                     .iter()
@@ -494,7 +613,9 @@ impl Transfers {
                 }
                 p.name = field(msg, "name").into();
                 p.model = field(msg, "model").into();
-                p.address = field(msg, "address").into();
+                p.address = msg["address"].as_str().unwrap_or_else(|| {
+                    if protocol == "airdrop" { field(msg, "id") } else { "" }
+                }).into();
                 DeviceRoster::adopt(&mut self.peers, index);
             }
             "peer_gone" => {
@@ -503,7 +624,11 @@ impl Transfers {
                     .iter()
                     .any(|p| p.id == id && worker(&p.protocol) == protocol)
                 {
-                    self.stale.insert(id.into(), Instant::now());
+                    if protocol == "airdrop" {
+                        self.retire_air_target(id, msg["superseded"] == true);
+                    } else {
+                        self.stale.insert(id.into(), Instant::now());
+                    }
                 }
             }
             "pairing_ready" if protocol == "xiaomi" => {
@@ -603,20 +728,13 @@ impl Transfers {
                         token,
                     },
                 );
-                DeviceRoster::attach_with_protocol(
-                    &mut self.peers,
-                    family(protocol),
-                    TransferRequest {
-                        id: id.into(),
-                        sender: sender.into(),
-                        model: model.into(),
-                        peer_id: msg["peer"].as_str().map(str::to_owned),
-                        peer_address: msg["address"].as_str().map(str::to_owned),
-                    },
-                );
+                self.receive_row(protocol, msg, sender, model);
                 return Ok(waits && !auto);
             }
             "incoming" | "answered" => {
+                if event == "incoming" && protocol == "airdrop" {
+                    self.recover_incoming(msg);
+                }
                 if let Some(req) = self.incoming.get_mut(id).filter(|r| r.protocol == protocol) {
                     if event == "answered" && matches!(field(msg, "how"), "declined" | "expired" | "left") {
                         self.clear_request(id);
@@ -882,6 +1000,11 @@ impl Transfers {
                             send.meter.done,
                         ));
                     }
+                    // Match 3.2.0: completion is feedback, not a permanent device state.
+                    if matches!(p.state.as_str(), "sent" | "cancelled") {
+                        let ms = if p.state == "sent" { 3500 } else { 2200 };
+                        self.reset_at.insert(p.id.clone(), Instant::now() + std::time::Duration::from_millis(ms));
+                    }
                     if !self.foreground && !cfg!(test) {
                         let summary = batch.first().map(|row| {
                             if row.is_link() && count > 1 { L::f("send.summary", &[&row.name, &count, &(count - 1)]) }
@@ -953,6 +1076,7 @@ impl Transfers {
                 Ok(_) => {
                     p.busy = true;
                     self.outcomes.remove(&key);
+                    self.reset_at.remove(&key);
                     p.state = "asking".into();
                     self.outgoing.insert(
                         id,
@@ -1111,6 +1235,106 @@ impl Transfers {
 #[cfg(test)]
 mod transfer_parity {
     use super::*;
+    fn with_airdrop(test: impl FnOnce(&CoreRuntime, &mut Transfers)) {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = CoreRuntime::new(
+            nekodrop_core::persistence::AppPaths::new(tmp.path(), tmp.path()),
+            vec![],
+        );
+        let mut tr = Transfers::default();
+        tr.foreground = true;
+        test(&core, &mut tr);
+    }
+
+    fn air(core: &CoreRuntime, tr: &mut Transfers, data: Value) {
+        tr.event(core, &json!({"protocol":"airdrop","data":data})).unwrap();
+    }
+
+    #[test]
+    fn reverse_receive_uses_current_target_not_grey_predecessor() {
+        with_airdrop(|core, tr| {
+            for handle in ["airdrop:old", "airdrop:new"] {
+                air(core, tr, json!({"event":"peer","id":"fe80::1","address":"fe80::1",
+                    "targetId":handle,"name":"phone"}));
+            }
+            air(core, tr, json!({"event":"asked","id":"rx","sender":"phone",
+                "peer":"fe80::1","address":"fe80::1%20","waits":false}));
+            let rows = tr.devices(&Settings::default());
+            let row = rows.iter().find(|r|r["ask"]["id"]=="rx").unwrap();
+            assert_eq!(row["id"], "airdrop:new");
+            assert_eq!(rows.len(), 1);
+            assert!(tr.stale.contains_key("airdrop:old"));
+            air(core, tr, json!({"event":"stored","id":"rx","names":["a.txt"]}));
+            assert!(tr.finished());
+            assert!(tr.devices(&Settings::default())[0]["ask"].is_null());
+        });
+    }
+
+    #[test]
+    fn reverse_receive_after_lost_browse_clears_placeholder_on_finish() {
+        with_airdrop(|core, tr| {
+            air(core, tr, json!({"event":"peer","id":"fe80::1","address":"fe80::1",
+                "targetId":"airdrop:old","name":"phone"}));
+            air(core, tr, json!({"event":"peer_gone","id":"fe80::1"}));
+            air(core, tr, json!({"event":"asked","id":"rx","sender":"phone",
+                "peer":"fe80::1","waits":false}));
+            let rows = tr.devices(&Settings::default());
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["forAsk"], true);
+            assert_eq!(rows[0]["stale"], false);
+            air(core, tr, json!({"event":"lost","id":"rx","reason":"cancelled"}));
+            assert!(tr.finished());
+            assert!(tr.devices(&Settings::default()).is_empty());
+        });
+    }
+
+    #[test]
+    fn reverse_receive_keeps_live_offer_when_search_stops_then_restarts() {
+        with_airdrop(|core, tr| {
+            let publish = |tr: &mut Transfers, target: &str| {
+                air(core, tr, json!({"event":"peer","id":"fe80::1","address":"fe80::1",
+                    "targetId":target,"name":"phone"}));
+            };
+            publish(tr, "airdrop:one");
+            air(core, tr, json!({"event":"asked","id":"rx","sender":"phone","peer":"fe80::1","waits":false}));
+            air(core, tr, json!({"event":"incoming","id":"rx","done":1,"total":2}));
+            air(core, tr, json!({"event":"peer_gone","id":"fe80::1"}));
+            assert!(tr.has_air_work() && tr.peers[0].for_ask);
+            publish(tr, "airdrop:two");
+            let rows = tr.devices(&Settings::default());
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["id"], "airdrop:two");
+            assert_eq!(rows[0]["ask"]["progress"], 0.5);
+            air(core, tr, json!({"event":"stored","id":"rx","names":["a.txt"]}));
+            assert!(!tr.has_air_work());
+            assert!(tr.peers[0].ask.is_none());
+        });
+    }
+
+    #[test]
+    fn reverse_receive_recovers_progress_after_missed_ask() {
+        with_airdrop(|core, tr| {
+            air(core, tr, json!({"event":"incoming","id":"rx","address":"fe80::9","done":50,"total":100}));
+            assert_eq!(tr.radio_activity(), (true,false));
+            assert_eq!(tr.devices(&Settings::default())[0]["ask"]["progress"], 0.5);
+            air(core, tr, json!({"event":"lost","id":"rx","reason":"cancelled"}));
+            assert!(tr.finished() && tr.peers.is_empty());
+        });
+    }
+
+    #[test]
+    fn reverse_receive_engine_ready_drops_old_handles_only() {
+        with_airdrop(|core, tr| {
+            tr.peers.push(PeerDevice::new("ls:other","other","localsend"));
+            air(core, tr, json!({"event":"peer","id":"fe80::1","targetId":"airdrop:old","name":"phone"}));
+            air(core, tr, json!({"event":"asked","id":"rx","sender":"phone","waits":false}));
+            air(core, tr, json!({"event":"ready"}));
+            assert!(tr.air_targets.is_empty() && tr.finished());
+            assert_eq!(tr.peers.len(), 1);
+            assert_eq!(tr.peers[0].id,"ls:other");
+        });
+    }
+
     #[test]
     fn air_selection_cannot_follow_reused_address() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1131,6 +1355,28 @@ mod transfer_parity {
         }})).unwrap();
         assert!(tr.stale.contains_key("airdrop:second"));
         assert!(tr.air_targets.is_empty());
+    }
+
+    #[test]
+    fn reverse_receive_send_feedback_expires_without_removing_live_phone() {
+        for (state, ms) in [("sent", 3500), ("cancelled", 2200)] {
+            with_airdrop(|core, tr| {
+                let mut p = PeerDevice::new("phone","phone","airdrop");
+                p.busy = true;
+                tr.peers.push(p);
+                tr.outgoing.insert("tx".into(), Outgoing {
+                    device:"phone".into(), items:vec!["a.txt".into()], relay_from:None,
+                    progress:0., armed:None, meter:Meter::default(),
+                });
+                let before = Instant::now();
+                air(core, tr, json!({"event":"send","id":"tx","state":state}));
+                assert!(!tr.reset_completed(before + std::time::Duration::from_millis(ms-1)));
+                assert_eq!(tr.peers[0].state, state);
+                assert!(tr.reset_completed(Instant::now() + std::time::Duration::from_millis(ms)));
+                assert_eq!(tr.peers[0].state, "");
+                assert!(tr.finished());
+            });
+        }
     }
 
     #[test]

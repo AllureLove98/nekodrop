@@ -272,6 +272,52 @@ fn speed_metric(line: &str) -> bool {
         && line.bytes().all(|b| b.is_ascii_alphanumeric() || b" -_=:,.".contains(&b))
 }
 
+// Listening is controlled by Discoverable. Searching for send targets is
+// independent: no search on a tray-only launch, and no teardown between
+// quick panel visits or in the middle of a transfer (3.2.0 StopLookingLater).
+#[derive(Default)]
+struct Browse {
+    panel: bool,
+    stop_at: Option<std::time::Instant>,
+}
+impl Browse {
+    fn update(&mut self, on: bool, visible: bool, now: std::time::Instant) {
+        if on {
+            self.stop_at = None;
+        } else {
+            let hold = if self.panel { 90 } else { 0 };
+            self.stop_at.get_or_insert(now + Duration::from_secs(hold));
+        }
+        self.panel = visible;
+    }
+
+    fn should_stop(&mut self, idle: bool, now: std::time::Instant) -> bool {
+        if idle && self.stop_at.is_some_and(|at| now >= at) {
+            self.stop_at = None;
+            return true;
+        }
+        false
+    }
+}
+
+#[test]
+fn search_lifetime_is_not_receiver_lifetime() {
+    let mut b = Browse::default();
+    let now = std::time::Instant::now();
+    assert!(!b.panel && b.stop_at.is_none());
+    b.update(true, true, now);
+    b.update(false, false, now);
+    assert!(!b.should_stop(true, now + Duration::from_secs(89)));
+    b.update(true, true, now + Duration::from_secs(89));
+    assert!(!b.should_stop(true, now + Duration::from_secs(91)));
+    b.update(false, false, now + Duration::from_secs(92));
+    assert!(!b.should_stop(false, now + Duration::from_secs(183)));
+    assert!(b.should_stop(true, now + Duration::from_secs(184)));
+    b.update(true, false, now);
+    b.update(false, false, now);
+    assert!(b.should_stop(true, now)); // explicit short discovery
+}
+
 async fn run(
     core: CoreRuntime,
     mut rx: mpsc::UnboundedReceiver<Action>,
@@ -312,13 +358,11 @@ async fn run(
     let mut settings = d.core.settings().map_err(err)?;
     L::use_lang(&settings.language);
     tr.reconcile(&d.core, &settings);
-    tr.look(&d.core, true);
+    let mut browse = Browse::default();
     let mut radio = crate::radio::Radio::new(d.core.service_link().is_some());
-    radio.configure(&d.core, &settings, true);
+    radio.configure(&d.core, &settings, false);
     if let Some(link) = d.core.service_link() {
-        link.set_panel_visible(true).await;
         link.request_status().await;
-        link.wake().await;
     }
     let module_file = d.core.paths().plugins.with_file_name("modules.json");
     let mut modules = load_enabled_modules(&module_file);
@@ -570,7 +614,10 @@ async fn run(
                         }
                         history = true;
                     }
-                    Action::Foreground(active) => tr.set_foreground(active),
+                    Action::Foreground(active) => {
+                        tr.set_foreground(active);
+                        if active && browse.panel { tr.wake_empty_radar(&d.core); }
+                    }
                     Action::Transfer("answer_toast", mut args) => {
                         if let Some(id) = args["token"].as_str().and_then(|t| tr.pending_token(t)) {
                             args["requestId"] = json!(id);
@@ -580,11 +627,16 @@ async fn run(
                         }
                     }
                     Action::Look(on, visible) => {
-                        tr.look(&d.core, on);
-                        radio.look(on);
+                        let resuming = visible && !browse.panel && tr.is_looking();
+                        browse.update(on, visible, std::time::Instant::now());
+                        if on {
+                            tr.look(&d.core, true);
+                            radio.look(true);
+                            if resuming { tr.wake_empty_radar(&d.core); }
+                        }
                         if let Some(link) = d.core.service_link() {
                             link.set_panel_visible(visible).await;
-                            if visible {
+                            if on {
                                 link.wake().await;
                             }
                         }
@@ -745,10 +797,21 @@ async fn run(
                         if v["event"]=="protocol.failed" {s.error=format!("{}: {}",v["protocol"],v["data"]["reason"].as_str().unwrap_or("启动失败"));}
                         dirty=true;
                     }
+                    "protocol.stopped" if v["protocol"] == "airdrop" => {
+                        tr.air_stopped();
+                        dirty = true;
+                    }
                     "protocol.started" if v["protocol"] == "quickshare" => radio.proxy(&d.core),
                     "protocol.event" => {
                         if v["protocol"] == "quickshare" && v["data"]["event"] == "bt_ready" {
                             radio.ready(&settings, &v["data"])
+                        }
+                        // An offer is already activity. Cancel a pending on-demand
+                        // hand-back before waiting for a decision or an upload.
+                        if v["protocol"] == "airdrop" && (v["data"]["event"] == "asked"
+                            || v["data"]["event"] == "send" && v["data"]["state"] == "asking")
+                        {
+                            if let Some(link) = d.core.service_link() { link.touch().await; }
                         }
                         if let Err(e) = tr.event(&d.core, &v) {
                             s.error = e
@@ -775,6 +838,7 @@ async fn run(
                         s.saved += 1;
                         s.themes = Arc::new(d.themes());
                         let was_enabled=settings.apple_id_on;
+                        let was_listening = settings.discoverable;
                         let prev_language=settings.language.clone();
                         settings = d.core.settings().map_err(err)?;
                         if settings.language != prev_language {
@@ -783,6 +847,9 @@ async fn run(
                         if !was_enabled && settings.apple_id_on {renewal.retry(std::time::Instant::now());}
                         tr.reconcile(&d.core, &settings);
                         radio.configure(&d.core, &settings, tr.is_looking());
+                        if !was_listening && settings.discoverable {
+                            if let Some(link) = d.core.service_link() { link.wake().await; }
+                        }
                         dirty = true
                     }
                     "protocol.failed" => {
@@ -822,6 +889,11 @@ async fn run(
             },
             Input::Tick => {
                 counter += 1;
+                if browse.should_stop(tr.finished(), std::time::Instant::now()) {
+                    tr.look(&d.core, false);
+                    radio.look(false);
+                    dirty = true;
+                }
                 if renewal.start(std::time::Instant::now(),settings.apple_id_on,&identity_dir){
                     let path=identity_dir.clone();
                     let desktop=d.clone();
@@ -891,7 +963,7 @@ async fn run(
                     dirty |= s.protocols != protocols;
                     s.protocols = protocols;
                     s.online = !s.protocols.is_empty();
-                    if counter % 250 == 1 && (tr.is_looking() || air_active) {
+                    if counter % 250 == 1 && (browse.panel || tr.has_air_work()) {
                         if let Some(link) = d.core.service_link() {
                             link.touch().await;
                         }
@@ -1106,6 +1178,7 @@ fn loopback() {
             }
         });
         let actor = tokio::spawn(async move { run(core, rx, &out, events).await });
+        tx.send(Action::Look(true, true)).unwrap();
         let result = tokio::time::timeout(Duration::from_secs(20), async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let mut cfg = Config::new("GPUI QA".into(), root.join("return"));

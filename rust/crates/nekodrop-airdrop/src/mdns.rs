@@ -382,6 +382,28 @@ fn group(index: u32) -> SocketAddr {
     SocketAddr::V6(SocketAddrV6::new(GROUP, PORT, 0, index))
 }
 
+/// Windows may expose an AWDL address before multicast membership works.
+/// Retry the initial join as well as later socket errors. Keep the TCP
+/// listener and active transfers intact; never restart the entire worker.
+pub(crate) async fn open_when_ready<T>(
+    stop: &mut tokio::sync::watch::Receiver<bool>,
+    mut open: impl FnMut() -> std::io::Result<T>,
+) -> Option<T> {
+    let mut delay = Duration::from_millis(250);
+    while !*stop.borrow() {
+        match open() {
+            Ok(value) => return Some(value),
+            Err(error) => log::warn!("mdns: initial join failed ({error}); retrying in {delay:?}"),
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(delay) => {}
+            _ = stop.changed() => return None,
+        }
+        delay = (delay * 2).min(LINK_RETRY_MAX);
+    }
+    None
+}
+
 /// Keeps a Service announced on one interface until the stop signal.
 /// `address` carries the local address when it rotates on the same interface:
 /// the new AAAA goes out at once, with the cache-flush bit, and the port and
@@ -390,16 +412,11 @@ pub async fn announce(
     mut service: Service,
     index: u32,
     mut stop: tokio::sync::watch::Receiver<bool>,
-    address: tokio::sync::watch::Receiver<Ipv6Addr>,
+    mut address: tokio::sync::watch::Receiver<Ipv6Addr>,
 ) {
+    let Some(mut sock) = open_when_ready(&mut stop, || open_socket(index)).await else { return };
+    service.address = *address.borrow_and_update();
     let mut address = Some(address);
-    let mut sock = match open_socket(index) {
-        Ok(s) => s,
-        Err(e) => {
-            log::warn!("mdns: cannot open the socket on interface {index}: {e}");
-            return;
-        }
-    };
     let mut announcement = service.response(true);
     let names = service.names();
     let host = service.host_name.to_lowercase();
@@ -706,6 +723,23 @@ mod tests {
         let left = i.devices(Duration::from_secs(60));
         assert_eq!(left.len(), 1);
         assert!(left.contains_key(&other));
+    }
+
+    #[tokio::test]
+    async fn initial_join_recovers_and_shutdown_cancels_backoff() {
+        let (tx, mut stop) = tokio::sync::watch::channel(false);
+        let mut tries = 0;
+        let result = open_when_ready(&mut stop, || {
+            tries += 1;
+            if tries == 1 { Err(std::io::Error::from_raw_os_error(10049)) } else { Ok(42) }
+        }).await;
+        assert_eq!(result, Some(42));
+        assert_eq!(tries, 2);
+        let cancelled = open_when_ready::<()>(&mut stop, || {
+            tx.send(true).unwrap();
+            Err(std::io::Error::from_raw_os_error(10049))
+        }).await;
+        assert!(cancelled.is_none());
     }
 
     #[test]
