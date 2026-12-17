@@ -948,7 +948,7 @@ if ($start -lt 0) {
   W '| Step | Result | Line |'
   W '|---|---|---|'
   W (Stage 'Take the card (driver bind)' 'radio: card 0x|mtkradio: regproxy opened:|mt79\d\d: register proxy open on' 'taking the card failed|binding .* failed|register proxy did not start|register proxy not openable')
-  W (Stage 'Identify the card' 'radio: .*(?:\(.*family|mtkradio: MTK chip_id=|mt79\d\d: ASIC 79\d\d revision)' 'unsupported card|not an Intel device|card does not answer')
+  W (Stage 'Identify the card' 'radio: .*\([^)]*family|mtkradio: MTK chip_id=|mt79\d\d: ASIC 79\d\d revision' 'unsupported card|not an Intel device|card does not answer')
   W (Stage 'DMA memory' 'DMA: \d+ pages in use|mtkradio: 32-bit DMA pool locked|mt79\d\d: \d+ DMA pages below 4 GiB' 'out of DMA memory for (the rings|receive|the transmit|command|the firmware|the peripheral)|could not lock|DMA: .*fail|DMA memory below 4 GiB: only|SeLockMemoryPrivilege')
   W (Stage 'Load the firmware' 'radio: firmware \S+: \d+ LMAC|mtkradio: loading RAM firmware|mt79\d\d: WM firmware \S+' 'firmware has more sections|no image loader|cannot read|firmware file')
   W (Stage 'Firmware alive' 'radio: firmware alive|mtkradio: MT792\d firmware booted and ready|mt79\d\d: firmware ready bit set' 'did not come alive|failed ALIVE|no ALIVE notification|card not ready|APM init failed|hardware start failed')

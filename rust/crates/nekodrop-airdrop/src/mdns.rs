@@ -764,22 +764,27 @@ impl Browser {
                 QueryMode::QuEphemeral => (query_qu(&qs), true),
                 QueryMode::Qm5353 => (query(&qs), false),
             };
-            let send_res = if use_eph {
-                if let Some(eph) = self.eph_sock.as_ref() {
-                    eph.send_to(&packet, group(self.index)).await
-                } else {
-                    self.sock.send_to(&packet, group(self.index)).await
-                }
-            } else {
-                self.sock.send_to(&packet, group(self.index)).await
-            };
-            match send_res {
-                Ok(_) => self.link.works(self.index),
-                Err(e) => {
-                    if self.link.failure(&e, self.index, false) {
-                        return;
+            // A failure on the optional port must not fault the shared
+            // browser and evict all the devices it can still reach on 5353.
+            let mut sent = false;
+            if let Some(eph) = self.eph_sock.as_ref().filter(|_| use_eph) {
+                match eph.send_to(&packet, group(self.index)).await {
+                    Ok(_) => sent = true,
+                    Err(e) => {
+                        log::warn!("mdns: optional query socket unavailable: {e}; using 5353");
+                        self.eph_sock = None;
                     }
-                    log::warn!("mdns: query failed: {e}");
+                }
+            }
+            if !sent {
+                match self.sock.send_to(&packet, group(self.index)).await {
+                    Ok(_) => self.link.works(self.index),
+                    Err(e) => {
+                        if self.link.failure(&e, self.index, false) {
+                            return;
+                        }
+                        log::warn!("mdns: query failed: {e}");
+                    }
                 }
             }
         }
@@ -827,10 +832,8 @@ impl Browser {
             }
             RecvEvent::Sock(Ok(_)) => {}
             RecvEvent::Eph(Err(e)) => {
-                if !self.link.failure(&e, self.index, false) {
-                    log::warn!("mdns: ephemeral receive failed: {e}");
-                    tokio::time::sleep(MIN_REPLY_GAP).await;
-                }
+                log::warn!("mdns: optional response socket unavailable: {e}; using 5353");
+                self.eph_sock = None;
             }
             RecvEvent::Eph(Ok((n, SocketAddr::V6(src)))) => {
                 self.link.works(self.index);
