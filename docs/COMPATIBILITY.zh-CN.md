@@ -40,6 +40,12 @@ nekodrop 在用户态直接驱动无线网卡芯片，使 Windows 原生运行�
 
 ---
 
+## 仅局域网互传的网卡（不支持 AirDrop）
+
+| 网卡 | PCI ID | 局域网互传 | AirDrop / AWDL |
+|---|---|---|---|
+| Intel Dual Band Wireless-AC 3165 | `8086:3165`（实测设备：`SUBSYS_44108086`，`REV_79`） | 通过 Windows 原生 Wi-Fi 使用小米澎湃 OS 互传 | **不支持。** 本次不增加 AirDrop 无线电后端或固件，保留 Intel 原厂驱动。 |
+
 ## Realtek（`VEN_10EC`）— `devourer` 与 `rtw89radio` 后端
 
 | 网卡 / 系列 | PCI Device ID | 支持模式 | 状态 |

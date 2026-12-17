@@ -37,6 +37,8 @@ $SupportedIntelIds = @('43F0', 'A0F0', '02F0', '06F0', '34F0', '3DF0', '4DF0', '
 # call a device wireless by its vendor alone: Intel and Realtek make Ethernet
 # chips too (10EC:8168, 8086:15xx), which must not show up here.
 $WifiChips = @{
+  # Intel AC 3165 cannot run AWDL; LAN protocols can use Windows' native Wi-Fi driver.
+  '8086:3165' = @('lan-share-only', 'Intel Dual Band Wireless-AC 3165')
   # Intel cards cards.h knows but cannot run: no firmware upstream.
   '8086:2720' = @('intel-fw', 'Intel QnJ')
   '8086:2726' = @('intel-fw', 'Intel SnJ')
@@ -49,7 +51,6 @@ $WifiChips = @{
   '8086:08B4' = @('intel-old', 'Intel Wireless-AC 3160')
   '8086:095A' = @('intel-old', 'Intel Wireless-AC 7265')
   '8086:095B' = @('intel-old', 'Intel Wireless-AC 7265')
-  '8086:3165' = @('intel-old', 'Intel Wireless-AC 3165')
   '8086:3166' = @('intel-old', 'Intel Wireless-AC 3165')
   '8086:24FB' = @('intel-old', 'Intel Wireless-AC 3168')
   '8086:24F3' = @('intel-old', 'Intel Wireless-AC 8260')
@@ -123,6 +124,7 @@ $WifiChips = @{
 # kind -> what the report says, and a hint for the reader (may be empty).
 $WifiKinds = @{
   'supported'     = @('supported by nekodrop', '')
+  'lan-share-only' = @('not supported for AirDrop; LAN-share-only mode is available', 'Keep the Windows Wi-Fi driver. Xiaomi HyperOS Share uses the normal LAN; nekodrop must not take over this card.')
   'supported-mtk' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
   'supported-mt7925' = @('supported by nekodrop (5 GHz Wi-Fi beside AirDrop, or on-demand; built-in MediaTek MT7925 backend)', 'Joins 5 GHz Wi-Fi beside AirDrop, or runs on demand while Windows keeps Wi-Fi.')
   'supported-mt7927' = @('supported by nekodrop (experimental, on-demand AirDrop; built-in MediaTek MT7927 backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers. Please post a diagnostic report in an issue whether it works or not.')
@@ -489,6 +491,7 @@ if ($SelfTest) {
     @('PCI\VEN_8086&DEV_43F0&SUBSYS_00748086&REV_00\3&11583659&0&A3', 'supported', 'Intel Wi-Fi 6/6E'),
     @('PCI\VEN_8086&DEV_2725&SUBSYS_00248086&REV_1A\4&2A1B3C4D&0&00E0', 'supported', 'Intel Wi-Fi 6/6E'),
     @('PCI\VEN_8086&DEV_7E40&SUBSYS_00908086&REV_20\3&11583659&0&A3', 'supported', 'Intel Wi-Fi 6/6E'),
+    @('PCI\VEN_8086&DEV_3165&SUBSYS_44108086&REV_79\4&1', 'lan-share-only', 'Intel Dual Band Wireless-AC 3165'),
     @('PCI\VEN_8086&DEV_2726&SUBSYS_00248086', 'intel-fw', 'Intel SnJ'),
     @('PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1', 'intel-be-exp', 'Intel BE200 (Wi-Fi 7)'),
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1', 'intel-be-exp', 'Intel BE201 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE201 320MHz'),

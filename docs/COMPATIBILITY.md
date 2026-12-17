@@ -41,6 +41,12 @@ nekodrop drives the Wi-Fi chip directly from user mode so Windows can speak Appl
 
 ---
 
+## LAN-share-only adapters (not AirDrop radios)
+
+| Adapter | PCI ID | LAN sharing | AirDrop / AWDL |
+|---|---|---|---|
+| Intel Dual Band Wireless-AC 3165 | `8086:3165` (tested board: `SUBSYS_44108086`, `REV_79`) | Xiaomi HyperOS Share over the existing Windows Wi-Fi connection | **Not supported.** No AirDrop radio backend or firmware is added; Windows keeps the Intel driver. |
+
 ## Realtek (`VEN_10EC`) — `devourer` & `rtw89radio` backends
 
 | Card / Family | PCI Device IDs | Modes | Status |
