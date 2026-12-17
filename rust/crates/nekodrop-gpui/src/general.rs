@@ -353,9 +353,7 @@ impl Ui {
 
         root = self.launch_controls(root, &mut top, cx);
 
-        let show_float = self.prefs.installed["modules"]
-            .as_array()
-            .map_or(self.demo, |items| items.iter().any(|v| v == "dragfloat"));
+        let show_float = self.demo || self.state.available.contains(&"dragfloat");
         if show_float {
             let mut float = Group::new();
             let mid = float.row(
@@ -509,7 +507,7 @@ impl Ui {
                         32.,
                         14.,
                         56.,
-                        if g.recording { "录制中" } else { "修改" },
+                        L::t(if g.recording { "set.hotkeyActive" } else { "set.hotkeyChange" }),
                         11.,
                         INK,
                     )),

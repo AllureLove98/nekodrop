@@ -413,8 +413,65 @@ mod timing {
 // SmoothScroll.cs: target accumulates wheel notches, not intermediate frames.
 use super::Ui;
 use gpui::{Context, ScrollDelta, ScrollHandle, ScrollWheelEvent, Window, point, px};
+#[derive(Clone, Copy)]
+pub(super) struct Pan {
+    pub dy: f32,
+    pub speed: f32,
+    pub generation: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Finger {
+    generation: u64,
+    target: f32,
+    velocity: f32,
+}
+impl Finger {
+    fn frame(&mut self, from: f32, max: f32, dt: f32) -> (f32, bool) {
+        // Integrate exponential deceleration and a short follow filter together.
+        // Exact solution keeps fling distances equal on 60 and 120 Hz displays.
+        const DECAY: f32 = 0.175;
+        const FOLLOW: f32 = 0.023;
+        let coast = (-dt / DECAY).exp();
+        let follow = (-dt / FOLLOW).exp();
+        let distance = self.velocity * DECAY;
+        let next = self.target + (from - self.target) * follow
+            + distance * (1. - follow - (coast - follow) * DECAY / (DECAY - FOLLOW));
+        let target = self.target + distance * (1. - coast);
+        self.target = target.clamp(0., max);
+        self.velocity = if target != self.target { 0. } else { self.velocity * coast };
+        let next = next.clamp(0., max);
+        if self.velocity.abs() < 5. && (self.target - next).abs() < 0.2 {
+            (self.target, true)
+        } else {
+            (next, false)
+        }
+    }
+}
+
+#[test]
+fn finger_coasts_by_time_and_stops_at_edges() {
+    let at = |hz: i32| {
+        let mut f = Finger { generation: 1, target: 100., velocity: 850. };
+        let mut y = 80.;
+        for _ in 0..hz / 2 {
+            let (next, _) = f.frame(y, 600., 1. / hz as f32);
+            assert!(next >= y);
+            y = next;
+        }
+        y
+    };
+    assert!((at(60) - at(120)).abs() < 0.02);
+    assert!((220.0..249.).contains(&at(60)));
+    let mut f = Finger { generation: 1, target: 100., velocity: 2000. };
+    assert_eq!(f.frame(100., 100., 0.016), (100., true));
+    f.velocity = -2000.;
+    assert_eq!(f.frame(0., 0., 0.016), (0., true));
+}
+
 #[derive(Clone, Default)]
 pub struct Glide {
+    finger: Option<Finger>,
     target: Option<f32>,
     last: Option<Instant>,
 }
@@ -455,21 +512,36 @@ impl Glide {
         #[cfg(windows)]
         let pan = super::touch::pan_delta();
         #[cfg(not(windows))]
-        let pan: Option<f32> = None;
-        let delta = pan.unwrap_or_else(|| match event.delta {
+        let pan: Option<Pan> = None;
+        if let Some(pan) = pan {
+            if max == 0. { return; }
+            cx.stop_propagation();
+            let from = -f32::from(h.offset().y);
+            let prior = self.finger.filter(|f| f.generation == pan.generation);
+            let target = (prior.map_or(from, |f| f.target) - pan.dy).clamp(0., max);
+            if still {
+                *self = Self::default();
+                h.set_offset(point(px(0.), px(-target)));
+            } else {
+                if prior.is_none() { self.last = None; }
+                self.target = None;
+                self.finger = Some(Finger { generation: pan.generation, target, velocity: -pan.speed });
+            }
+            cx.notify();
+            return;
+        }
+        let delta = match event.delta {
             ScrollDelta::Pixels(p) => f32::from(p.y),
             ScrollDelta::Lines(p) => p.y / lines() * 40.,
-        });
+        };
         if max == 0. || delta == 0. {
             return;
         }
         cx.stop_propagation();
-        if pan.is_some() {
-            self.target = None;
-        }
+        if self.finger.take().is_some() { self.last = None; }
         let from = self.target.unwrap_or_else(|| -f32::from(h.offset().y));
         let target = (from - delta).clamp(0., max);
-        if still || pan.is_some() {
+        if still {
             *self = Self::default();
             h.set_offset(point(px(0.), px(-target)));
         } else {
@@ -478,13 +550,26 @@ impl Glide {
         cx.notify();
     }
     pub fn tick(&mut self, h: &ScrollHandle, w: &Window) {
-        let Some(to) = self.target else { return };
+        if self.target.is_none() && self.finger.is_none() { return; }
         let now = Instant::now();
         let dt = self
             .last
             .replace(now)
             .map_or(1. / 60., |last| now.duration_since(last).as_secs_f32());
-        let to = to.min(f32::from(h.max_offset().height).max(0.));
+        let max = f32::from(h.max_offset().height).max(0.);
+        if let Some(finger) = &mut self.finger {
+            #[cfg(windows)]
+            if finger.generation != super::touch::generation() {
+                *self = Self::default();
+                return;
+            }
+            let (next, done) = finger.frame(-f32::from(h.offset().y), max, dt.min(0.1));
+            h.set_offset(point(px(0.), px(-next)));
+            if done { *self = Self::default(); } else { w.request_animation_frame(); }
+            return;
+        }
+        let Some(to) = self.target else { return };
+        let to = to.min(max);
         let next = travel(-f32::from(h.offset().y), to, dt);
         h.set_offset(point(px(0.), px(-next)));
         if next == to {

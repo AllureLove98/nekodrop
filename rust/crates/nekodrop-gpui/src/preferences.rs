@@ -4,6 +4,7 @@ use nekodrop_core::l10n::L;
 use nekodrop_core::relay::{Relay, RelayEnd, RelayRule};
 use nekodrop_core::settings::Settings;
 use serde_json::json;
+pub(super) const FLOAT_OPTION: usize = 13;
 pub(super) const PLUS_OPTION: usize = 14;
 const KEYS: [&str; PLUS_OPTION + 1] = [
     "Discoverable",
@@ -106,7 +107,13 @@ impl Ui {
             }
         }
         for (i, (old, new)) in self.state.options.iter().zip(&self.options).enumerate() {
-            if old != new {
+            let required = match i {
+                1 => Some("localsend"), 2 => Some("quickshare"), 3 => Some("huaweishare"),
+                4 => Some("xiaomi"), 5 => Some("mta"), FLOAT_OPTION => Some("dragfloat"),
+                PLUS_OPTION => Some(nekodrop_core::modules::Modules::APPLE_ID_PLUS),
+                _ => None,
+            };
+            if old != new && required.is_none_or(|m| self.state.available.contains(&m)) {
                 patch[KEYS[i]] = json!(new)
             }
         }
@@ -144,7 +151,7 @@ impl Ui {
                 patch["MtaRelayKeepLocal"] = json!(relay.keep);
             }
             if let Some(on) = relay.on {
-                if on != self.state.relay_on {
+                if on != self.state.relay_on && self.state.available.contains(&"relay") {
                     patch["RelayOn"] = json!(on);
                 }
             }
@@ -205,7 +212,7 @@ impl Ui {
             1 => return self.network_page(cx),
             2 => return self.apple_section(cx),
             3 => {
-                let has=|id:&str|self.prefs.installed["modules"].as_array().map_or(self.demo,|v|v.iter().any(|m|m==id));
+                let has=|id:&str|self.demo || self.state.available.contains(&id);
                 let mut top=16.;
                 for (key,module,title_key,desc_key) in [
                     (5,"mta","mta.on","mta.onHint"),

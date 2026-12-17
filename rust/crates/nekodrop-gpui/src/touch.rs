@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! GPUI 0.2.2 handles Win32 mouse messages, not touch contacts. Translate
 //! only the primary finger, within the target window (never system input).
-use std::cell::Cell;
+use super::motion::Pan;
+use std::{cell::Cell, time::Instant};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::{
@@ -25,6 +26,8 @@ struct Contact {
     scale: f32,
     origin: (i32, i32),
     last_y: i32,
+    sample: Instant,
+    velocity: f32,
     mode: Gesture,
 }
 
@@ -44,11 +47,40 @@ impl Contact {
         self.last_y = y;
         dy
     }
+
+    // Velocity is in logical px/s, not mouse-wheel notches per message.
+    fn sample(&mut self, dy: f32, now: Instant, up: bool) -> Pan {
+        let dt = now.saturating_duration_since(self.sample).as_secs_f32();
+        if dt > 0.095 {
+            self.velocity = 0.;
+        } else if dy != 0. {
+            let speed = (dy / dt.max(0.004)).clamp(-3600., 3600.);
+            if speed * self.velocity < 0. {
+                self.velocity = 0.;
+            }
+            self.velocity += (speed - self.velocity) * (1. - (-dt / 0.038).exp());
+        }
+        if dy != 0. {
+            self.sample = now;
+        }
+        let speed = if up && self.velocity.abs() >= 90. {
+            let pause = if dy == 0. { (dt - 0.048).max(0.) } else { 0. };
+            self.velocity * (-pause / 0.025).exp()
+        } else {
+            0.
+        };
+        Pan {
+            dy,
+            speed,
+            generation: generation(),
+        }
+    }
 }
 
 thread_local! {
     static ACTIVE: Cell<Option<Contact>> = const { Cell::new(None) };
-    static PAN: Cell<Option<f32>> = const { Cell::new(None) };
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
+    static PAN: Cell<Option<Pan>> = const { Cell::new(None) };
 }
 
 pub fn install(hwnd: isize) {
@@ -66,7 +98,15 @@ pub fn claim_drag() {
     }
 }
 
-pub fn pan_delta() -> Option<f32> {
+pub fn generation() -> u64 {
+    GENERATION.get()
+}
+
+fn interrupt() {
+    GENERATION.set(generation().wrapping_add(1));
+}
+
+pub fn pan_delta() -> Option<Pan> {
     PAN.get()
 }
 
@@ -81,6 +121,7 @@ fn send(hwnd: HWND, msg: u32, wp: usize, lp: isize) {
 }
 
 fn cancel(c: Contact) {
+    interrupt();
     ACTIVE.set(None);
     if c.mode != Gesture::Scroll {
         // GPUI clears pending buttons on release outside their hit boxes.
@@ -142,6 +183,7 @@ unsafe extern "system" fn pointer(
         if let Some(c) = ACTIVE.get() {
             cancel(c);
         }
+        interrupt();
         let scale = unsafe { GetDpiForWindow(hwnd as isize) }.max(96) as f32 / 96.;
         ACTIVE.set(Some(Contact {
             hwnd: hwnd as isize,
@@ -149,6 +191,8 @@ unsafe extern "system" fn pointer(
             scale,
             origin: (x, y),
             last_y: y,
+            sample: Instant::now(),
+            velocity: 0.,
             mode: Gesture::Tap,
         }));
         send(hwnd, WM_MOUSEMOVE, 0, local(x, y));
@@ -161,6 +205,7 @@ unsafe extern "system" fn pointer(
     let old = c.mode;
     let dy = c.advance(x, y);
     let up = msg == WM_POINTERUP;
+    let sample = c.sample(dy, Instant::now(), up);
     ACTIVE.set((!up).then_some(c));
     match c.mode {
         Gesture::Tap if up => send(hwnd, WM_LBUTTONUP, 0, local(c.origin.0, c.origin.1)),
@@ -175,10 +220,10 @@ unsafe extern "system" fn pointer(
             if old == Gesture::Tap {
                 send(hwnd, WM_LBUTTONUP, 0, pack(-1, -1));
             }
-            if dy != 0. {
+            if dy != 0. || (up && sample.speed != 0.) {
                 // Keep routing to the scroll area under the original press.
                 // Preserve fractional DIPs independent of wheel line settings.
-                let prev = PAN.replace(Some(dy));
+                let prev = PAN.replace(Some(sample));
                 let delta = (dy * 3.).round().clamp(-32767., 32767.) as i16;
                 send(
                     hwnd,
@@ -206,6 +251,8 @@ fn jitter_swipe_reversal_and_direct_drag() {
         scale: 1.25,
         origin: (-30, -50),
         last_y: -50,
+        sample: Instant::now(),
+        velocity: 0.,
         mode: Gesture::Tap,
     };
     assert_eq!(contact.advance(-28, -55), 0.);
@@ -218,4 +265,15 @@ fn jitter_swipe_reversal_and_direct_drag() {
     contact.advance(500, 500);
     assert_eq!(contact.mode, Gesture::Drag);
     assert_eq!((pack(-30, -50) >> 16) as i16, -50);
+    let at = contact.sample;
+    let ms = |n| at + std::time::Duration::from_millis(n);
+    for n in 1..=10 {
+        contact.sample(-10., ms(10 * n), false);
+    }
+    assert!(contact.sample(0., ms(110), true).speed < -800.);
+    assert!(contact.sample(12., ms(120), true).speed > 0.);
+    assert_eq!(contact.sample(0., ms(220), true).speed, 0.);
+    let old = generation();
+    interrupt();
+    assert_ne!(generation(), old);
 }

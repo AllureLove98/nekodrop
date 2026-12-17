@@ -6,7 +6,13 @@
 
 ---
 
-## Unreleased
+## v3.3.7 (Preview / 预览版)
+
+- 首页：修复切换语言后仍显示中文的问题，九种语言下的设备视图、拖放区和历史记录按文字宽度排版。 / Localize the home screen and fit device, drop and history controls across all nine languages. (#553)
+- 触屏：拖动页面时随画面刷新滚动，松手后自然减速，再次按下即可停住。 / Touch scrolling follows the display refresh rate, coasts on release and stops on the next touch.
+- 小米互传：接收端可在数据连接未满 8 条时开始传输。已登录但缺少接收身份时自动重试注册。 / Xiaomi Lyra can receive over fewer than eight connections and retries missing receiver registration after sign-in. (#550)
+- 诊断报告：增加本次运行最近的收发阶段、传输字节数和小米接收身份状态。 / Diagnostics now include recent transfer stages, byte counts and Lyra receiver status. (#554)
+- 插件：启动和热重载时按安装清单启用协议。卸载后关闭对应的收发服务、配对入口、中继快捷开关或拖放浮窗。 / Respect installed modules on startup and reload. Remove stale protocol, pairing, relay and floating drop controls on uninstall.
 
 - 设置：优化中文标点换行。诊断报告和抓取日志统一放在「关于与更新」。 / Improve Chinese line breaks and group diagnostics and log capture under About & Updates.
 

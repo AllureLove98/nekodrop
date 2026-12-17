@@ -93,6 +93,7 @@ pub struct Snapshot {
     pub trusted:Vec<String>,
     pub recent:Vec<String>,
     pub relay_label: String,
+    pub available: Arc<Vec<&'static str>>,
     pub relay_on: bool,
     pub update_preview: bool,
     pub view: usize,
@@ -236,7 +237,8 @@ impl Live {
     }
 }
 impl Snapshot {
-    fn sync_finder(&mut self, modules: &nekodrop_core::modules::EnabledModules, saved: bool) {
+    fn sync_modules(&mut self, modules: &nekodrop_core::modules::EnabledModules, saved: bool) {
+        self.available = Arc::new(modules.enabled_list());
         self.finder_installed = modules.has(Modules::FINDER);
         self.finder_look = self.finder_installed && saved;
     }
@@ -284,7 +286,7 @@ fn finder_switch_and_tray_follow_module_changes() {
         if installed { ids.push(Modules::FINDER); }
         save_enabled_modules(&file, &ids).unwrap();
         let mut state = Snapshot { version, ..Default::default() };
-        state.sync_finder(&load_enabled_modules(&file), saved);
+        state.sync_modules(&load_enabled_modules(&file), saved);
         assert_eq!(state.finder_installed, installed);
         assert_eq!(state.finder_look, enabled);
         let raw = Settings { finder_look: saved, ..Default::default() };
@@ -293,6 +295,76 @@ fn finder_switch_and_tray_follow_module_changes() {
         editor.apply(state);
         assert_eq!(editor.finder_look, enabled);
     }
+}
+
+// Keep only allow-listed stages and numeric progress in memory. No peer,
+// filename, raw worker log, transfer ID or account data goes into this section.
+#[derive(Default)]
+struct TransferTrace {
+    entries: std::collections::VecDeque<(u64, String, &'static str, u64, u64)>,
+}
+impl TransferTrace {
+    fn record(&mut self, frame: &Value) {
+        let Some(protocol @ ("airdrop" | "quickshare" | "localsend" | "mta" | "huaweishare" | "xiaomi" | "xiaomi-lyra"))
+            = frame["protocol"].as_str() else { return };
+        let d = &frame["data"];
+        let stage = match frame["event"].as_str() {
+            Some("protocol.started") => "started",
+            Some("protocol.log") if protocol == "xiaomi-lyra" => {
+                let line = d["line"].as_str().unwrap_or_default();
+                if !line.starts_with("Lyra receiver ") { return; }
+                if line.contains("did not reach UDP port") { "rx-udp-timeout" } else { "rx-setup-error" }
+            }
+            Some("protocol.event") => match d["event"].as_str() {
+                Some("asked") => "offered",
+                Some("incoming") => "rx",
+                Some("stored") => "stored",
+                Some("lost") => "lost",
+                Some("send") => match d["state"].as_str() {
+                    Some("sending") => "tx",
+                    Some("asking") => "asking",
+                    Some("sent" | "done") => "sent",
+                    Some("failed") => "failed",
+                    Some("declined") => "declined",
+                    Some("cancelled") => "cancelled",
+                    _ => return,
+                },
+                _ => return,
+            },
+            _ => return,
+        };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default().as_millis() as u64;
+        if matches!(stage, "tx" | "rx") && self.entries.back().is_some_and(|(t, p, s, _, _)|
+            p == protocol && *s == stage && now.saturating_sub(*t) < 1000) { return; }
+        if self.entries.len() >= 256 { self.entries.pop_front(); }
+        self.entries.push_back((now, protocol.to_owned(), stage,
+            d["done"].as_u64().unwrap_or(0), d["total"].as_u64().unwrap_or(0)));
+    }
+    fn report(&self) -> String {
+        use std::fmt::Write;
+        let mut text = String::from("Recent transfers: unix_ms protocol stage bytes total\n");
+        for (t, p, s, n, total) in &self.entries {
+            let _ = writeln!(text, "{t} {p} {s} {n} {total}");
+        }
+        text
+    }
+}
+
+#[test]
+fn transfer_report_is_bounded_and_excludes_private_data() {
+    let mut trace = TransferTrace::default();
+    for _ in 0..300 {
+        trace.record(&json!({"event":"protocol.event","protocol":"xiaomi-lyra","data":
+            {"event":"asked","name":"private","files":["private"],"total":101}}));
+    }
+    trace.record(&json!({"event":"protocol.log","protocol":"xiaomi-lyra","data":
+        {"line":"Lyra receiver private: the phone did not reach UDP port 7777"}}));
+    assert_eq!(trace.entries.len(), 256);
+    let report = trace.report();
+    assert!(!report.contains("private"));
+    assert!(report.contains("xiaomi-lyra offered 0 101"));
+    assert!(report.contains("rx-udp-timeout"));
 }
 
 #[test]
@@ -409,7 +481,7 @@ async fn run(
         reduced_motion: !crate::motion::enabled(),
         ..Snapshot::default()
     };
-    s.sync_finder(&modules, settings.finder_look);
+    s.sync_modules(&modules, settings.finder_look);
     // The public service event is sanitized for plugins. Only the local UI
     // may subscribe to the private SSID, scan and saved-network snapshots.
     let mut station = d.core.service_link().map(|l| l.subscribe_state());
@@ -451,6 +523,10 @@ async fn run(
     let mut yielded = std::collections::HashSet::<String>::new();
     let mut air_active = false;
     let mut requests = tokio::task::JoinSet::new();
+    let mut recent = TransferTrace::default();
+    let mut check_receiver = tokio::time::interval(Duration::from_secs(60));
+    check_receiver.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut repair: Option<tokio::task::AbortHandle> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut dirty, mut history, mut counter) = (true, true, 0u64);
@@ -474,6 +550,19 @@ async fn run(
     loop {
         let input = tokio::select! {
                  Some(_)=requests.join_next(), if !requests.is_empty()=>continue,
+                 _=check_receiver.tick(), if settings.xiaomi_share_on=>{
+                     // A successful sender sign-in may still lack a receiver certificate.
+                     // Registration is rate limited by ensure_receive. Never race a QR login.
+                     if repair.as_ref().is_some_and(|task| !task.is_finished()) { continue; }
+                     let desk = d.clone();
+                     repair = Some(requests.spawn(async move {
+                         let Ok(slot) = desk.accounts.xiaomi.try_lock() else { return };
+                         if slot.is_none() && desk.core.module_enabled(Modules::XIAOMI) {
+                             let _ = nekodrop_core::xiaomi_account::XiaomiLyraAccountManager::ensure_receive().await;
+                         }
+                     }));
+                     continue;
+                 },
                  cmd=rx.recv()=>Input::Command(cmd),
                  Some(event)=identity_rx.recv()=>event,
                  Some(event)=updates.recv()=>event,
@@ -482,6 +571,9 @@ async fn run(
                  _=tick.tick()=>Input::Tick,
         Some(sig)=radio.events.recv()=>Input::Radio(sig),
                };
+        if let Input::Frame(Ok(v)) = &input {
+            recent.record(v);
+        }
         match input {
             Input::Identity(automatic,changed,pending)=>{
                 let now=std::time::Instant::now();
@@ -754,6 +846,8 @@ async fn run(
                     }
                     Action::Report => {
                         let status = d.core.status();
+                        let trace = recent.report();
+                        let xiaomi = settings.xiaomi_share_on;
                         requests.spawn(async move {
                             let Some(file) = rfd::AsyncFileDialog::new()
                                 .set_file_name("nekodrop-diagnostics.txt")
@@ -762,8 +856,12 @@ async fn run(
                             else {
                                 return;
                             };
+                            use nekodrop_core::xiaomi_account::XiaomiLyraAccountManager as Lyra;
+                            let receiver = if !xiaomi { "off" } else if Lyra::try_load_receive().is_some() {
+                                "ready"
+                            } else if Lyra::try_load().is_some() { "missing" } else { "signed-out" };
                             let report = format!(
-                                "NekoDrop {}\n{}\n{}",
+                                "NekoDrop {}\n{}\nLyra receiver: {receiver}\n{trace}\n{}",
                                 nekodrop_core::APP_VERSION,
                                 status,
                                 nekodrop_win_platform::ble::scan_mta_diagnostics()
@@ -878,7 +976,9 @@ async fn run(
                         if let Err(e) = tr.event(&d.core, &v) {
                             s.error = e
                         }
-                        crate::xiaomi_share::pairing_ready(&v);
+                        if modules.has(Modules::XIAOMI) {
+                            crate::xiaomi_share::pairing_ready(&v);
+                        }
                         let data = &v["data"];
                         if data["event"] == "stored" {
                             s.stored = Some(std::time::Instant::now());
@@ -894,6 +994,9 @@ async fn run(
                     "settings.changed" | "plugins.changed" => {
                         if v["event"]=="plugins.changed" {
                             modules = load_enabled_modules(&module_file);
+                            if !modules.has(Modules::XIAOMI) {
+                                crate::xiaomi_share::reset_pairing();
+                            }
                             let installed=d.installed().unwrap_or_default();
                             d.plugin_ui.lock().unwrap().retain_granted(&installed);
                         }
@@ -902,7 +1005,13 @@ async fn run(
                         let was_enabled=settings.apple_id_on;
                         let was_listening = settings.discoverable;
                         let prev_language=settings.language.clone();
+                        let was_xiaomi = settings.xiaomi_share_on;
                         settings = d.core.settings().map_err(err)?;
+                        if !settings.xiaomi_share_on {
+                            if let Some(task) = repair.take() { task.abort(); }
+                        } else if !was_xiaomi {
+                            check_receiver.reset_immediately();
+                        }
                         // A stale preference must not activate Finder after removal or
                         // silently opt the user back in on a fresh installation.
                         if settings.finder_look && s.finder_installed != modules.has(Modules::FINDER) {
@@ -911,7 +1020,7 @@ async fn run(
                                 s.error = e.to_string();
                             }
                         }
-                        s.sync_finder(&modules, settings.finder_look);
+                        s.sync_modules(&modules, settings.finder_look);
                         if settings.language != prev_language {
                             L::use_lang(&settings.language);
                         }
@@ -1086,7 +1195,9 @@ async fn run(
                     s.trusted=settings.always_accept.clone();
                     s.recent=settings.recent_senders.clone();
                     s.relay_on = settings.relay_on;
-                    s.relay_label = crate::quick::relay_label(&settings);
+                    s.relay_label = if modules.has(Modules::RELAY) {
+                        crate::quick::relay_label(&settings)
+                    } else { String::new() };
                     let identity_changed={
                         let prev=out.lock().unwrap();
                         s.version==0 || s.saved!=prev.saved || s.identity_revision!=prev.identity_revision

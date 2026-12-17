@@ -485,7 +485,7 @@ impl Ui {
                     )
                     .opacity((t / 0.2).min(1.)),
                 )
-                .when(!empty, |d| d.child(center(x, y + 46., 100., "本机", 11., SUB)));
+                .when(!empty, |d| d.child(center(x, y + 46., 100., L::t("radar.thisPc"), 11., SUB)));
             if starting {
                 let turn = if self.still || !win.is_window_active() {
                     0.
@@ -603,9 +603,9 @@ impl Ui {
         let closed=self.channels_closed();
         let ready=!closed && (self.demo || self.state.online);
         let label=if closed{L::t("pill.off")}else if ready{L::t("pill.ready")}
-            else if self.live.is_none(){"本地预览".into()}
-            else if self.state.version==0{"启动中".into()}else{"等待连接".into()};
-        let width=(pages::measure_text(cx,&label,12.,FontWeight::NORMAL)+38.).clamp(72.,122.);
+            else if self.live.is_none(){L::t("pill.preview")}
+            else if self.state.version==0{L::t("status.starting")}else{L::t("pill.waiting")};
+        let width=(pages::measure_text(cx,&label,12.,FontWeight::NORMAL)+42.).clamp(72.,130.);
         let opened=self.quick_popup.is_some();
         let entry=at(if skin::mac(){190.}else{138.},6.,width,28.).rounded(px(7.))
             .when(opened,|d|d.bg(rgb(TINT)))
@@ -711,19 +711,19 @@ impl Ui {
                     INK,
                 )))
                 .child(
-                    at(301., hy - 9.5, 22., 19.)
+                    at(247., hy - 9.5, 22., 19.)
                         .rounded_full()
                         .bg(rgb(TINT))
                         .child(center(11., 9., 22., total.to_string(), 11., TEAL)),
                 )
                 .child(click(
-                    txt(335., hy, 42., "粘贴", 12., SUB),
+                    txt(278., hy, 66., L::t("main.paste"), 12., SUB),
                     905,
                     cx,
                     |s, _, _| s.paste(),
                 ))
                 .child(click(
-                    txt(378., hy, 42., "清空", 12., SUB),
+                    txt(349., hy, 72., L::t("main.clear"), 12., SUB),
                     906,
                     cx,
                     |s, _, _| s.dispatch(live::Action::Clear),
@@ -770,21 +770,14 @@ impl Ui {
                     .child(strong(txt(
                         16.,
                         62.,
-                        265.,
-                        format!(
-                            "发现新版本 {}（{}）",
-                            self.state.update_tag.as_deref().unwrap_or("v0.1.40"),
-                            if self.state.update_preview {
-                                "预览版"
-                            } else {
-                                "正式版"
-                            }
-                        ),
+                        width - 236.,
+                        L::f(if self.state.update_preview { "update.barPreview" } else { "update.bar" },
+                            &[&self.state.update_tag.as_deref().unwrap_or("v0.1.40").trim_start_matches('v')]),
                         12.,
                         INK,
                     )))
                     .child(click(
-                        button(width-108., 48., 44., 28., "更新", true),
+                        button(width-208., 48., 102., 28., L::t("update.now"), true),
                         71008,
                         cx,
                         |s, _, _| {
@@ -796,7 +789,7 @@ impl Ui {
                         },
                     ))
                     .child(click(
-                        button(width-58., 48., 42., 28., "以后", false),
+                        button(width-100., 48., 84., 28., L::t("update.later"), false),
                         5,
                         cx,
                         |s, _, _| {
@@ -891,25 +884,37 @@ impl Ui {
             .h(px(if send { 499. } else { full }))
             .flex_shrink_0()
             .child(at(side,0.,180.,stage_top).flex().items_center().gap(px(7.))
-                .child(label("附近的设备",14.,INK).font_weight(FontWeight::MEDIUM))
+                .child(label(L::t("main.nearby"),14.,INK).font_weight(FontWeight::MEDIUM))
                 .when(n>0,|v|v.child(numeric(label(n.to_string(),12.,SUB)))));
         let views: &[usize] = if self.demo || self.live.is_none() {
             &[0, 1, 2]
         } else {
             &self.state.views
         };
-        let strip_width = 8. + 56. * views.len() as f32;
+        let titles = ["view.radar","view.list","view.grid"].map(L::t);
+        let measure = |t:&str| pages::measure_text(cx,t,12.,FontWeight::MEDIUM).ceil();
+        let needed = views.iter().map(|&i| measure(&titles[i])+30.).fold(56.,f32::max);
+        let tabs = ["main.received","main.sent"].map(L::t);
+        let tab_w = tabs.iter().map(|s| measure(s)+18.).fold(68.,f32::max);
+        let paste_w = (measure(&L::t("main.paste"))+16.).max(52.);
+        let add_w = (measure(&L::t("main.addShort"))+16.).max(84.);
+        let add_x = width - 32. - paste_w - add_w;
+        let copy_w = (add_x - 76.).max(1.);
+        let clear_w = (measure(&L::t("main.clear"))+5.).max(40.);
+        let icons_only = 2.*side + measure(&L::t("main.nearby"))*1.2 + 48. + needed*views.len() as f32 > width;
+        let slot_w = if icons_only {34.} else {needed};
+        let strip_width = 8. + slot_w * views.len() as f32;
         let strip_x = width - side - strip_width;
         if views.len() > 1 {
             let slot=views.iter().position(|&v|v==self.mode).unwrap_or(0);
-            let x=motion::slide(win,cx,"view-selection",56.*slot as f32,self.still);
+            let x=motion::slide(win,cx,"view-selection",slot_w*slot as f32,self.still);
             body=body.child(panel(strip_x,stage_top/2.-15.,strip_width,30.,8.,CARD))
-                .child(at(strip_x+4.+x,stage_top/2.-12.,56.,24.).rounded(px(6.)).bg(rgb(TINT)));
+                .child(at(strip_x+4.+x,stage_top/2.-12.,slot_w,24.).rounded(px(6.)).bg(rgb(TINT)));
         }
         for (i, (glyph, title)) in [
-            ("\u{eb44}", "雷达"),
-            ("\u{e8fd}", "列表"),
-            ("\u{f0e2}", "网格"),
+            ("\u{eb44}", titles[0].clone()),
+            ("\u{e8fd}", titles[1].clone()),
+            ("\u{f0e2}", titles[2].clone()),
         ]
         .into_iter()
         .enumerate()
@@ -918,13 +923,13 @@ impl Ui {
             if views.len() < 2 { continue; }
             let c = if i == self.mode { TEAL } else { SUB };
             body = body.child(click(
-                at(strip_x + 4. + 56. * slot as f32, stage_top/2.-12., 56., 24.)
+                at(strip_x + 4. + slot_w * slot as f32, stage_top/2.-12., slot_w, 24.)
                     .rounded(px(6.))
                     .when(i == self.mode, |s| {
                         s.font_weight(FontWeight::MEDIUM)
                     })
-                    .child(icon(14., 12., glyph, 12., c))
-                    .child(txt(23., 12., 32., title, 12., c)),
+                    .child(icon(if icons_only {17.} else {14.}, 12., glyph, 12., c))
+                    .when(!icons_only, |d| d.child(txt(23., 12., slot_w-24., title, 12., c))),
                 10 + i,
                 cx,
                 move |s, _, _| {
@@ -964,18 +969,18 @@ impl Ui {
                     16.,
                     height - 25.,
                     250.,
-                    if self.demo{"点击设备即可发送 · Win+Shift+D".to_owned()}else if self.state.hotkey.is_empty(){L::t("send.hint")}else{format!("{} · {}",L::t("send.hint"),self.state.hotkey)},
+                    if self.demo{format!("{} · Win+Shift+D",L::t("send.hint"))}else if self.state.hotkey.is_empty(){L::t("send.hint")}else{format!("{} · {}",L::t("send.hint"),self.state.hotkey)},
                     12.,
                     SUB,
                 ))
                 .child(click(
-                    button(280., height - 40., 86., 30., "打开主窗口", false),
+                    button(224., height - 40., 125., 30., L::t("send.more"), false),
                     13,
                     cx,
                     |s, _, cx| s.open(Main, cx),
                 ))
                 .child(click(
-                    button(374., height - 40., 50., 30., "关闭", false),
+                    button(355., height - 40., 69., 30., L::t("send.close"), false),
                     14,
                     cx,
                     |_, w, _| w.remove_window(),
@@ -994,24 +999,24 @@ impl Ui {
             )
             .child(disc(40.,files_y+30.,16.,TINT))
             .child(icon(40.,files_y+30.,if self.state.files.is_empty(){"\u{e896}"}else{"\u{e7c3}"},15.,TEAL))
-            .child(txt(68.,files_y+20.,168.,
-                if self.state.files.is_empty() {"拖放文件到这里".into()}else{
-                    wireless::fit(win,&self.payload(),168.,13.,FontWeight::MEDIUM)
+            .child(txt(68.,files_y+20.,copy_w,
+                if self.state.files.is_empty() {L::t("main.dropTitle")}else{
+                    wireless::fit(win,&self.payload(),copy_w,13.,FontWeight::MEDIUM)
                 },13.,INK).font_weight(FontWeight::MEDIUM))
             .when(self.state.files.is_empty(), |e| {
-                e.child(txt(68.,files_y+40.,176.,"或直接拖到上方设备",12.,SUB))
+                e.child(txt(68.,files_y+40.,copy_w,L::t("main.dropTarget"),12.,SUB))
             })
             .when(!self.state.files.is_empty(), |e| {
-                e.child(txt(68.,files_y+40.,88.,"点击设备发送",12.,SUB))
+                e.child(txt(68.,files_y+40.,(copy_w-clear_w-4.).max(1.),L::t("main.pickTarget"),12.,SUB))
                     .child(click(
-                        txt(152.,files_y+40.,40.,"清空",12.,TEAL),
+                        txt(add_x-8.-clear_w,files_y+40.,clear_w,L::t("main.clear"),12.,TEAL),
                         908,
                         cx,
                         |s, _, _| s.dispatch(live::Action::Clear),
                     ))
             })
             .child(click(
-                button(width - 168., files_y+14., 84., 32., "+ 添加文件", false),
+                button(add_x, files_y+14., add_w, 32., L::t("main.addShort"), false),
                 15,
                 cx,
                 |s, _, cx| {
@@ -1023,7 +1028,7 @@ impl Ui {
                 },
             ))
             .child(click(
-                button(width - 76., files_y+14., 52., 32., "粘贴", false),
+                button(width-24.-paste_w, files_y+14., paste_w, 32., L::t("main.paste"), false),
                 907,
                 cx,
                 |s, _, _| s.paste(),
@@ -1034,31 +1039,31 @@ impl Ui {
                     width - 62.,
                     y + 12.,
                     44.,
-                    format!("{} 项", self.state.files.len()),
+                    L::f("main.count", &[&self.state.files.len()]),
                     11.,
                     SUB,
                 ))
             })
-            .child(panel(side, recent_top, 144., 32., 8., CARD))
+            .child(panel(side, recent_top, 8.+tab_w*2., 32., 8., CARD))
             .child(click(
-                txt(width-64.,recent_top+16.,52.,"全部历史",12.,TEAL).justify_end(),
+                txt(width-140.,recent_top+16.,128.,L::t("main.allHistory"),12.,TEAL).justify_end(),
                 16,
                 cx,
                 |s, _, cx| s.open(History, cx),
             ));
-        let x=motion::slide(win,cx,"recent-selection",68.*self.tab as f32,self.still);
-        body=body.child(at(16.+x,recent_top+4.,68.,24.).rounded(px(6.)).bg(rgb(TINT)));
-        for (i, t) in ["最近收到", "最近发送"].into_iter().enumerate() {
+        let x=motion::slide(win,cx,"recent-selection",tab_w*self.tab as f32,self.still);
+        body=body.child(at(16.+x,recent_top+4.,tab_w,24.).rounded(px(6.)).bg(rgb(TINT)));
+        for (i, t) in tabs.into_iter().enumerate() {
             body = body.child(click(
-                at(16. + i as f32 * 68., recent_top+4., 68., 24.)
+                at(16. + i as f32 * tab_w, recent_top+4., tab_w, 24.)
                     .rounded(px(6.))
                     .when(self.tab == i, |s| {
                         s.font_weight(FontWeight::MEDIUM)
                     })
                     .child(center(
-                        34.,
+                        tab_w/2.,
                         12.,
-                        68.,
+                        tab_w,
                         t,
                         12.,
                         if self.tab == i { TEAL } else { SUB },
@@ -1084,7 +1089,7 @@ impl Ui {
             ));
         }
         for (i, r) in recent.into_iter().enumerate() {
-            let shift=(68.*self.tab as f32-x)*0.12;
+            let shift=(tab_w*self.tab as f32-x)*0.12;
             body = body.child(self.row(r, i, rows_y+56.*i as f32, width - 2.*side, false, cx).left(px(side+shift)))
         }
         let viewport = (height - top - 10.).max(1.);
