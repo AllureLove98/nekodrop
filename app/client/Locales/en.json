@@ -813,6 +813,8 @@
   "store.item.mta.hint": "Share with OPPO, OnePlus and realme phones (experimental).",
   "store.item.appleid": "Apple ID",
   "store.item.appleid.hint": "Lets AirDrop's Contacts Only find this PC. Part of the AirDrop core.",
+  "store.item.appleidplus": "Apple ID Plus",
+  "store.item.appleidplus.hint": "Request an AirDrop certificate as an iCloud 15 client, with WebView security-key verification. Off by default; existing Apple ID sign-in stays unchanged.",
   "store.item.xiaomiaccount": "Xiaomi account",
   "store.item.xiaomiaccount.hint": "Xiaomi Share uses it to find and connect to your phones.",
   "store.item.relay": "Relay between protocols",

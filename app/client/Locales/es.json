@@ -865,5 +865,7 @@
   "store.online.countThemes": "{0} módulos, {1} temas.",
   "store.theme.use": "Usar",
   "store.theme.inUse": "En uso",
-  "store.theme.mismatch": "El tema descargado no es el que indica la tienda; no se instaló nada."
+  "store.theme.mismatch": "El tema descargado no es el que indica la tienda; no se instaló nada.",
+  "store.item.appleidplus": "Apple ID Plus",
+  "store.item.appleidplus.hint": "Solicita un certificado de AirDrop como cliente de iCloud 15, con verificación de clave de seguridad en WebView. Desactivado por defecto; el inicio de sesión actual de Apple ID no cambia."
 }
