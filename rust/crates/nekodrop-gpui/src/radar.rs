@@ -23,6 +23,56 @@ fn guide_radius(width:f32, r:f32, count:usize) -> f32 {
     let (dx,dy)=node(0,count,r);
     (dx*peer_x_scale(width,r,count)).hypot(dy)
 }
+// Reserve 54 px for the two-line search message, or 74 for a longer
+// diagnostic. Use the same inset above the disc and below the last line.
+fn search_geometry(width: f32, h: f32, diagnostic: bool) -> (f32, f32) {
+    let y = (h - if diagnostic { 74. } else { 54. }) * 0.5;
+    (y, (y.min(width * 0.5) - 16.).max(32.))
+}
+
+fn guide_radii(outer: f32) -> [(f32, f32); 2] {
+    [((outer * 0.62).max(46.), 0.), (outer, 1.)]
+}
+
+// Leave the history tabs entirely below the fold on short panels.
+fn search_height(viewport: f32) -> f32 {
+    (viewport - 54. - 12. - 60. - 8.).clamp(236., 274.)
+}
+
+#[::core::prelude::v1::test]
+fn original_guides_and_compact_fold() {
+    assert_eq!(guide_radii(100.), [(62., 0.), (100., 1.)]);
+    for height in [420., 440., 458.] {
+        let viewport = height - 40. - 10.;
+        let tray_end = 54. + search_height(viewport) + 12. + 60.;
+        assert!(tray_end <= viewport && tray_end + 12. > viewport);
+    }
+}
+
+#[::core::prelude::v1::test]
+fn search_guides_clear_hub_and_hint() {
+    for h in [234., 242., 272., 298., 330., 380.] {
+        for diagnostic in [true, false] {
+            let (y, outer) = search_geometry(394., h, diagnostic);
+            let radii = guide_radii(outer).map(|v| v.0);
+            assert!(radii[0] >= 45. && radii.windows(2).all(|pair| pair[1] - pair[0] >= 7.));
+            assert_eq!(y - outer, 16.);
+            assert_eq!(h - y - outer, if diagnostic { 90. } else { 70. });
+        }
+    }
+}
+
+#[::core::prelude::v1::test]
+fn transfer_feedback_is_independent_of_percentage() {
+    use serde_json::json;
+    for p in [0., 0.42, 1.] {
+        assert!(nearby::transferring(&json!({"busy":true,"progress":p})));
+        assert!(nearby::transferring(&json!({"ask":{"id":"a","receiving":true,"progress":p}})));
+    }
+    assert!(!nearby::transferring(&json!({"state":"sent","busy":true})));
+    assert!(!nearby::transferring(&json!({"ask":{"id":"a"}})));
+}
+
 // Reserve real glyph extents rather than painting another solid patch under
 // each label. Gaps in the vector paths also work on translucent themes.
 #[derive(Clone,Copy)]
@@ -63,6 +113,7 @@ fn guide(x:f32,y:f32,r:f32,thickness:f32,color:u32,labels:&[Caption])->Div {
 impl Ui {
     fn radar_captions(&self,width:f32,r:f32,cx:&App)->Vec<Caption> {
         let n=self.state.devices.len();
+        if n == 0 { return Vec::new(); }
         let mut labels=vec![Caption{x:0.,y:46.,half:18.}];
         for (i,p) in self.state.devices.iter().enumerate(){
             let id=nearby::field(p,"id");
@@ -201,9 +252,13 @@ pub(super) fn ring(x: f32, y: f32, r: f32, p: f32, seconds: f32) -> Div {
                 .border(px(3.))
                 .border_color(rgb(EDGE)),
         )
-        .child(stroke(r, r, r, share, turn - 0.25, 3.))
-        .child(cap(turn))
-        .child(cap(turn + share))
+        // Only intensity changes; the arc and its round ends always represent
+        // the latest byte count, including while waiting for the final ack.
+        .child(at(0., 0., 2. * r, 2. * r)
+            .when(p > 0. && seconds > 0., |d| d.opacity(1. - 0.26 * motion::breath(seconds * 2.)))
+            .child(stroke(r, r, r, share, turn - 0.25, 3.))
+            .child(cap(turn))
+            .child(cap(turn + share)))
 }
 pub(super) fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32) -> Div {
     at(x - r, y - r, 2. * r, 2. * r).child(
@@ -323,15 +378,10 @@ impl Ui {
     }
     fn stage(&mut self, width: f32, h: f32, win: &Window, cx: &mut Context<Self>) -> Div {
         let mut d = div().relative().w(px(width)).h(px(h));
-        let (x, y) = (
-            width / 2.,
-            h / 2.
-                - if self.demo || !self.state.devices.is_empty() {
-                    0.
-                } else {
-                    37.
-                },
-        );
+        let empty = self.state.devices.is_empty();
+        let hint = if self.page == Main { self.main_hint() } else { None };
+        let (search_y, search_radius) = search_geometry(width, h, hint.is_some());
+        let (x, y) = (width / 2., if empty { search_y } else { h / 2. });
         let r=if self.state.devices.len()==4 {
             ((h*0.5-74.)*std::f32::consts::SQRT_2).clamp(70.,155.)
         }else if h<344. {
@@ -359,40 +409,44 @@ impl Ui {
             && (radio == Some("standby")
                 || (radio == Some("off") && self.state.wifi["mode"] == "ondemand"));
         let starting = air && !self.demo && radio == Some("starting");
-        let (fade, clock) = self.scene.sample(now, mode, ready, self.still);
+        let transferring = self.state.devices.iter().any(nearby::transferring);
+        let listening = ready && self.state.online && win.is_window_active() && hint.is_none();
+        let (fade, clock) = self.scene.sample(now, mode, listening || transferring, self.still);
         if fade < 1. {
             d = d.top(px(8. * (1. - fade))).opacity(fade);
             win.request_animation_frame();
         }
         if mode == 0 {
-            let breath = clock.map(|t|motion::breath(t)*(1.-(t/4.2).min(1.)));
-            let outer=guide_radius(width,r,self.state.devices.len());
-            let labels=self.radar_captions(width,r,cx);
-            for radius in [outer, outer * 0.62] {
+            // One rate-limited timer per visible radar, not one loop per peer.
+            if clock.is_some() && !self.scene.tick_pending {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+                let hwnd = placement::handle(win) as _;
+                if unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } {
+                    self.scene.tick_pending = true;
+                    let delay = std::time::Duration::from_millis(if transferring { 28 } else { 36 });
+                    cx.spawn(async move |weak, cx| {
+                        cx.background_executor().timer(delay).await;
+                        let _ = weak.update(cx, |s, cx| {
+                            s.scene.tick_pending = false;
+                            cx.notify();
+                        });
+                    }).detach();
+                }
+            }
+            let outer = if empty {
+                search_radius
+            } else {
+                guide_radius(width, r, self.state.devices.len())
+            };
+            let labels = self.radar_captions(width, r, cx);
+            for (radius, fraction) in guide_radii(outer) {
                 if standby && !ready {
                     d = d.child(dashed(x, y, radius, 0., false));
                     continue;
                 }
-                d = d.child(
-                    guide(x,y,radius,1.,EDGE,&labels)
-                        .opacity(breath.map_or(1., |q| 1. - 0.35 * q)),
-                );
-            }
-            if let Some(t) = clock {
-                // A visible panel still listens when a child window has focus.
-                win.request_animation_frame();
-                for i in 0..2 {
-                    if let Some((size, alpha)) = motion::ripple(t, i) {
-                        let radius = outer * 1.05 * size;
-                        d = d.child(
-                            guide(x,y,radius,1.5*size,TEAL,&labels)
-                                .opacity(alpha),
-                        );
-                    }
-                }
-                let q = motion::breath(t);
-                let fade=((4.2-t)/0.45).clamp(0.,1.);
-                d = d.child(disc(x, y, 43. * (0.86 + 0.28 * q), TINT).opacity((0.95 - 0.6 * q)*fade));
+                let pulse = clock.map_or(0., |t| motion::ripple(t, fraction));
+                let opacity = if clock.is_some() { 0.72 + 0.28 * pulse } else { 1. };
+                d = d.child(guide(x, y, radius, 1., EDGE, &labels).opacity(opacity));
             }
             let age = self
                 .state
@@ -400,6 +454,8 @@ impl Ui {
                 .map_or(3., |t| now.duration_since(t).as_secs_f32());
             let done = age < 3.;
             let t = if self.still { 3. } else { age };
+            // Keep the hub, glyph and stroke aligned to the same pixels.
+            // Only the one-shot completion checkmark has a scale transition.
             let scale = 1. + 0.15 * motion::pop(t);
             let color = if done { GREEN } else { TEAL };
             let glyph = if done {
@@ -422,6 +478,12 @@ impl Ui {
                 })
                 .detach();
             }
+            // One filled wash BEHIND the opaque hub. It retracts fully under
+            // the rim, never reaching the caption, first guide or offer bubble.
+            if !done && let Some(t) = clock {
+                let radius = motion::wash_radius(t);
+                d = d.child(disc(x, y, radius, TEAL).opacity(0.12));
+            }
             d = d
                 .child(
                     disc(x, y, 29. * scale, if done { 0xdff6dd } else { TINT })
@@ -438,7 +500,7 @@ impl Ui {
                     )
                     .opacity((t / 0.2).min(1.)),
                 )
-                .child(center(x, y + 46., 100., "本机", 11., SUB));
+                .when(!empty, |d| d.child(center(x, y + 46., 100., "本机", 11., SUB)));
             if starting {
                 let turn = if self.still || !win.is_window_active() {
                     0.
@@ -453,7 +515,7 @@ impl Ui {
             }
         }
         let mut d = self.nearby(d, width, h, r, win, cx);
-        if self.page == Main && let Some((title, detail, color)) = self.main_hint() {
+        if let Some((title, detail, color)) = hint {
             // No device rows: replace the empty-state copy below the ring.
             d = d
                 .child(at(0., h - 74., width, 68.).bg(rgb(PANEL)))
@@ -762,6 +824,9 @@ impl Ui {
             (if banner{376.}else{430.})-send_extra
         }else{
             let mut target=stage_height(self.mode,n);
+            if n == 0 && self.mode == 0 {
+                target = search_height(height - top - 10.);
+            }
             if self.mode==0 && n==4 && self.state.devices.iter().any(|v|v["ask"]["wants"].as_str().is_some_and(|t|t.chars().count()>11)){
                 target=374.;
             }

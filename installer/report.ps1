@@ -167,7 +167,13 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
   elseif ($bus -eq 'PCI' -and $vendor) {
     $key = $vendor + ':' + $device
     # 8086:7740 carries AX203, AX211 or a Wi-Fi 7 module; Intel's driver names it (#30).
-    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
+    # On an FM radio it is the BE201 (#347): experimental, like the A840 BE201.
+    # Once the register proxy has taken the card its friendly name is the proxy's,
+    # so the Intel INF's BE201 subsystems (00E0/00E4/00E8/00EC) are recognised too.
+    if ($vendor -eq '8086' -and $device -eq '7740' -and
+        ($InstanceId -match '^PCI\\VEN_8086&DEV_7740&SUBSYS_00E[048C]8086(?=&|\\|$)' -or $FriendlyName -match '\bBE201\b')) {
+      $kind = 'intel-be-exp'; $chip = 'Intel BE201 (Wi-Fi 7, CNVi)' }
+    elseif ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
     # A840 on these subsystems is an AX211 (GF radio), not a BE201 (#383).
     elseif ($id -match '^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Wi-Fi 6E, CNVi)' }
     elseif ($id -match '^PCI\\VEN_8086&DEV_E440&SUBSYS_00948086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Panther Lake GF)' }
@@ -459,7 +465,11 @@ if ($SelfTest) {
     $got = Hide-Ssid $t[0] $t[1] '<SSID-1>'
     if ($got -ne $t[2]) { $fail += "Hide-Ssid '$($t[0])' / '$($t[1])': got '$got'" }
   }
-  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086' 'Intel(R) Wi-Fi 7 BE201 320MHz').Kind -ne 'intel-be') { $fail += '7740 with a Wi-Fi 7 module not classified intel-be' }
+  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086' 'Intel(R) Wi-Fi 7 BE201 320MHz').Kind -ne 'intel-be-exp') { $fail += '7740 BE201 not classified intel-be-exp' }
+  # Once the register proxy has taken the card, its friendly name is the proxy's.
+  $proxy7740 = Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086' 'Intel Wi-Fi user-space register proxy (nekodrop)'
+  if ($proxy7740.Kind -ne 'intel-be-exp' -or $proxy7740.Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)') { $fail += '7740 BE201 with the proxy name not classified intel-be-exp' }
+  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086' 'Intel(R) Wi-Fi 7 BE211 320MHz').Kind -ne 'intel-be') { $fail += '7740 with a non-BE201 Wi-Fi 7 module not classified intel-be' }
   if ((Classify-WifiCard 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086' 'Intel(R) Wi-Fi 6E AX211 160MHz').Kind -ne 'supported') { $fail += '7740 AX211 not classified supported' }
   $cases = @(
     @('PCI\VEN_8086&DEV_43F0&SUBSYS_00748086&REV_00\3&11583659&0&A3', 'supported', 'Intel Wi-Fi 6/6E'),
@@ -470,6 +480,9 @@ if ($SelfTest) {
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1', 'intel-be-exp', 'Intel BE201 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE201 320MHz'),
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00948086&REV_10\3&1', 'supported', 'Intel AX211 (Wi-Fi 6E, CNVi)', 'Intel(R) Wi-Fi 6E AX211 160MHz'),
     @('PCI\VEN_8086&DEV_A840&SUBSYS_00E48086&REV_10\3&1', 'intel-be211', 'Intel BE211 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE211 320MHz'),
+    @('PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1', 'intel-be-exp', 'Intel BE201 (Wi-Fi 7, CNVi)', 'Intel(R) Wi-Fi 7 BE201 320MHz'),
+    @('PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1', 'intel-be-exp', 'Intel BE201 (Wi-Fi 7, CNVi)', 'Intel Wi-Fi user-space register proxy (nekodrop)'),
+    @('PCI\VEN_8086&DEV_7740&SUBSYS_01108086&REV_00\3&1', 'intel-be', 'Intel Wi-Fi 7 (CNVi, 8086:7740)', 'Intel(R) Wi-Fi 7 BE211 320MHz'),
     @('PCI\VEN_8086&DEV_24FD&SUBSYS_10108086&REV_78\4&1', 'intel-old', 'Intel Wireless-AC 8265'),
     @('PCI\VEN_8086&DEV_1234&SUBSYS_00008086\4&1', 'intel-other', 'Intel 1234 (not in nekodrop''s table)'),
     @('PCI\VEN_10EC&DEV_C852&SUBSYS_C85210EC&REV_00\4&1&0&00E8', 'supported-rtl', 'Realtek RTL8852CE'),
@@ -521,8 +534,11 @@ if ($SelfTest) {
   $be200 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086'; FriendlyName = 'Intel(R) Wi-Fi 7 BE200' }
   $beOn7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086'; FriendlyName = $be201.FriendlyName }
   $axOn7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086'; FriendlyName = 'Intel(R) Wi-Fi 6E AX211' }
+  $be211On7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086'; FriendlyName = $be211.FriendlyName }
+  $generic7740 = [pscustomobject]@{ InstanceId = 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086'; FriendlyName = 'Intel(R) Wi-Fi 7 (CNVi)' }
   if ((Select-SupportedWifiCard @($be200)) -ne $be200) { $fail += 'BE200 missing from supported card summary' }
-  if ((Select-SupportedWifiCard @($beOn7740, $axOn7740)) -ne $axOn7740) { $fail += 'expected only the AX211 as a supported 7740 card' }
+  if ((Select-SupportedWifiCard @($beOn7740)) -ne $beOn7740) { $fail += 'BE201 on 7740 missing from supported card summary' }
+  if ((Select-SupportedWifiCard @($be211On7740, $generic7740, $axOn7740)) -ne $axOn7740) { $fail += 'expected only the AX211 as a supported 7740 card besides the BE201' }
   if (Test-KnownWifiId $badA840.InstanceId) { $fail += '5-digit DEV_A8401 matched as a known Wi-Fi ID' }
   if ((Classify-WifiCard $be211.InstanceId $be211.FriendlyName).Status -notmatch '^not supported: .*WH radio') { $fail += 'A840 BE211 status missing the reason for refusal' }
   if ((Classify-WifiCard 'PCI\VEN_10EC&DEV_C852&SUBSYS_1\4&1' 'Realtek 8852CE').HardwareId -ne 'VEN_10EC&DEV_C852&SUBSYS_1') { $fail += 'hardware ID not split from the instance path' }
@@ -932,7 +948,7 @@ if ($start -lt 0) {
   W '| Step | Result | Line |'
   W '|---|---|---|'
   W (Stage 'Take the card (driver bind)' 'radio: card 0x|mtkradio: regproxy opened:|mt79\d\d: register proxy open on' 'taking the card failed|binding .* failed|register proxy did not start|register proxy not openable')
-  W (Stage 'Identify the card' 'radio: .*\((AX210|22000) family|mtkradio: MTK chip_id=|mt79\d\d: ASIC 79\d\d revision' 'unsupported card|not an Intel device|card does not answer')
+  W (Stage 'Identify the card' 'radio: .*\([^)]*family|mtkradio: MTK chip_id=|mt79\d\d: ASIC 79\d\d revision' 'unsupported card|not an Intel device|card does not answer')
   W (Stage 'DMA memory' 'DMA: \d+ pages in use|mtkradio: 32-bit DMA pool locked|mt79\d\d: \d+ DMA pages below 4 GiB' 'out of DMA memory for (the rings|receive|the transmit|command|the firmware|the peripheral)|could not lock|DMA: .*fail|DMA memory below 4 GiB: only|SeLockMemoryPrivilege')
   W (Stage 'Load the firmware' 'radio: firmware \S+: \d+ LMAC|mtkradio: loading RAM firmware|mt79\d\d: WM firmware \S+' 'firmware has more sections|no image loader|cannot read|firmware file')
   W (Stage 'Firmware alive' 'radio: firmware alive|mtkradio: MT792\d firmware booted and ready|mt79\d\d: firmware ready bit set' 'did not come alive|failed ALIVE|no ALIVE notification|card not ready|APM init failed|hardware start failed')
@@ -991,8 +1007,8 @@ W ''
 if ($card) {
   W "- Device: $($card.FriendlyName), status $($card.Status), class $($card.Class)"
   W "- Hardware ID: ``$(($card.InstanceId -split '\\')[1])``"
-  if ($card.InstanceId -match '^PCI\\VEN_8086&DEV_A840(?=&|\\|$)' -or $card.InstanceId -match '^USB\\VID_2357&PID_0150(?=&|\\|$)') {
-    $c = Classify-WifiCard $card.InstanceId $card.FriendlyName
+  $c = Classify-WifiCard $card.InstanceId $card.FriendlyName
+  if ($card.InstanceId -match '^PCI\\VEN_8086&DEV_(A840|7740)(?=&|\\|$)' -or $card.InstanceId -match '^USB\\VID_2357&PID_0150(?=&|\\|$)') {
     W "- Chip: $($c.Chip); $($c.Status)"
   }
   W "- Driver: service $(Card-Prop 'DEVPKEY_Device_Service'), INF $(Card-Prop 'DEVPKEY_Device_DriverInfPath'), version $(Card-Prop 'DEVPKEY_Device_DriverVersion'), provider $(Card-Prop 'DEVPKEY_Device_DriverProvider')"

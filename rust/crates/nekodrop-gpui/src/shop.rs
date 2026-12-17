@@ -71,6 +71,19 @@ fn describe(v: &Value) -> String {
         source,
     )
 }
+fn install_button(cx: &App, x: f32, y: f32, width: f32, height: f32) -> Div {
+    let title = L::t("store.add");
+    // Keep the full verb in locales where the download glyph would crowd it.
+    if pages::measure_text(cx, &title, 12., FontWeight::SEMIBOLD) + 30. > width {
+        return button(x, y, width, height, title, true);
+    }
+    panel(x, y, width, height, skin::button_radius().min(height / 2.), TEAL)
+        .border_color(rgb(TEAL))
+        .flex().items_center().justify_center().gap(px(5.))
+        .child(label("\u{e896}", 12., ON_ACCENT).font_family(icon_face()))
+        .child(strong(label(title, 12., ON_ACCENT)))
+}
+
 fn official() -> &'static [Value] {
     static M: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
     macro_rules! load {($($m:literal),*)=>{vec![$(serde_json::from_str(include_str!(concat!("../../../../app/client/modules/",$m,"/plugin.json"))).expect($m)),*]}}
@@ -230,20 +243,12 @@ impl Ui {
                 .child(heading)
                 .child(body)
                 .child(click(
-                    button(
-                        440.,
-                        y + h/2.-16.,
-                        80.,
-                        32.,
-                        if changed {
-                            L::t("store.discard")
-                        } else if on {
-                            L::t("store.remove")
-                        } else {
-                            L::t("store.add")
-                        },
-                        false,
-                    ),
+                    if !changed && !on {
+                        install_button(cx, 440., y + h/2. - 16., 80., 32.)
+                    } else {
+                        let key = if changed { "store.discard" } else { "store.remove" };
+                        button(440., y + h/2. - 16., 80., 32., L::t(key), false)
+                    },
                     2100 + i,
                     cx,
                     move |s, _, _| {
@@ -571,7 +576,11 @@ impl Ui {
                     (L::t("store.add"), 454., 66.)
                 };
                 d = d.child(click(
-                    button(x, y + 10., w, 28., label.clone(), true),
+                    if update {
+                        button(x, y + 10., w, 28., label.clone(), true)
+                    } else {
+                        install_button(cx, x, y + 10., w, 28.)
+                    },
                     100000 + i,
                     cx,
                     move |s, w, cx| {
@@ -630,7 +639,11 @@ impl Ui {
                         (L::t("store.add"), 454., 66.)
                     };
                     d = d.child(click(
-                        button(x, y + 19., w, 28., label.clone(), true),
+                        if local.is_some() {
+                            button(x, y + 19., w, 28., label.clone(), true)
+                        } else {
+                            install_button(cx, x, y + 19., w, 28.)
+                        },
                         200000 + i,
                         cx,
                         move |s, w, cx| {

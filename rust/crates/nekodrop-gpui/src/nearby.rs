@@ -47,6 +47,13 @@ fn radar_request_clears_hub_and_panel_edges() {
     }
 }
 
+pub(super) fn transferring(p: &serde_json::Value) -> bool {
+    let ask = &p["ask"];
+    let incoming = !field(ask, "id").is_empty();
+    (incoming && ask["receiving"] == true)
+        || (p["busy"] == true && (incoming || p["state"] != "sent"))
+}
+
 impl Ui {
     pub fn nearby(
         &self,
@@ -141,7 +148,6 @@ impl Ui {
             if animated
                 && ((radar
                     && (waiting && offer < 2.4
-                        || win.is_window_active() && (busy || receiving) && progress <= 0.
                         || age < 0.2))
                     || track.is_some_and(motion::Peer::moving))
             {
@@ -160,7 +166,7 @@ impl Ui {
                 let scale = (0.9 + 0.1 * enter)
                     * track.map_or(1., |p| p.grow(!animated))
                     * motion::peer_pop(t);
-                let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true {
+                let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true && !incoming && !busy {
                     0.45
                 } else {
                     if animated { (age / 0.2).min(1.) } else { 1. }
@@ -212,7 +218,7 @@ impl Ui {
                 if !waiting {
                     item = item.child(numeric(center(56., 85., label_width, status, 11.5, color)))
                 }
-                if receiving || busy && !done {
+                if transferring(p) {
                     item = item.child(super::radar::ring(
                         56.,
                         29.,

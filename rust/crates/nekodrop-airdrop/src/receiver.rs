@@ -643,6 +643,11 @@ async fn handle_ask<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         .map(|s| serde_json::Value::String(s.to_string()))
         .unwrap_or(serde_json::Value::Null);
 
+    if let Some(previous) = accepted_slot.take() {
+        if !previous.links_stored.load(Ordering::Acquire) {
+            incoming.ask_abandoned(&previous);
+        }
+    }
     let waits = settings.lock().unwrap_or_else(|e| e.into_inner()).ask;
     let (acc, rx_opt) = incoming.open(
         sender_val,
@@ -721,12 +726,14 @@ async fn handle_ask<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let close_after = links_stored && files.is_empty();
     let reply = identity_plist(settings, None);
     if answer(conn, &reply, close_after).await.is_err() {
+        // Not yet in accepted_slot, so the connection's finalizer cannot do it.
+        if !links_stored { incoming.ask_abandoned(&acc); }
         return false;
     }
     if close_after {
         return false;
     }
-    if urls.is_empty() {
+    if !links_stored {
         incoming.watch_overdue(acc.clone());
     }
     *accepted_slot = Some(acc);
@@ -911,9 +918,8 @@ async fn handle_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     let finished = rx_start.elapsed();
     let names_list: Vec<&str> = stored.iter().map(|s| s.name.as_str()).collect();
     log::info!("upload {tid}: stored {}", names_list.join(", "));
-    if !acc.links_stored.load(Ordering::Acquire) {
-        incoming.stored(&acc, &stored);
-    } else {
+    incoming.stored(&acc, &stored);
+    if acc.links_stored.load(Ordering::Acquire) {
         log::info!("upload {tid}: sidecar file(s) accepted after mixed link ask: {}", names_list.join(", "));
     }
 
@@ -1106,6 +1112,21 @@ async fn stream_upload<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dropped_ask_reply_ends_accepted_request() {
+        use crate::engine::tests::{incoming, lost_reasons};
+        let (inc, buf) = incoming();
+        let (client, server) = tokio::io::duplex(2048);
+        drop(client);
+        let (_tx, mut rx) = watch::channel(false);
+        let mut slot = None;
+        let mut conn = Conn::new(server);
+        assert!(!handle_ask(&mut conn, &plist::Dictionary::new(), "::1", &mut slot,
+            &inc.settings, &inc, &mut rx).await);
+        assert!(slot.is_none() && !inc.busy());
+        assert_eq!(lost_reasons(&buf), ["connection lost before upload"]);
+    }
 
     #[test]
     fn original_media_capabilities_are_version_3() {

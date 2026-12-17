@@ -66,18 +66,37 @@
 | **LocalSend** (v2, експерим.) | Android · iOS · macOS · Windows · Linux | Потрібен LocalSend | Універсальний LAN-варіант із взаємними TLS-сертифікатами, що використовує той самий радар та інтерфейс надсилання, як AirDrop (вимк. за замовчуванням) |
 | **Релей за правилами** (схема потоків) | Будь-яка пара AirDrop ⇄ OPPO Share ⇄ LocalSend | — | Перетворює ПК на Windows на локальний міст без налаштування: односторонні або двосторонні правила для пристроїв; відповідні джерела приймаються та пересилаються автоматично (Quick Share і Huawei Share поки не беруть участі) |
 
+## Повністю новий нативний фронтенд на Rust + GPUI (v3.3 Preview)
+
+Починаючи з `v3.3.0`, nekodrop **відмовився від старого клієнта C# WPF і середовища .NET** — десктопний інтерфейс переписано з нуля на **Rust + GPUI**:
+
+- **Чистий GPU-рендеринг без .NET і WebView2:** жодного вбудованого браузера чи накладних витрат .NET. Інтерфейс, рушії протоколів і системна служба працюють на чистому Rust — швидший запуск і менше споживання пам'яті.
+- **Інсталятор на 75% легший (~78 МБ → 19 МБ):** основні протоколи та служба об'єднані в єдиний виконуваний файл `nekodrop-engine.exe`. Прошивки всіх Wi-Fi карт більше не пакуються разом — під час першого встановлення завантажується лише потрібна вашій карті з перевіркою SHA-256.
+- **Матеріали Windows Fluent та єдина бічна панель:** нативна підтримка **Mica / Mica Alt / Acrylic** (з урахуванням системної прозорості й високої контрастності), миттєве перемикання Системна / Темна / Світла тема, налаштування заокруглення карток у реальному часі та пакети тем. Головна й Налаштування об'єднані в одне плавне розкривне вікно; доступні радар / список / сітка та режим «як у Finder».
+- **Розширені сповіщення Windows:** попередній перегляд фото, обкладинки відео, заголовки й прев'ю посилань Bilibili (`b23.tv`) і YouTube — прийняти, відхилити, відкрити або скопіювати можна прямо зі сповіщення.
+
+> Щоб залишитися на попередній базі C# WPF, користуйтеся `v3.2.0` (канал Stable). Оновлення до `v3.3.x` Preview встановлюється поверх і зберігає всі налаштування, облікові записи, історію та плагіни.
+
 ## Ключові переваги
 
-- **До 74,6 МБ/с:** нативний Rust-рушій AirDrop у v3 передав той самий файл 846 МБ на 74,6 МБ/с — приблизно на 30% швидше за старий рушій; на Intel AX201 — 53 МБ/с в обидва боки, 846 МБ за ~16 с із 0 втрат на Intel AX201, стабільні послідовні відправки без BLE-перешкод, що скидають Wi-Fi на розблокованому iPhone ([виміри](#швидкість)).
-- **Інтернет не зникає під час AirDrop:** Intel та MediaTek (MT7902 / MT7925 / MT7922) підтримують **одночасний режим (Concurrent)** (Wi-Fi + AirDrop на одній карті); за замовчуванням зберігається рідна MAC-адреса Windows (DHCP і MAC-фільтри продовжують працювати), а при непідтримуваному шифруванні роутера (напр., змішаний WPA/TKIP) карта коректно повертається Windows.
-- **Чистий user-mode, без драйверів ядра:** Працює через UMDF-проксі регістрів та 5 радіобекендів в просторі користувача (Intel / MediaTek / Realtek). **Не потрібно вимикати Secure Boot або вмикати тестовий режим Windows**; повернення до штатного Wi-Fi Windows в один клік.
-- **Нативний інтерфейс Windows:** Радар у стилі AirDrop, пункт першого рівня у контекстному меню Windows 11 (**Надіслати через nekodrop**), плаваюче вікно біля краю екрана (перетягування файлів, посилань та веб-зображень на один чи кілька пристроїв), Ctrl+V для надсилання файлів / скриншотів / тексту, пристрої за замовчуванням, інтеграція з панеллю «Поділитися» Windows, попередній перегляд у сповіщеннях із копіюванням у буфер в один клік, зрозумілі картки для непідтримуваних типів ([підтримувані типи](../FILE-TYPES.md)) та очищення черги в один клік.
-- **Експериментальні прискорювачі (вимк. за замовчуванням):** В одночасному режимі Intel доступні **Wi-Fi 6 (HE)** та **прискорення тракту даних** (64-слотове перевпорядкування STA RX Block Ack + подвійний асинхронний TAP-записувач, 156–200 Мбіт/с у багатопотоковому завантаженні).
-- **Встановив і забув:** Єдиний інсталятор, вбудоване автооновлення (канали Stable / Preview, опціональні дзеркала GitHub і перевірка SHA-256), автовідновлення служби; усі ризиковані експериментальні функції вимкнені за замовчуванням.
+- **До 74,6 МБ/с напряму:** нативний Rust-рушій AirDrop v3 передав файл 846 МБ на швидкості **74,6 МБ/с** (~на 30% швидше). Підтверджені результати: **53 МБ/с** в обидва боки на Intel AX201 (0 втрат), **~48 МБ/с** на MediaTek MT7922 та **25,8 МБ/с** крос-канальний одночасний прийом / **~32 МБ/с** A-MPDU надсилання на Intel BE200 Wi-Fi 7 ([тести](#швидкість)).
+- **Wi-Fi залишається онлайн + 100% user-mode без драйверів ядра:** **одночасний режим** на Intel і MediaTek (MT7902 / MT7925 / MT7922 / MT7920) зі збереженням оригінальної MAC-адреси. Побудовано на UMDF-проксі й 5 C / C++ user-mode бекендах — **не потрібно вимикати Secure Boot або вмикати Test Signing**, повернення штатного Wi-Fi в один клік.
+- **Зручність на рівні системи:** пункт першого рівня в контекстному меню Провідника Windows 11 (**Надіслати через nekodrop**), плаваюче вікно біля краю екрана (перетягування файлів, URL і веб-зображень на один чи кілька пристроїв), вставка `Ctrl+V` (файли / скриншоти / текст), панель «Поділитися» Windows і автосортування отриманих файлів за типом.
+- **Модульний магазин плагінів + пісочниця AppContainer:** усі протоколи окрім AirDrop вмикаються за потреби. Підтримка [офіційного магазину](https://github.com/zheznanohana/nekodrop-store) (підпис індексу ECDSA P-256) та розширень `ui-bar` / `ui-menu`; сторонні модулі ізольовані в **Windows AppContainer**. Інтерфейс **9 мовами** з миттєвим перемиканням.
+- **Розширені опції та автообслуговування:** опційні **Wi-Fi 6 (HE)** і прискорення тракту даних на Intel (156–200 Мбіт/с), автооновлення Stable / Preview (дзеркала GitHub + SHA-256) і watchdog служби.
 
 ## Поточна архітектура
 
-Починаючи з версії 3.3.0 клієнт (GPUI) і фонова служба написані на Rust, а драйвери радіомодулів — на C++. Код на C# в `app/` — це старі клієнт WPF і служба; його збережено для довідки, і він більше не входить до нових інсталяторів. Версії 3.2.x і раніші й надалі використовують клієнт на C#. На схемі показано версію 3.3.0.
+У `v3.3+` увесь стек об'єднано в **клієнт Rust + GPUI → єдиний Rust-рушій і службу → user-mode радіомодулі на C / C++**:
+
+| Рівень | Компонент | Роль |
+|---|---|---|
+| **Десктоп-фронтенд** | `nekodrop.exe` (Rust + GPUI) | GPU-інтерфейс, матеріали Fluent, радар / список / сітка / Finder, трей і багаті сповіщення |
+| **Єдиний рушій і служба** | `nekodrop-engine.exe` (Rust) | Один бінарник запускає AirDrop, OPPO / Xiaomi Share, Quick Share, LocalSend і `NekoDropService` за запитом |
+| **Ізольовані процеси** | `nekodrop-huaweishare.exe` · `nekodrop-plugin-host.exe` | Huawei Share зібрано окремо (GPL-3.0); сторонні плагіни ізольовані в Windows AppContainer |
+| **User-mode радіорівень** | 5 бекендів C / C++ + UMDF-проксі / WinUSB | Intel / MediaTek / Realtek (включно з Wi-Fi 7 та USB); прошивка завантажується під конкретну карту |
+
+<sub>Примітка: старий клієнт C# WPF у `app/` збережено лише для `v3.2.x` і раніших версій — до нових інсталяторів він не входить.</sub>
 
 [![nekodrop · Поточна архітектура · Rust / C++](../architecture.svg)](../ARCHITECTURE.md)
 
@@ -85,18 +104,21 @@
 
 ## Швидкість
 
-**Нативний рушій AirDrop у v3** (`v3.0.0+`): той самий файл 846 МБ на той самий iPhone — 57,3 МБ/с на старому рушії та **74,6 МБ/с** на v3, приблизно на 30% швидше (інший вимір: 68,8 МБ/с).
+**Нативний Rust-рушій AirDrop v3** (`v3.0.0+`): той самий файл 846 МБ на той самий iPhone — 57,3 МБ/с на старому рушії проти **74,6 МБ/с** на v3 (~на 30% швидше; інший замір: 68,8 МБ/с).
 
-Виміряно на Intel AX201, Windows 11, `v2.2.9+` у режимі високої пропускної здатності (HE80 + MTU 1500):
-
-| Напрямок | Швидкість | Тест |
+| Карта / Сценарій | Виміряна швидкість | Примітки |
 |---|---|---|
-| ПК → iPhone | **53.00 МБ/с** (50.55 МіБ/с) | 846 МБ за 15.97 с, 99.85% Block Ack, 0 втрат |
-| iPhone → ПК | **53.28 МБ/с** чиста (50.81 МіБ/с) · 49.66 МБ/с наскрізна | 846 МБ за 15.84 с чистих / 17.00 с усього, 0 втрат |
+| **Intel AX201** (HE80 + MTU 1500) | Надсилання **53,00 МБ/с** · Прийом **53,28 МБ/с** | 846 МБ за ~16 с, 99,85% Block Ack, 0 втрат |
+| **Intel AX211** (після фіксу A-MPDU) | Надсилання **20–58 МБ/с** | Тести спільноти (раніше 0,3–4 МБ/с, [#133](../../../../pull/133)) |
+| **MediaTek MT7922 / RZ616** | **~48 МБ/с** | INFRA_AP HE80 + 256-token TX_FREE + A-MSDU ([#387](../../../../pull/387)) |
+| **Realtek RTL8852BE** (за запитом) | **32–40 МБ/с** в обидва боки | Перевірено на одному ПК ([#350](../../../../pull/350)) |
+| **Intel BE200** (Wi-Fi 7) | Надсилання **~32 МБ/с** · Одночасний прийом **25,8 МБ/с** | Wi-Fi не розривається ([#439](../../../../pull/439), [#528](../../../../pull/528)) |
+| **Realtek RTL8922AE** (Wi-Fi 7, за запитом) | **22–33 МБ/с** | З Block Ack ([#256](../../../../pull/256)) |
+| **Intel BE211** (Wi-Fi 7, Panther Lake) | Пік надсилання **24,6 МБ/с** · Прийом **23,8 МБ/с** | 18+ МБ/с стабільно ([#477](../../../../pull/477)) |
+| **Realtek RTL8852CE** / **MT7902** | **~24,5 МБ/с** / **~15 МБ/с** | RTL8852CE за запитом; MT7902 RX A-MPDU |
+| **Одночасний Wi-Fi Intel (завантаження)** | **156–200 Мбіт/с** | Із прискоренням тракту даних (64-слотовий RX BA + подвійний TAP) |
 
-Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейства AX210): ПК → iPhone **~20–58 МБ/с** у тестах спільноти (раніше 0.3–4 МБ/с; див. [#133](../../../../pull/133)).
-
-Інші підтверджені результати: Realtek RTL8852CE ~**24.5 МБ/с** (за запитом); MediaTek MT7902 ~**15 МБ/с** RX із двостороннім A-MPDU; одночасний Wi-Fi Intel у багатопотоці **156–200 Мбіт/с** із прискоренням тракту даних. Методика: [docs/TESTING.md](../TESTING.md).
+Методика: [docs/TESTING.md](../TESTING.md).
 
 ## Підтримувані Wi-Fi карти
 
@@ -164,7 +186,7 @@ Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейст�
 > **Відмова від відповідальності:** Встановлення та використання nekodrop передбачає заміну або перехоплення драйвера Wi-Fi адаптера та системних мережевих компонентів, що несе ризик збоїв Wi-Fi, конфліктів драйверів або інших системних проблем. **Наполегливо рекомендується створити точку відновлення Windows перед встановленням або оновленням** (Пуск → «Створення точки відновлення» → увімкнути захист для системного диска → «Створити») та зробити резервну копію важливих даних. Програма надається «як є», без жодних гарантій; ви використовуєте її на власний ризик.
 
 1. Вимоги: **Windows 10 2004+ / Windows 11 x64**, підтримувана Wi-Fi карта, увімкнений Bluetooth.
-2. Завантажте `nekodrop-<version>-setup.exe` із **[Releases](../../../../releases/latest)** або з офіційного сайту **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** та запустіть. *(Інсталятор поки не має комерційного цифрового підпису; якщо з'явиться Windows SmartScreen, натисніть **Докладніше → Все одно виконати**. Докладніше в [політиці конфіденційності](../PRIVACY.md).)*
+2. Завантажте `nekodrop-<version>-setup.exe` із **[Releases](../../../../releases/latest)** або з офіційного сайту **[nekodrop.studiozhe.com](https://nekodrop.studiozhe.com/)** та запустіть. *(Інсталятор Preview `v3.3+` важить лише **~19 МБ** і під час першого встановлення завантажує тільки прошивку вашої Wi-Fi карти з перевіркою SHA-256. Підписано через SignPath — наразі тестовий сертифікат, див. [політику підпису](../CODE-SIGNING.md); якщо з'явиться Windows SmartScreen, натисніть **Докладніше → Все одно виконати**. Докладніше в [політиці конфіденційності](../PRIVACY.md).)*
 3. Натисніть на фіолетового котика в треї та увімкніть **Дозволити прийом**. На iPhone виберіть AirDrop **Для всіх на 10 хвилин** (або увійдіть в Apple ID для режиму **Лише контакти**).
 4. Щоб увімкнути **OPPO Share**, **Xiaomi Share**, **Quick Share**, **Huawei Share**, **LocalSend** або **Правила релею**, відкрийте **Налаштування → Обмін і релей**. (Починаючи з preview 2.7.4 чиста інсталяція включає лише AirDrop: спершу увімкніть потрібний модуль у **Налаштування → Плагіни**; при оновленні все зберігається.)
 
@@ -174,9 +196,8 @@ Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейст�
 
 <table>
   <tr>
-    <td align="center"><img src="../screenshots/main-radar.png" width="260" alt="Головне вікно: радар"><br><sub>Пристрої поруч на радарі</sub></td>
-    <td align="center"><img src="../screenshots/send.png" width="230" alt="Вікно надсилання"><br><sub>ПКМ → Надіслати через nekodrop</sub></td>
-    <td align="center"><img src="../screenshots/wifi.png" width="240" alt="Вікно Wi-Fi"><br><sub>Вбудований Wi-Fi nekodrop</sub></td>
+    <td align="center"><img src="../screenshots/gpui-home.png" width="295" alt="Нова головна панель Rust + GPUI: радар, перетягування та історія"><br><sub>Новий головний екран GPUI: Fluent, радар і перетягування</sub></td>
+    <td align="center"><img src="../screenshots/gpui-settings.png" width="460" alt="Нове єдине вікно налаштувань Rust + GPUI"><br><sub>Розкрита бічна панель: Mica, акцентні кольори та заокруглення карток</sub></td>
   </tr>
 </table>
 
@@ -211,7 +232,7 @@ Intel AX211 (`v2.4.1+`, після виправлення A-MPDU сімейст�
 
 [@ZyphrZero](https://github.com/ZyphrZero) протестував двосторонній AirDrop, ширину каналів і режими Wi-Fi на [варіанті AX201 SoF/HR2](../AX201-SOF.md).
 
-Дякуємо [@BaiBaiAi](https://github.com/BaiBaiAi), [@XXD051030](https://github.com/XXD051030), [@GGBond-cer](https://github.com/GGBond-cer), [@DaiJiequn](https://github.com/DaiJiequn), [@sh17632](https://github.com/sh17632), [@YiHoooong](https://github.com/YiHoooong), [@Yanlyn](https://github.com/Yanlyn), [@lincoo2019](https://github.com/lincoo2019), [@CarzyBilly](https://github.com/CarzyBilly), [@Aobing-code](https://github.com/Aobing-code), [@Futaoj](https://github.com/Futaoj), [@Benson5650](https://github.com/Benson5650), [@FaithAluten](https://github.com/FaithAluten), [@CaoLiang114](https://github.com/CaoLiang114), [@LiGonghao3](https://github.com/LiGonghao3), [@Zhanyuanium](https://github.com/Zhanyuanium), [@fysdm](https://github.com/fysdm), [@xiaohei2333](https://github.com/xiaohei2333), [@dddd-zdf](https://github.com/dddd-zdf), [@xiaoyueRX](https://github.com/xiaoyueRX), [@GUOLTAI](https://github.com/GUOLTAI), [@leod86](https://github.com/leod86), [@jebhi](https://github.com/jebhi), [@imReker](https://github.com/imReker), [@mitang-tal](https://github.com/mitang-tal), [@Kaleidoscope-C](https://github.com/Kaleidoscope-C), [@Valtarean](https://github.com/Valtarean), [@projecthorizon993](https://github.com/projecthorizon993), [@luna-kaze](https://github.com/luna-kaze), [@charleszhang309](https://github.com/charleszhang309), [@RayrenSX](https://github.com/RayrenSX), [@konik-yt](https://github.com/konik-yt), [@mihomoQ](https://github.com/mihomoQ), [@eitelkeit0708](https://github.com/eitelkeit0708), [@cute-aaa](https://github.com/cute-aaa), [@Anira-Dev](https://github.com/Anira-Dev), [@zero1025](https://github.com/zero1025), [@Windyskr](https://github.com/Windyskr), [@Shigz007](https://github.com/Shigz007), [@puppywang](https://github.com/puppywang), [@yiming564](https://github.com/yiming564) та всім, хто надсилав логи й відгуки з реального заліза. Див. [Подяки](../CREDITS.md#contributors).
+Дякуємо [@BaiBaiAi](https://github.com/BaiBaiAi), [@XXD051030](https://github.com/XXD051030), [@GGBond-cer](https://github.com/GGBond-cer), [@DaiJiequn](https://github.com/DaiJiequn), [@sh17632](https://github.com/sh17632), [@YiHoooong](https://github.com/YiHoooong), [@Yanlyn](https://github.com/Yanlyn), [@lincoo2019](https://github.com/lincoo2019), [@CarzyBilly](https://github.com/CarzyBilly), [@Aobing-code](https://github.com/Aobing-code), [@Futaoj](https://github.com/Futaoj), [@Benson5650](https://github.com/Benson5650), [@FaithAluten](https://github.com/FaithAluten), [@CaoLiang114](https://github.com/CaoLiang114), [@LiGonghao3](https://github.com/LiGonghao3), [@Zhanyuanium](https://github.com/Zhanyuanium), [@fysdm](https://github.com/fysdm), [@xiaohei2333](https://github.com/xiaohei2333), [@dddd-zdf](https://github.com/dddd-zdf), [@xiaoyueRX](https://github.com/xiaoyueRX), [@GUOLTAI](https://github.com/GUOLTAI), [@leod86](https://github.com/leod86), [@jebhi](https://github.com/jebhi), [@imReker](https://github.com/imReker), [@mitang-tal](https://github.com/mitang-tal), [@Kaleidoscope-C](https://github.com/Kaleidoscope-C), [@Valtarean](https://github.com/Valtarean), [@projecthorizon993](https://github.com/projecthorizon993), [@luna-kaze](https://github.com/luna-kaze), [@charleszhang309](https://github.com/charleszhang309), [@RayrenSX](https://github.com/RayrenSX), [@konik-yt](https://github.com/konik-yt), [@mihomoQ](https://github.com/mihomoQ), [@eitelkeit0708](https://github.com/eitelkeit0708), [@cute-aaa](https://github.com/cute-aaa), [@Anira-Dev](https://github.com/Anira-Dev), [@zero1025](https://github.com/zero1025), [@Windyskr](https://github.com/Windyskr), [@Shigz007](https://github.com/Shigz007), [@puppywang](https://github.com/puppywang), [@yiming564](https://github.com/yiming564), [@Ptnan7](https://github.com/Ptnan7), [@pedestrian139](https://github.com/pedestrian139), [@nyako-cake](https://github.com/nyako-cake), [@J1mmyLau](https://github.com/J1mmyLau) та всім, хто надсилав логи й відгуки з реального заліза. Див. [Подяки](../CREDITS.md#contributors).
 
 Переклади інтерфейсу (традиційна китайська, японська, корейська, французька, іспанська, російська, українська) ведуться на [Crowdin](https://crowdin.com/project/nekodrop). Нові рядки спершу заповнюються ШІ зі статусом «не підтверджено» — носії мови можуть вичитати та покращити їх прямо у браузері.
 

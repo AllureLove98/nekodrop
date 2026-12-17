@@ -7,6 +7,7 @@ use nekodrop_core::{
     persistence::{AppPaths, SettingsRepository},
 };
 use std::{f32::consts::TAU, time::Instant};
+mod about;
 mod identity;
 mod general;
 mod forms;
@@ -433,6 +434,7 @@ impl Ui {
         let mut child = self.clone();
         child.page = page;
         child.nav=Default::default();
+        child.scene=Default::default();
         if page==Main && !self.frozen{child.nav.hidden=placement::rail_hidden(self.demo);}
         child.scroll = ScrollHandle::new();
         child.peers = ScrollHandle::new();

@@ -368,7 +368,17 @@ impl Ui {
             "light" => ("\u{e706}", "nav.light", "system"),
             _ => ("\u{e7f4}", "set.accent.system", "dark"),
         };
+        // Keep hover feedback inside this title bar. No deferred tooltip
+        // entity can outlive the palette or panel it was hovering over.
+        let room = right - 32. - if skin::mac() { 320. } else { 268. };
+        let mode = L::t(key);
         let control = at(right - 32., 5., 32., 30.)
+            .group("appearance")
+            .when(room > 40., |d| {
+                d.child(txt(-room, 15., room - 6., mode, 11., SUB)
+                    .justify_end().opacity(0.)
+                    .group_hover("appearance", |s| s.opacity(1.)))
+            })
             .rounded(px(7.))
             .hover(|v| v.bg(rgb(TINT)))
             .child(icon(16., 15., glyph, 14., SUB));
@@ -385,12 +395,6 @@ impl Ui {
                     ));
                 }
                 cx.refresh_windows();
-            })
-            .tooltip(move |_, cx| {
-                cx.new(|_| {
-                    plugin_views::BarTip(format!("{} · {}", L::t("nav.appearance"), L::t(key)))
-                })
-                .into()
             }),
         )
     }

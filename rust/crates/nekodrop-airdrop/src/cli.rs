@@ -157,6 +157,29 @@ fn find_link(loopback: bool, alias: &str) -> Option<(u32, Ipv6Addr)> {
     Some((idx, addr))
 }
 
+// During a hot address rotation Windows can return no link-local address for
+// a single poll. Do not send a goodbye or close an /Ask on that one sample.
+// A real index/address change is still handled immediately.
+type Link = (u32, Ipv6Addr);
+fn observed_link(current: Option<Link>, found: Option<Link>, missing: &mut bool) -> Option<Link> {
+    let first_miss = found.is_none() && !*missing;
+    *missing = found.is_none();
+    if first_miss { current } else { found }
+}
+
+#[test]
+fn single_missing_poll_does_not_drop_a_live_receiver() {
+    let a = Some((2, Ipv6Addr::LOCALHOST));
+    let b = Some((3, Ipv6Addr::LOCALHOST));
+    let mut missing = false;
+    assert_eq!(observed_link(None, a, &mut missing), a);
+    assert_eq!(observed_link(a, None, &mut missing), a);
+    assert_eq!(observed_link(a, b, &mut missing), b);
+    assert_eq!(observed_link(b, None, &mut missing), b);
+    assert_eq!(observed_link(b, None, &mut missing), None);
+    assert_eq!(observed_link(None, b, &mut missing), b);
+}
+
 fn apply_set(cmd: &Map<String, Value>, settings: &Settings, events: &Events) {
     let mut refused = Map::new();
     let pub_val = {
@@ -304,11 +327,12 @@ async fn run_async(raw_args: Vec<String>) -> ExitCode {
         tokio::spawn(async move {
             let mut current: Option<(u32, Ipv6Addr)> = None;
             let mut next_bind = Instant::now();
+            let mut missing = false;
             loop {
                 if *stop_rx.borrow() {
                     break;
                 }
-                let found = find_link(loopback, &iface);
+                let found = observed_link(current, find_link(loopback, &iface), &mut missing);
                 if let (Some((idx, addr)), Some((cur_idx, _))) = (found, current) {
                     if idx == cur_idx && found != current {
                         looking.lock().await.local_address_changed(addr);

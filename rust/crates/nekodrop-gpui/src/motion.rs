@@ -207,6 +207,7 @@ pub struct Scene {
     mode: Option<usize>,
     switched: Option<Instant>,
     listening: Option<Instant>,
+    pub tick_pending: bool,
 }
 impl Scene {
     pub fn sample(
@@ -229,21 +230,18 @@ impl Scene {
         } else {
             self.listening.get_or_insert(now);
         }
-        (fade, self.listening.map(age).filter(|t| *t < SWEEP_END))
+        (fade, self.listening.map(age))
     }
 }
-// One pair of discovery waves. A stationary radar must not be a render loop.
-const SWEEP_END: f32 = 4.2;
 pub fn breath(t: f32) -> f32 {
     (1. - (std::f32::consts::TAU * t / 3.6).cos()) * 0.5
 }
-pub fn ripple(t: f32, index: usize) -> Option<(f32, f32)> {
-    let age = t - 1.4 * index as f32;
-    if !(0.0..2.8).contains(&age) {
-        return None;
-    }
-    let remaining = (1. - age / 2.8).powi(3);
-    Some((1. - 0.74 * remaining, 0.26 * remaining))
+pub fn wash_radius(t: f32) -> f32 {
+    28. + 10. * breath(t)
+}
+// A single pulse travels along the existing guides. No extra circles.
+pub fn ripple(t: f32, fraction: f32) -> f32 {
+    breath(t - 0.45 - fraction * 0.9).powi(2)
 }
 pub fn peer_pop(t: f32) -> f32 {
     1. + 0.1
@@ -258,11 +256,17 @@ mod timing {
     use super::*;
     #[test]
     fn wpf_keyframes() {
-        assert!(ripple(1.399, 1).is_none());
-        assert_eq!(ripple(1.4, 1), ripple(0., 0));
-        assert_eq!(ripple(2.8, 0), None);
-        let (r, a) = ripple(1.4, 0).unwrap();
-        assert!((r - 0.9075).abs() < 1e-5 && (a - 0.0325).abs() < 1e-5);
+        for t in [0., 1.3, 4.2, 7.1, 24.8] {
+            let a = ripple(t, 0.);
+            assert!((0.0..=1.).contains(&a));
+            assert!((ripple(t + 3.6, 0.) - a).abs() < 1e-5);
+        }
+        assert!(ripple(2.25, 0.) > ripple(2.25, 1.));
+        assert!(ripple(3.15, 0.) < ripple(3.15, 1.));
+        for cycle in [0., 3.6, 7.2, 36.] {
+            assert!((wash_radius(cycle) - 28.).abs() < 0.001);
+            assert!((wash_radius(cycle + 1.8) - 38.).abs() < 0.001);
+        }
         assert_eq!([breath(0.), breath(1.8), breath(3.6)], [0., 1., 0.]);
         assert_eq!(
             [peer_pop(0.), peer_pop(0.14), peer_pop(0.46)],
@@ -271,12 +275,12 @@ mod timing {
         assert_eq!([pop(0.), pop(0.16), pop(0.42)], [0., 1., 0.]);
     }
     #[test]
-    fn idle_radar_stops_and_new_session_restarts() {
+    fn foreground_radar_loops_and_paused_session_restarts() {
         let mut scene = Scene::default();
         let start = Instant::now();
         assert_eq!(scene.sample(start, 0, true, false).1, Some(0.));
         let later = start + std::time::Duration::from_secs(5);
-        assert_eq!(scene.sample(later, 0, true, false).1, None);
+        assert_eq!(scene.sample(later, 0, true, false).1, Some(5.));
         assert_eq!(scene.sample(later, 0, false, false).1, None);
         assert_eq!(scene.sample(later, 0, true, false).1, Some(0.));
         assert_eq!(scene.sample(later, 0, true, true).1, None);
@@ -505,6 +509,17 @@ fn native_idle_and_feedback() {
         cx.spawn(async move |cx| {
             let timer = cx.background_executor().clone();
             timer.timer(Duration::from_millis(5100)).await;
+            let count = window.read_with(cx, |s, _| s.render_count).unwrap();
+            timer.timer(Duration::from_millis(550)).await;
+            let active = window.read_with(cx, |s, _| s.render_count).unwrap();
+            println!("42% transfer renders: {} in 550ms", active - count);
+            assert!(active - count >= 3);
+            window.update(cx, |s, _, cx| {
+                s.state.devices[1]["busy"] = false.into();
+                s.offline = true; // neither listening nor transferring
+                cx.notify();
+            }).unwrap();
+            timer.timer(Duration::from_millis(350)).await;
             let count = window.read_with(cx, |s, _| s.render_count).unwrap();
             timer.timer(Duration::from_millis(550)).await;
             let idle = window.read_with(cx, |s, _| s.render_count).unwrap();

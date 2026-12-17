@@ -958,9 +958,49 @@ mod tests {
                 | RadioOptions::STATION_WIFI6
         );
 
+        // BE201 on Arrow Lake-H (8086:7740, subsystem 00E4, #347): same launch as A840's BE201.
+        let be201_arl = match_active(r"PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1").unwrap();
+        assert_eq!(be201_arl.family_name, "BE201 (experimental)");
+        assert_eq!(be201_arl.device_id, "7740");
+        assert_eq!(supported_options(&be201_arl), supported_options(&be201));
+        assert_launch(
+            &plan(be201_arl.clone(), 6, "", None, true, false, false, false, false, false),
+            "nekodrop-radio.exe",
+            &["6", "--width", "20"],
+        );
+        let arl_all = plan(
+            be201_arl.clone(),
+            149,
+            "JP",
+            Some(r"C:\run\sta.conf"),
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+        );
+        assert_eq!(arl_all.args, be201_all.args);
+        assert_eq!(arl_all.awdl_he80_override, be201_all.awdl_he80_override);
+
         // AX211 sharing A840 has full Intel options like 7740
         let bz7740 = match_active(r"PCI\VEN_8086&DEV_7740").unwrap();
         assert_eq!(supported_options(&ax211_bz_profile()), supported_options(&bz7740));
+        // The AX203 on 7740 keeps its own capabilities and launch, not the BE201's.
+        assert_ne!(supported_options(&bz7740), supported_options(&be201_arl));
+        let ax203_all = plan(
+            bz7740.clone(),
+            149,
+            "JP",
+            Some(r"C:\run\sta.conf"),
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+        );
+        assert_ne!(ax203_all.args, arl_all.args);
 
         // BE200 (8086:272B): --tx-window 64, --aggregate, --bz-block-ack, --family be200,
         // never --he80 (asked for or not).

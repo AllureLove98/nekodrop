@@ -309,6 +309,7 @@ impl Looking {
     }
 
     pub fn repulse_beacon(&self, reason: Option<&str>) -> bool {
+        if self.incoming.busy() { return false; }
         let now = Instant::now();
         let (beacon, label) = {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -522,7 +523,7 @@ async fn run_looking(
         let fixed_peers = fixed_peers.into_iter().map(|(k, (a, p))| (k, (a, p, Instant::now()))).collect();
         events.say("looking", serde_json::json!({"on": true, "beacon": false, "why": "test receivers"}));
         loop {
-            reconcile(&fixed_peers, incoming.receiving_for().is_some(), scope, &stop_rx, &events, &tls, &inner);
+            reconcile(&fixed_peers, &incoming, scope, &stop_rx, &events, &tls, &inner);
             tokio::select! {
                 _ = tokio::time::sleep(QUERY_PERIOD) => {}
                 _ = stop_rx.changed() => break,
@@ -533,14 +534,9 @@ async fn run_looking(
 
     let own = netif::link_local_address(scope);
     inner.lock().unwrap_or_else(|e| e.into_inner()).own = own;
-    let mut browser = match Browser::new(SERVICE_TYPE, scope, own) {
-        Ok(b) => b,
-        Err(e) => {
-            log::warn!("cannot look for receivers: {e}");
-            events.say("looking", serde_json::json!({"on": false, "why": e.to_string()}));
-            return;
-        }
-    };
+    let Some(mut browser) = crate::mdns::open_when_ready(&mut stop_rx, || {
+        Browser::new(SERVICE_TYPE, scope, own)
+    }).await else { return };
 
     let beacon = tokio::task::block_in_place(|| Arc::new(Beacon::acquire(true)));
     let beacon_on = beacon.on;
@@ -580,10 +576,12 @@ async fn run_looking(
                 .map(|(a, (heard, p))| (a.to_string(), (a, p, heard)))
                 .collect()
         };
-        reconcile(&located, incoming.receiving_for().is_some(), scope, &stop_rx, &events, &tls, &inner);
+        reconcile(&located, &incoming, scope, &stop_rx, &events, &tls, &inner);
         yield_beacon(&inner, &incoming);
-        repulse_pending(&inner);
-        wake_again_unanswered(&inner);
+        if !incoming.busy() {
+            repulse_pending(&inner);
+            wake_again_unanswered(&inner);
+        }
     }
 
     let was_held = inner.lock().unwrap_or_else(|e| e.into_inner()).beacon_held;
@@ -602,7 +600,7 @@ async fn run_looking(
 
 fn reconcile(
     located: &HashMap<String, (Ipv6Addr, u16, Instant)>,
-    receiving: bool,
+    incoming: &Arc<Incoming>,
     scope: u32,
     stop_rx: &watch::Receiver<bool>,
     events: &Arc<Events>,
@@ -610,6 +608,7 @@ fn reconcile(
     inner: &Arc<Mutex<Inner>>,
 ) {
     let now = Instant::now();
+    let receiving = incoming.busy();
     let (gone, probes, shy) = {
         let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
         g.hold_until.retain(|_, &mut t| now < t);
@@ -674,8 +673,9 @@ fn reconcile(
         let tls = tls.clone();
         let inner = inner.clone();
         let stop = stop_rx.clone();
+        let incoming = incoming.clone();
         tokio::spawn(async move {
-            probe_peer(key, target_id, addr, port, scope, stop, events, tls, inner).await;
+            probe_peer(key, target_id, addr, port, scope, stop, events, tls, inner, incoming).await;
         });
     }
 }
@@ -719,6 +719,7 @@ async fn probe_peer(
     events: Arc<Events>,
     tls: Arc<ClientConfig>,
     inner: Arc<Mutex<Inner>>,
+    incoming: Arc<Incoming>,
 ) {
     // iOS sharingd often drops the first /Discover right after a BLE wake and
     // answers a second TLS connection within ~100 ms (patch-engine.py: fast
@@ -743,7 +744,7 @@ async fn probe_peer(
                 _ = stop.wait_for(|s| *s) => true,
             };
             addr_gen = gen_of(&inner);
-            if !stopped {
+            if !stopped && !incoming.busy() {
                 res = sender::receiver_identity(address, port, scope, tls).await;
             }
         }
@@ -763,7 +764,7 @@ async fn probe_peer(
             (None, false, refused)
         }
     };
-    if should_repulse {
+    if should_repulse && !incoming.busy() {
         let b = inner.lock().unwrap_or_else(|e| e.into_inner()).beacon.clone();
         if let Some(b) = b.filter(|b| b.on) {
             let allow = {

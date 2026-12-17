@@ -153,7 +153,7 @@ async fn drive(
     host: NativeHost,
     rx: mpsc::Receiver<E>,
 ) {
-    let mut visible = true;
+    let mut visible = false;
     let mut looking = false;
     let mut prompt=None;
     let mut foreground = false;
@@ -319,7 +319,7 @@ async fn drive(
                     }
                     cx.activate(true)
                 }
-                let now = cx
+                let now = crate::finder::is_open(cx) || cx
                     .windows()
                     .iter()
                     .filter_map(|h| h.downcast::<Ui>())
