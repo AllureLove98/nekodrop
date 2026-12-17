@@ -12,11 +12,15 @@
 # build\downloads already holds.
 # -ClientBackend wpf is only for Phase 4 rollback. Never publish its output as Rust.
 param([switch]$Offline, [switch]$BundleFirmware, [string]$TapVersion = '9.24.7-I601',
-      [ValidateSet('rust','wpf')][string]$ClientBackend = 'rust')
+      [ValidateSet('rust','wpf')][string]$ClientBackend = 'rust', [switch]$CiRust)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\toolchain.ps1"
 $repo = Split-Path $PSScriptRoot -Parent
 $wpf = $ClientBackend -eq 'wpf'
+# Only the workflow may supply binaries from its parallel prerequisite jobs.
+if ($CiRust -and ($wpf -or $env:GITHUB_ACTIONS -ne 'true' -or !$env:GITHUB_RUN_ID)) {
+  throw '-CiRust requires a GitHub Actions native build'
+}
 $stageName = if ($wpf) { 'stage-wpf' } else { 'stage' }
 $stage = Join-Path "$repo\build" $stageName
 if ($wpf -and -not (Test-Path -LiteralPath "$repo\app\client\NekoDrop.csproj" -PathType Leaf)) {
@@ -86,44 +90,17 @@ New-Item -ItemType Directory -Force "$stage\awdl" | Out-Null
 Copy-Item "$repo\third_party\winawdl\build\awdl\awdld.exe", "$repo\third_party\winawdl\deps\wintun\wintun.dll" "$stage\awdl\"
 
 'apple id sign-in (Contacts Only)'
-# WirDrop's appleid.exe (64-bit) and appleid-anisette.exe (32-bit, it loads iCloud's
-# own AOSKit): the client runs them to sign in to an Apple ID and keep the AirDrop
-# certificate fresh. Needs Rust; without it the setting stays off (Everyone only).
 $wd = "$repo\third_party\WirDrop"
-if ((Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$wd\Cargo.toml")) {
-  & python -I "$PSScriptRoot\patch-appleid.py" $wd
-  if ($LASTEXITCODE -ne 0) { throw 'appleid patch failed' }
-  Push-Location $wd
-  try {
-    cargo test --release --locked -q -p wirdrop-appleid aidc::tests::classifies_certificate_connection_failure
-    if ($LASTEXITCODE -ne 0) { throw 'appleid certificate transport test failed' }
-    cargo test --release --locked -q -p wirdrop-appleid contacts::tests::names_the_mainland_partition
-    if ($LASTEXITCODE -ne 0) { throw 'appleid mainland contacts test failed' }
-    cargo build --release --locked -q -p wirdrop-appleid
-    if ($LASTEXITCODE -ne 0) { throw 'appleid build failed' }
-    cargo build --release --locked -q -p wirdrop-appleid-anisette --target i686-pc-windows-msvc
-    if ($LASTEXITCODE -ne 0) { throw 'appleid-anisette build failed' }
-  } finally { Pop-Location }
-  New-Item -ItemType Directory -Force "$stage\appleid" | Out-Null
-  Copy-Item "$wd\target\release\appleid.exe", "$wd\target\i686-pc-windows-msvc\release\appleid-anisette.exe", "$wd\LICENSE" "$stage\appleid\"
-  # Optional Apple ID Plus helper: same pinned WirDrop source, WebView2 FIDO,
-  # standard SMS/device-code fallback and the Windows iCloud 15 client profile;
-  # installed but off by default.
-  $plus = "$repo\build\appleid-plus"
-  if (Test-Path $plus) { Remove-Item -Recurse -Force $plus }
-  & python -I "$PSScriptRoot\prepare-appleid-plus.py" $wd $plus
-  if ($LASTEXITCODE -ne 0) { throw 'appleid plus prepare failed' }
-  Push-Location $plus
-  try {
-    cargo test --release --ignore-rust-version -q --manifest-path "$plus\crates\appleid\Cargo.toml"
-    if ($LASTEXITCODE -ne 0) { throw 'appleid plus tests failed' }
-    cargo build --release --ignore-rust-version -q --manifest-path "$plus\crates\appleid\Cargo.toml"
-    if ($LASTEXITCODE -ne 0) { throw 'appleid plus build failed' }
-    cargo build --release --ignore-rust-version -q --manifest-path "$plus\crates\appleid-anisette\Cargo.toml" --target i686-pc-windows-msvc
-    if ($LASTEXITCODE -ne 0) { throw 'appleid plus anisette build failed' }
-  } finally { Pop-Location }
-  New-Item -ItemType Directory -Force "$stage\appleid-plus" | Out-Null
-  Copy-Item "$plus\crates\appleid\target\release\appleid-plus.exe", "$plus\crates\appleid-anisette\target\i686-pc-windows-msvc\release\appleid-anisette.exe", "$wd\LICENSE" "$stage\appleid-plus\"
+if ($CiRust) {
+  if (!(Test-Path -LiteralPath "$wd\Cargo.toml")) { throw 'Missing pinned WirDrop checkout' }
+  foreach ($variant in 'appleid','appleid-plus') {
+    $dest = New-Item -ItemType Directory -Force "$stage\$variant"
+    foreach ($file in "$variant.exe",'appleid-anisette.exe','LICENSE') {
+      Copy-Item -LiteralPath "$repo\build\ci-apple\$variant\$file" -Destination $dest.FullName
+    }
+  }
+} elseif ((Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$wd\Cargo.toml")) {
+  & "$PSScriptRoot\build-appleid.ps1" -Stage $stage
 } else { '  (no Rust or no third_party\WirDrop: Apple ID sign-in left out)' }
 
 'driver'
@@ -175,7 +152,7 @@ if ($wpf) {
   foreach ($component in 'nekodrop.exe','nekodrop.dll','nekodrop-plugin-host.exe','nekodrop-plugin-host.dll','PresentationFramework.dll','coreclr.dll') {
     if (!(Test-Path -LiteralPath "$stage\$component" -PathType Leaf)) { throw "Missing WPF rollback component: $component" }
   }
-} else {
+} elseif (!$CiRust) {
   'Typecheck and build reference UI for workspace tests (not packaged)'
   Push-Location "$repo\ui"
   try {
@@ -191,20 +168,7 @@ if ($wpf) {
 
 }
 'Rust service and protocol workers'
-$cargo = (Get-Command cargo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
-if (-not $cargo -and (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) { $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe" }
-if (-not $cargo) { throw 'cargo not found: Rust toolchain is required to build the Rust backend workspace' }
-Push-Location "$repo\rust"
-try {
-  $buildArgs = @('build','--release','--locked','--workspace')
-  if ($wpf) { $buildArgs += @('--exclude','nekodrop-desktop','--exclude','nekodrop-plugin-host') }
-  else {
-    $buildArgs = @('build','--release','--locked','-p','nekodrop-gpui','-p','nekodrop-engine',
-                   '-p','nekodrop-plugin-host','-p','nekodrop-huaweishare','-p','nekodrop-flclash-shim')
-  }
-  & $cargo @buildArgs
-  if ($LASTEXITCODE -ne 0) { throw 'Rust backend workspace build failed' }
-} finally { Pop-Location }
+if (!$CiRust) { & "$PSScriptRoot\build-rust-client.ps1" -Wpf:$wpf }
 if ($wpf) {
 Copy-Item "$repo\rust\target\release\nekodrop-airdrop.exe" "$stage\nekodrop-airdrop.exe" -Force
 Copy-Item "$repo\rust\target\release\nekodrop-flclash-link.exe" "$stage\nekodrop-flclash-link.exe" -Force
@@ -227,7 +191,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli self-test failed' }
 & "$stage\nekodrop-cli.exe" verify-manifests "$repo"
 if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli manifest verification failed' }
 } else {
-  $release = Join-Path $repo 'rust\target\release'
+  $release = if ($CiRust) { "$repo\build\ci-client" } else { "$repo\rust\target\release" }
   foreach ($binary in 'nekodrop-engine.exe','nekodrop-plugin-host.exe','nekodrop-huaweishare.exe') {
     Copy-Item -LiteralPath "$release\$binary" -Destination $stage -Force
   }
