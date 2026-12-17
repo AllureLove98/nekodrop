@@ -2,11 +2,20 @@
 
 > Release channels / 发布通道：
 > - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.3.4`**（首个稳定基线为 `v0.1.22`）。
-> - **Hourly（每时预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
+> - **Preview（预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
 
 ## Unreleased
+
+## v3.3.5 (Preview / 预览版)
+
+> 这是预览版，稳定版仍为 v3.3.4。/ This preview does not replace v3.3.4 Stable.
+
+### 账户 / Accounts
+
+- 新增可选的 Apple ID Plus（#541）。在「插件 → 账户」安装后，需在 Apple ID 设置中单独开启。安装本身不改变登录方式；关闭、卸载或模块清单不可用时使用普通登录。 / Apple ID Plus is optional. Install it under Plugins → Account, then enable it in Apple ID settings. Installing alone does not change sign-in. Disabling or removing it, or a missing or unreadable module list, selects standard sign-in.
+- 已离线核验模块切换，不代表所有安全密钥或账户均已实测。 / Module selection was tested offline, not with every security key or account.
 
 ### AirDrop
 
@@ -22,6 +31,8 @@
 
 - 根据可用空间调整雷达双环大小和间距，恢复 3.2.0 的呼吸节奏；侧栏提示改为在窗口内绘制，避免延迟创建悬浮提示（#542 相关）。 / Resize and space radar rings, restore the 3.2.0 breathing cycle and draw sidebar hints inline.
 - 仅有 Intel AC 3165 的电脑可以安装局域网共享功能，继续使用系统 Wi-Fi 驱动，不接管网卡、不启用 AirDrop（#494）。 / Allow LAN sharing on AC 3165 without taking over Wi-Fi or enabling AirDrop.
+
+---
 
 ## v3.3.4 (Stable / 稳定版)
 

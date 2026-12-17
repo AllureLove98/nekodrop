@@ -1045,6 +1045,7 @@ async fn run(
                         settings.preserve_timestamps,
                         settings.auto_copy_received_text,
                         settings.drag_float_window,
+                        modules.has(Modules::APPLE_ID_PLUS) && settings.apple_id_plus_on,
                     ];
                     s.version += 1;
                     *out.lock().unwrap() = s.clone();

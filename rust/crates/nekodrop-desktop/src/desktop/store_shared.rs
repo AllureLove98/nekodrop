@@ -300,9 +300,11 @@ impl Desktop {
                 }
                 drop(change);
                 if let (Some(before), Some(after)) = (before_plus, plus_after) {
+                    // Adding an account helper does not consent to using it.
+                    // Clear stale consent on removal and on a fresh installation.
                     if before != after {
                         self.core
-                            .update_settings(&json!({ "AppleIdPlusOn": after }))
+                            .update_settings(&json!({ "AppleIdPlusOn": false }))
                             .map_err(err)?;
                     }
                 }

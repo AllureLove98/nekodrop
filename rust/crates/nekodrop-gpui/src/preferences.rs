@@ -4,7 +4,8 @@ use nekodrop_core::l10n::L;
 use nekodrop_core::relay::{Relay, RelayEnd, RelayRule};
 use nekodrop_core::settings::Settings;
 use serde_json::json;
-const KEYS: [&str; 14] = [
+pub(super) const PLUS_OPTION: usize = 14;
+const KEYS: [&str; PLUS_OPTION + 1] = [
     "Discoverable",
     "LocalSendOn",
     "QuickShareOn",
@@ -19,6 +20,7 @@ const KEYS: [&str; 14] = [
     "PreserveTimestamps",
     "AutoCopyReceivedText",
     "DragFloatWindow",
+    "AppleIdPlusOn",
 ];
 /// Wrapped-text height estimate for the GPUI `Div` rows: CJK glyphs are about
 /// one em wide, Latin about 0.55 em. Used to grow fixed description boxes when
