@@ -119,7 +119,7 @@ Intel AX211（`v2.4.1+`，AX210 家族 A-MPDU 聚合修复后）电脑 → iPhon
 | **Intel** | `iwxradio` | AX200 · AX210 · AX203（Arrow Lake） · AX411 / Killer AX1690 · 9560 · 9462 | 同时连 Wi-Fi / 按需 | <img src="docs/badges/tier-platinum.png" alt="Platinum" height="24"> |
 | **Intel** | `iwxradio` | AX201 少见 SoF/HR2 变体（[说明](docs/AX201-SOF.md)，`7AF0` + `SUBSYS_00748086`） | 同时连 Wi-Fi / 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>149 信道自动用 20 MHz</sub> |
 | **Intel** | `iwxradio` | AX211（Meteor Lake CNVi，`8086:7E40`，Ma） | 同时连 Wi-Fi / 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>单机已测，异信道降速</sub> |
-| **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时联网（实验性）/ 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>并发大文件卡住、重连重启固件</sub> |
+| **Intel** | `iwxradio` | BE201（Wi-Fi 7，CNVi，`8086:A840`，`8086:7740` 子系统 `00E0`–`00EC`） | 同时联网（实验性）/ 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>并发大文件卡住、重连重启固件</sub> |
 | **Intel** | `iwxradio` | BE200（Wi-Fi 7，MLD，`8086:272B`） | 同时连 Wi-Fi（实验性）/ 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>跨信道并发接收峰值 25.8 MB/s，Wi-Fi 不掉线；A-MPDU 发送约 32 MB/s</sub> |
 | **Intel** | `iwxradio` | AX211（Panther Lake，Sc CNVi，`8086:E440` 子系统 `0094`，GF 射频） | 同时连 Wi-Fi / 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>单机已测双向，暂无测速记录</sub> |
 | **Intel** | `iwxradio` | BE211（Wi-Fi 7，Panther Lake，Sc CNVi，`8086:E440`，WH 射频） | 同时连 Wi-Fi（实验性）/ 按需 | <img src="docs/badges/tier-silver.png" alt="Silver" height="24"><br><sub>发送峰值 24.6 MB/s，持续 18 MB/s 以上；接收 23.8 MB/s</sub> |

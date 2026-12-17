@@ -233,9 +233,11 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       c.known = true;
       return c;
     }
-    /* 8086:A840 carries BE201 (FM) or, on subsystems 0090-009C, AX211 (GF,
-     * #383). The GF radio takes the same path as on 8086:7740 below. */
-    if (device == 0xA840 && !(gf && mac == 0x46)) { /* BE201: Bz (0x46) or Bz_W (0x4B) with FM */
+    /* 8086:A840 and 8086:7740 both carry BE201 (FM) or, on subsystems 0090-009C,
+     * AX211 (GF, #383). The GF radio takes the same path as on 8086:7740 below.
+     * The Arrow Lake-H CNVi slot (8086:7740) reads an FM radio on BE201 modules
+     * too (#347): same firmware, PNVM-less package and late listener as A840. */
+    if ((device == 0xA840 || (device == 0x7740 && fm)) && !(gf && mac == 0x46)) { /* BE201: Bz (0x46) or Bz_W (0x4B) with FM */
       if (mac != 0x46 && mac != 0x4B) {
         c.why = "a non-Bz MAC (" + std::to_string(mac) + ") on a Bz device ID";
         return c;
@@ -269,7 +271,8 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       return c;
     }
     if (!hr) {
-      c.why = "Bz with RF type " + std::to_string(rf) + ", only the HR (AX203) and GF (AX211) radios are ported";
+      c.why = "Bz with RF type " + std::to_string(rf) +
+              ", only the HR (AX203), GF (AX211) and FM (BE201) radios are ported";
       return c;
     }
     /* Intel's Bz firmware for the HR radio. The file's "100" is the packaging
