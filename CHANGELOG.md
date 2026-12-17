@@ -10,54 +10,56 @@
 
 ## v3.3.3 (Preview / 预览版)
 
-### AirDrop 收发与设备发现
+> **v3.3 全新 Rust + GPUI 原生客户端（预览版）**：整套前端从 C# WPF 重写为 **Rust + GPUI**（零 .NET、零 WebView2），安装包从约 **78 MB 缩减至 19 MB**，支持 Windows Fluent 磨砂/云母材质、一体化可折叠侧栏与富媒体系统通知。覆盖安装保留全部设置、账号、历史与插件；稳定版通道仍保留 `v3.2.0`。 / **v3.3 Brand-new Rust + GPUI native client (Preview)**: rewritten from C# WPF (zero .NET, zero WebView2), installer shrunk from **~78 MB to 19 MB**, with native Fluent materials, unified expandable sidebar, and rich notifications. Installs in place while preserving all settings, accounts, history, and plugins; Stable stays on `v3.2.0`.
 
-- 后台启动时按接收设置监听，不再先发起一次搜索。打开首页或 Finder 才开始查找设备；关窗后保留 90 秒，收发期间不打断。回到空雷达时重新唤醒附近设备。
-- 修复 iPhone 重新出现后，接收请求挂到旧的灰色卡片、同一台手机显示两次的问题。接收确认、进度与发送目标分开维护，旧目标不能用于发送。
-- 从收到请求到上传结束，暂停新的后台探测和额外的蓝牙唤醒。修复确认时断线、链接附带文件和引擎重启后接收状态不消失的问题。发送成功和取消提示会自动收起。
-- 热切换地址时，单次读不到 awdl0 不再立即中断连接。首次加入 mDNS 失败会自动重试，不必重启客户端。
-- 合入 #539：兼容只回单播的设备，同进程的广播和浏览监听共享应答。保留组播回退，临时端口异常不再清空设备列表。
+### AirDrop 收发与设备发现 / AirDrop Discovery & Transfers
 
-### 网卡与诊断
+- **按需搜索，收发不打断**：后台启动时仅按接收设置监听，不再主动发起搜索；打开首页或访达视图才开始查找设备，关窗后保留 90 秒且不打断进行中的收发；回到空雷达时重新唤醒附近设备。 / *On-demand discovery: passive listen on startup until Home or Finder opens, stays warm 90 s after closing without interrupting active transfers, and re-wakes peers on an empty radar.*
+- **修复设备重连状态错乱**：修复 iPhone 重新出现后，接收请求误挂到旧灰色卡片或同一台手机显示两次的问题；接收确认、进度与发送目标独立维护，旧目标不能用于发送。 / *Fixed stale/duplicate device cards on reconnect; receive confirmation/progress is isolated from outbound send targets.*
+- **更稳的传输过程**：从收到请求到上传结束暂停后台探测与额外蓝牙唤醒；修复确认时断线、链接附带文件与引擎重启后接收状态残留的问题；发送成功与取消提示自动收起。 / *Pauses extra background probes and BLE wakes during active transfers; fixes mid-accept disconnects, link attachments, and stuck states after engine restarts; auto-dismisses sent/cancelled prompts.*
+- **网络切换与 mDNS 韧性**：热切换地址时单次读不到 `awdl0` 不再立即断连；首次加入 mDNS 失败自动重试，无需重启客户端。 / *Transient `awdl0` read misses during address hot-switching no longer drop connections; initial mDNS join failures retry automatically.*
+- **兼容单播 mDNS 应答**（[#539](https://github.com/zheznanohana/nekodrop/pull/539)，感谢 [@J1mmyLau](https://github.com/J1mmyLau)）：兼容只回单播 QU 的设备，同进程广播和浏览监听共享应答并保留组播回退，临时端口异常不再清空设备列表。 / *Unicast QU mDNS support (#539, thanks @J1mmyLau) with multicast fallback and resilience against transient port errors.*
 
-- 合入 #540：实验支持 Arrow Lake 平台 8086:7740 的 Intel BE201（FM），按子系统区分同编号的 AX203、AX211。补齐按需固件、安装识别和诊断报告。作者已验证无线电启动与 Wi-Fi 连接，实机 AirDrop 传输仍待反馈。
+### 网卡与诊断 / Wi-Fi Cards & Diagnostics
+
+- **实验性支持 Arrow Lake 平台 Intel BE201 (FM)**（[#540](https://github.com/zheznanohana/nekodrop/pull/540)，感谢 [@nyako-cake](https://github.com/nyako-cake)）：支持 `8086:7740` 上的 BE201（FM），按子系统 ID 区分同编号的 AX203 / AX211，补齐按需固件、安装识别与诊断报告（作者已验证无线电启动与 Wi-Fi 连接，实机 AirDrop 传输欢迎反馈）。 / *Experimental Intel BE201 (FM) on Arrow Lake `8086:7740` (#540, thanks @nyako-cake), distinguished from AX203/AX211 by subsystem ID, with on-demand firmware, installer detection, and diagnostics.*
 
 ## v3.3.2 (Preview / 预览版)
 
-### 首页与侧栏
+> 打磨全新 **Rust + GPUI** 原生前端：首页与设置合二为一、接入顺滑过渡动效，新增深浅色一键切换与卡片圆角实时调节。 / *Polishes the new **Rust + GPUI** frontend with a unified Home & Settings sidebar window, smooth transitions, instant light/dark/system cycling, and live card corner-radius controls.*
 
-- 首页和设置共用一个窗口。点左侧图标展开对应页面，点「首页」收回。靠右时向左展开，靠左时向右展开，避开任务栏；收回时同步缩小窗口和毛玻璃背景。
-- 左上角的 ☰ 可隐藏或展开侧栏。收起时只减去侧栏宽度，不拉伸卡片。首页和设置分别记住宽度，共用最后调整的高度。
-- 收发状态改成下拉入口，Wi-Fi 和「关于与更新」移到左下。Wi-Fi 在当前窗口打开。首页保留待发文件、设备和最近记录，切换分类时保留设置草稿。
-- 雷达、列表和网格按设备数量调整高度。雷达恢复同心圆，轨道和波纹避开设备名与状态文字。接收进度环显示在发送方头像上，移除重复的顶部进度条，给速度文字和本机图标留出间距。
-- 展开和收回时，首页和设置按各自宽度滑动，不再逐帧重建绘制缓冲区或淡出整页。侧栏选中条、菜单图标、开关和视图切换增加过渡。连续切换从当前位置继续，尊重 Windows 动画设置，空闲时停止雷达动画。
+### 首页与一体化侧栏 / Unified Home & Sidebar
 
-### 外观与设置
+- **首页与设置合一**：点击左侧图标展开对应设置页，点「首页」收回；靠右向左展开、靠左向右展开并避开任务栏，收回时同步缩小窗口与毛玻璃背景。 / *Home and Settings share one expandable window opening away from the screen edge and taskbar, shrinking the window and backdrop cleanly on collapse.*
+- **可折叠侧栏与窗口记忆**：左上角 `☰` 可隐藏/展开侧栏（收起只减侧栏宽度、不拉伸卡片）；首页与设置分别记住各自宽度、共用最后调整的高度。 / *Collapsible sidebar (`☰`) without stretching cards; Home and Settings remember independent widths while sharing height.*
+- **导航与状态保留**：收发状态改成下拉入口，Wi-Fi 和「关于与更新」移到左下并在当前窗口打开；首页保留待发文件、设备和最近记录，切换分类保留设置草稿。 / *Status moved to a dropdown, Wi-Fi and About/Updates moved to the lower-left (opening in-window), preserving staged files, devices, history, and setting drafts.*
+- **雷达与过渡动效**：雷达恢复同心圆且轨道/波纹避开文字；接收进度环显示在发送方头像上并移除重复顶部进度条；展开/收回、侧栏选中条、开关与视图切换加入平滑过渡，尊重 Windows 动画设置，空闲时停止雷达动画。 / *Concentric radar rings with text-aware layout, avatar progress rings, and smooth panel/sidebar/switch transitions respecting Windows animation settings.*
 
-- 点右上角图标，在跟随系统、深色和浅色间循环切换，选择会保存。固定明暗的主题仍使用自己的配色。
-- 接收目录和「打开文件夹」集中到「常规」，首页腾出空间显示最近记录。
-- 常规新增卡片圆角调节，支持实时预览和重置。底部操作区融入面板，统一卡片、按钮、文字层级和数值排版。
-- 重组常规、网络与接收、账号、互传与中继、插件、商店、网卡和更新页面。按选项显示相关设置，长描述按实际文字宽度换行，精简中文提示，去掉插件卡片重复的安装状态和官方标记。
+### 外观与设置 / Appearance & Settings
+
+- **深浅色一键切换**：点右上角图标在跟随系统、深色与浅色间循环切换并保存（固定明暗主题仍使用自身配色）。 / *Top-right icon cycles System / Dark / Light mode and saves your preference.*
+- **卡片圆角调节与设置重组**：常规页新增卡片圆角实时调节与重置，接收目录与「打开文件夹」集中到常规页为首页腾出最近记录空间；重组所有设置分区并按选项显隐相关项，优化中文换行与插件卡片精简显示。 / *Live card corner-radius slider with reset, consolidated receive folder setting, contextual settings layout, cleaner text wrapping, and deduplicated plugin badges.*
 
 ## v3.3.1 (Preview / 预览版)
 
-### Fluent 窗口与交互
+> 为全新 **Rust + GPUI** 客户端恢复原生 Windows Fluent 磨砂/云母材质，大幅升级富媒体 Windows 通知，并优化 iPhone → 电脑接收链路。 / *Restores native Windows Fluent Mica/Acrylic backdrops in the **Rust + GPUI** client, upgrades rich Windows notifications, and optimizes iPhone → PC receive buffers.*
 
-- GPUI 首页和发送窗使用轻磨砂背景，设置、历史和 Wi-Fi 使用系统云母。把透明效果留在背景层，修正深色文字、卡片灰边和雷达区发暗。关闭系统透明效果、启用高对比度或不支持合成时使用实色。
-- 复用现有主题包的材质设置，支持 Mica、Mica Alt、Acrylic 和实色，无需更换主题包。漫画和墨色主题保留实色。
-- 优化接收气泡与本机图标的间距，居中网格操作，去掉重复发送状态；调整设置标签、分类开关和主题选择的留白，显示选中主题名称。
+### Fluent 窗口与交互 / Fluent Materials & Polish
 
-### Windows 通知
+- **原生磨砂与云母背景**：GPUI 首页与发送窗使用轻磨砂（Acrylic），设置、历史与 Wi-Fi 使用系统云母（Mica）；透明效果留在背景层，修正深色文字、卡片灰边与雷达区发暗；关闭系统透明、启用高对比度或不支持合成时退回实色。 / *Acrylic on Home/Send and system Mica on Settings/History/Wi-Fi; fixes dark text contrast and radar dimming with automatic solid fallback.*
+- **兼容现有主题包材质**：复用现有主题包的 Mica、Mica Alt、Acrylic 与实色配置，无需更换主题包；漫画和墨色主题保留实色。 / *Reuses existing theme pack material settings; manga and ink themes remain solid.*
+- **细节排版优化**：优化接收气泡与本机图标间距、居中网格操作、去掉重复发送状态，改进设置标签留白并显示当前选中主题名。 / *Refined bubble spacing, centered grid actions, removed duplicate send statuses, and improved settings spacing.*
 
-- 接收请求区分照片、视频、链接和文件，并显示发送方提供的预览。统一请求标识，修复重复弹窗、点击接受/始终接受/拒绝无效，以及请求过期后仍显示接收中的问题。
-- 收到照片时显示图片；视频优先使用 Windows 提取的封面，无法提取时回退到发送方缩略图或文字。单文件显示名称和大小，多文件显示数量，可复制整批或打开保存文件夹。
-- 修复 iPhone 分享的 .url 被当成普通文件的问题，也支持 .webloc。链接通知可直接打开或复制；B 站（含 b23.tv）和 YouTube 分享尝试联网获取标题、封面，超时或离线时保留链接和操作。通知操作支持客户端已运行和冷启动。
-- 补齐接收中断、发送成功、部分送达、失败、中继结果及复制反馈。收发窗口处于前台时避免重复提示；未答复的请求在窗口失焦后仍会提醒。
+### 富媒体 Windows 通知 / Rich Windows Notifications
 
-### iPhone → 电脑
+- **按内容类型展示预览**：接收请求区分照片、视频、链接与文件并展示发送方预览；统一请求标识，修复重复弹窗、点击接受/始终接受/拒绝无效及过期请求仍显示接收中的问题。 / *Type-aware transfer requests with sender previews; unified request IDs fixing duplicate toasts, broken actions, and stale expired states.*
+- **图片、视频封面 & 链接卡片**：收到照片直接出图，视频优先用 Windows 提取封面；修复 iPhone 分享 `.url` 被当成普通文件的问题并支持 `.webloc`；B 站（含 `b23.tv`）与 YouTube 分享尝试联网抓标题与封面（超时/离线保留链接和操作），通知操作支持冷启动与已运行状态。 / *Inline photo previews, Windows-extracted video covers, proper `.url` / `.webloc` handling with Bilibili (`b23.tv`) & YouTube metadata fetching, and warm/cold-start click actions.*
+- **完整传输结果反馈**：补齐接收中断、发送成功、部分送达、失败、中继结果及复制反馈；收发窗口处于前台时避免重复提示，未答复请求在失焦后仍会提醒。 / *Full status notifications for interruptions, partial deliveries, failures, relay results, and clipboard copies.*
 
-- AirDrop 复用接收缓冲区，避免每次短读都清零 256 KiB，并移除正常读包时反复分配的超时说明。最后一笔传输结束后恢复按需模式的快速释放。
-- airdrop-speed.log 新增 RX 接收、收尾、应答分段计时和吞吐，不写入文件名、链接或设备名。实机速度仍受网卡、信道和设备影响。
+### iPhone → 电脑 / iPhone → PC
+
+- **接收缓冲区复用**：AirDrop 复用接收缓冲区，避免每次短读清零 256 KiB 并减少热路径分配；最后一笔传输结束后恢复按需模式快速释放。 / *Reuses AirDrop receive buffers to avoid per-read 256 KiB zeroing and hot-path allocations; restores fast on-demand release.*
+- **分段耗时诊断**：`airdrop-speed.log` 新增 RX 接收、收尾、应答分段计时与吞吐，不写入文件名、链接或设备名。 / *Adds redacted RX phase timings and throughput breakdown to `airdrop-speed.log`.*
 
 ---
 
