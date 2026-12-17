@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Complete 39-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
+//! Complete 40-profile PCIe/USB Wi-Fi hardware catalog matching `app/service/CardCatalog.cs`
 //! (v2.9.8), plus strict PnP hardware/instance ID parsing, subsystem classification,
 //! manual model overrides, vendor driver matching, and dynamic NPP-Radio v1 plugin profiles.
 

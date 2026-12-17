@@ -13,6 +13,15 @@
 - **新增 Realtek RTL8821CU（USB，实验性）支持**（RTL8821CU 拉起修正来自 DropBridge）：`nekodrop-radio-rtl.exe --usb 0bda:c820`；服务、安装器与 WinUSB 驱动包识别 `0BDA:C820` 的 `MI_02` 无线功能，仅按需接管；5 GHz 40 MHz（HT MCS7/40）、2.4 GHz 20 MHz，单空间流。**当前局限**：实测约 1.5–2.9 MB/s，速率仍不高；使用前必须禁用内置 `MI_00` 蓝牙（启用后 radio 会停在 `polling FW boot`），PC→iPhone 的发现与按需唤醒需另配支持 BLE 外设角色的外部蓝牙适配器。 / **Experimental Realtek RTL8821CU (USB) support** (RTL8821CU bring-up fixes from DropBridge): `nekodrop-radio-rtl.exe --usb 0bda:c820`; the service, installer and WinUSB package recognize the `MI_02` WLAN function of `0BDA:C820`, on-demand only; 40 MHz HT MCS7/40 on 5 GHz, 20 MHz on 2.4 GHz, one spatial stream. **Current limitations**: about 1.5–2.9 MB/s measured, still modest; disable the built-in `MI_00` Bluetooth before use (enabling it stalls the radio at `polling FW boot`), and AirDrop discovery and on-demand wake for PC→iPhone require a separate external BLE adapter with the LE peripheral role.
 - MediaTek MT7921（RZ608）：AWDL 数据帧改用 QoS 格式发送（单播 TID 0、组播 TID 6），与苹果设备一致。iPadOS 26.4（Apple N1）会丢弃普通数据帧，此前 iPad 看不到电脑，电脑也连不上 iPad。MT7922 / MT7920 的组播同样改为 QoS。 / MediaTek MT7921 (RZ608) sends AWDL data as QoS Data (unicast TID 0, multicast TID 6), as Apple devices do. iPadOS 26.4 on Apple N1 drops plain Data, so iPads could not see the PC and the PC could not reach them. Multicast on MT7922 / MT7920 is QoS Data too.
 - 修复传到一半卡住、随后手机看不到电脑的问题：awdld 以前在 2 秒没收到某台设备的 Action 帧后就把它移出对端表，在它下一个 MIF 之前，双向的数据帧全被丢弃。iPhone、iPad 传输中常有 2–9 秒没有被我们收到的 Action 帧，但数据还在发，于是 TCP 卡住，黑洞看门狗接着换 AWDL 地址，电脑从分享列表里消失。现在对端在最后一个 Action 或 Data 帧之后保留 10 秒，选举仍只跟随 2 秒内听到的设备。只在 MT7921 上实测。 / Fix transfers that stall and the PC then dropping out of the share sheet: awdld removed a peer 2 s after its last Action frame and dropped every frame to and from it until its next MIF. iPhones and iPads often send no Action frame we hear for 2-9 s mid-transfer while still sending Data, so TCP stalled, the black-hole watchdog then rotated the AWDL address and the PC vanished from the sheet. A peer now stays 10 s after its last Action or Data frame; the election still follows only peers heard in the last 2 s. Tested on MT7921 only.
+- 传输时降低主动查询频率，仍持续监听新设备。发送合并分块写入，接收复用压缩块解码器。 / Reduce active queries during transfers without pausing discovery. Coalesce upload chunk writes and reuse the block decoder.
+- MT7920：仅对该型号调整发送队列深度及接收端 Block Ack 恢复逻辑（#536）。 / Scope transmit queue and stale RX Block Ack recovery changes to MT7920.
+- Intel AX211 Ma（8086:7E40）：调整接收端 Block Ack 和并发模式下的 Wi-Fi 让行（#549）。 / Adjust receive Block Ack and concurrent Wi-Fi scheduling on AX211 Ma.
+- 新增 Realtek RTL8922AE-VS（10EC:892B）实验性按需模式（#534）。 / Add experimental On-Demand support for RTL8922AE-VS.
+
+### 客户端与安装 / Client and setup
+
+- 根据可用空间调整雷达双环大小和间距，恢复 3.2.0 的呼吸节奏；侧栏提示改为在窗口内绘制，避免延迟创建悬浮提示（#542 相关）。 / Resize and space radar rings, restore the 3.2.0 breathing cycle and draw sidebar hints inline.
+- 仅有 Intel AC 3165 的电脑可以安装局域网共享功能，继续使用系统 Wi-Fi 驱动，不接管网卡、不启用 AirDrop（#494）。 / Allow LAN sharing on AC 3165 without taking over Wi-Fi or enabling AirDrop.
 
 ## v3.3.4 (Stable / 稳定版)
 
