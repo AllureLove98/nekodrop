@@ -17,6 +17,10 @@
 - 插件和商店的安装按钮使用主题色和下载图标。卸载、撤销仍用中性色。 / Install buttons use the accent color and a download glyph where space allows. Remove and undo stay neutral.
 - #542：右上角外观按钮改为在标题栏显示当前模式，不再弹出悬浮提示。原机闪退待复测。 / The appearance button shows the current mode inline instead of opening a tooltip. The reported crash still needs confirmation on the affected PC.
 
+### 托盘窗口 / Tray window
+
+- 修复断开外接屏或切换显示器时，桌面可能出现大块透明空窗的问题。托盘的后台窗口保持隐藏，首页和设置仍可正常打开。 / Keep the tray helper hidden when a monitor disconnects or the display layout changes, without suppressing the main window or settings.
+
 ### 关于与更新 / About & updates
 
 - 版本卡和官网入口使用随主题变色的猫咪图标。更新选项收进「更新设置」，保留手动检查、自动检查、预览版、下载源和安装包清理。 / The version card and website use the themed cat icon. Manual updates stay up front; expand Update settings for automatic checks, previews, download sources and installer cleanup.
