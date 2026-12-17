@@ -87,7 +87,7 @@ impl Ui {
         if self.sort != self.state.sort {
             patch["SortReceivedFiles"] = json!(self.sort)
         }
-        if self.finder_look != self.state.finder_look {
+        if self.state.finder_installed && self.finder_look != self.state.finder_look {
             patch["FinderLook"] = json!(self.finder_look);
         }
         if self.language != self.state.language {
@@ -395,7 +395,7 @@ impl Ui {
             rules_h = 26.;
         }
 
-        let hint=L::t("relay.hint");
+        let hint = forms::wrap_hint(cx, L::t("relay.hint"), 432.);
         let detail=forms::height(cx,&hint,432.);
         let fy = y + 52.+detail;
         let rules_y = fy + flow_h + 10.;

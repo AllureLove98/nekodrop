@@ -398,21 +398,23 @@ impl Ui {
             }
             root = float.place(root, &mut top);
         }
-        let mut finder = Group::new();
-        let mid = finder.row(
-            cx,
-            L::t("set.finderLook"),
-            L::t("set.finderLookHint"),
-            40.,
-            false,
-        );
-        finder.child(click(
-            pages::toggle(482., mid - 10., self.finder_look, self.still),
-            87,
-            cx,
-            |s, _, _| s.finder_look = !s.finder_look,
-        ));
-        root = finder.place(root, &mut top);
+        if self.state.finder_installed {
+            let mut finder = Group::new();
+            let mid = finder.row(
+                cx,
+                L::t("set.finderLook"),
+                L::t("set.finderLookHint"),
+                40.,
+                false,
+            );
+            finder.child(click(
+                pages::toggle(482., mid - 10., self.finder_look, self.still),
+                87,
+                cx,
+                |s, _, _| s.finder_look = !s.finder_look,
+            ));
+            root = finder.place(root, &mut top);
+        }
         (self.target_card(root, top, cx), [lang_anchor, sort_anchor, font_anchor])
     }
     fn launch_controls(&self, root: Div, top: &mut f32, cx: &mut Context<Self>) -> Div {

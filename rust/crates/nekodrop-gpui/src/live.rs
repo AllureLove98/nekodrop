@@ -82,6 +82,7 @@ pub struct Snapshot {
     pub sort: bool,
     pub contacts: bool,
     pub apple_present: bool,
+    pub finder_installed: bool,
     pub finder_look: bool,
     pub language: String,
     pub sort_language: String,
@@ -235,6 +236,11 @@ impl Live {
     }
 }
 impl Snapshot {
+    fn sync_finder(&mut self, modules: &nekodrop_core::modules::EnabledModules, saved: bool) {
+        self.finder_installed = modules.has(Modules::FINDER);
+        self.finder_look = self.finder_installed && saved;
+    }
+
     fn sync_views(&mut self, modules: &nekodrop_core::modules::EnabledModules, saved: &str) {
         self.views.clear();
         self.views.extend(Modules::VIEWS.iter().enumerate()
@@ -258,6 +264,34 @@ fn installed_view_changes_preserve_original_indices() {
         nekodrop_core::modules::save_enabled_modules(&file, &ids).unwrap();
         s.sync_views(&load_enabled_modules(&file), "list");
         assert_eq!((s.views.clone(),s.view),(expected,selected));
+    }
+}
+
+#[test]
+fn finder_switch_and_tray_follow_module_changes() {
+    use nekodrop_core::{modules::save_enabled_modules, settings::Settings};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("modules.json");
+    let mut editor = crate::Ui::new(&["qa".into(), "--settings".into()]);
+    for (version, installed, saved, enabled) in [
+        (1, false, true, false),
+        (2, true, false, false),
+        (3, true, true, true),
+        (4, false, true, false),
+        (5, true, false, false),
+    ] {
+        let mut ids = vec![Modules::VIEW_RADAR];
+        if installed { ids.push(Modules::FINDER); }
+        save_enabled_modules(&file, &ids).unwrap();
+        let mut state = Snapshot { version, ..Default::default() };
+        state.sync_finder(&load_enabled_modules(&file), saved);
+        assert_eq!(state.finder_installed, installed);
+        assert_eq!(state.finder_look, enabled);
+        let raw = Settings { finder_look: saved, ..Default::default() };
+        assert_eq!(crate::shell::snapshot(&raw, &state).finder_look, enabled);
+        if version == 3 { editor.finder_look = true; }
+        editor.apply(state);
+        assert_eq!(editor.finder_look, enabled);
     }
 }
 
@@ -375,6 +409,7 @@ async fn run(
         reduced_motion: !crate::motion::enabled(),
         ..Snapshot::default()
     };
+    s.sync_finder(&modules, settings.finder_look);
     // The public service event is sanitized for plugins. Only the local UI
     // may subscribe to the private SSID, scan and saved-network snapshots.
     let mut station = d.core.service_link().map(|l| l.subscribe_state());
@@ -697,7 +732,7 @@ async fn run(
                     }
                     Action::Explorer(files,automatic)=>{
                         tr.merge_batch(&mut d.staged.lock().unwrap(),files);
-                        dispatch=(automatic && !settings.finder_look && !settings.default_devices.is_empty())
+                        dispatch=(automatic && !s.finder_look && !settings.default_devices.is_empty())
                             .then(||(tr.batch,std::time::Instant::now()+Duration::from_millis(260)));
                     }
                     Action::SendVisible(on)=>{
@@ -868,6 +903,15 @@ async fn run(
                         let was_listening = settings.discoverable;
                         let prev_language=settings.language.clone();
                         settings = d.core.settings().map_err(err)?;
+                        // A stale preference must not activate Finder after removal or
+                        // silently opt the user back in on a fresh installation.
+                        if settings.finder_look && s.finder_installed != modules.has(Modules::FINDER) {
+                            settings.finder_look = false;
+                            if let Err(e) = d.core.update_settings(&json!({"FinderLook": false})) {
+                                s.error = e.to_string();
+                            }
+                        }
+                        s.sync_finder(&modules, settings.finder_look);
                         if settings.language != prev_language {
                             L::use_lang(&settings.language);
                         }
@@ -1033,7 +1077,6 @@ async fn run(
                     s.card_radius=settings.card_radius.map(|v|v.min(20));
                     s.ui_font.clone_from(&settings.ui_font);
                     s.sort = settings.sort_received_files;
-                    s.finder_look = settings.finder_look;
                     s.language = settings.language.clone();
                     s.sort_language = settings.sort_folder_language.clone();
                     s.contacts = settings.receive == "contacts";

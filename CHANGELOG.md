@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+- 设置：优化中文标点换行。诊断报告和抓取日志统一放在「关于与更新」。 / Improve Chinese line breaks and group diagnostics and log capture under About & Updates.
+
+- 模仿 Finder：安装插件后才显示开关。卸载后恢复普通窗口和默认发送方式。 / Show the Finder switch only when installed. Removing the module restores the standard window and default send behavior.
+
 ## v3.3.6 (Preview / 预览版)
 
 - 字体：修复部分自定义系统字体下，悬停接收路径和插件状态时可能出现的闪退。「常规」新增界面字体选择，默认跟随 Windows，无法识别时回退。 / Validate Windows UI fonts before rendering tooltips and add a font selector with automatic fallback in General.
