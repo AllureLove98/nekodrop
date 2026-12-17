@@ -915,5 +915,11 @@
   "store.theme.inUse": "使用中",
   "store.theme.mismatch": "ダウンロードしたテーマがストアの記載と一致しないため、インストールしませんでした。",
   "store.item.appleidplus": "Apple ID Plus",
-  "store.item.appleidplus.hint": "iCloud 15 クライアントとして AirDrop 証明書を要求し、WebView のセキュリティキー認証に対応します。既定では無効で、既存の Apple ID サインインは変わりません。"
+  "store.item.appleidplus.hint": "iCloud 15 クライアントとして AirDrop 証明書を要求し、WebView のセキュリティキー認証に対応します。既定では無効で、既存の Apple ID サインインは変わりません。",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "vivo、Honor、Meizu などの旧 MTA v1 端末を検出します（実験的・検出のみ）",
+  "mtav1.on": "Mutual Transfer Alliance (v1) を有効にする",
+  "mtav1.onHint": "vivo、iQOO、Honor、Meizu、Lenovo などの旧 MTA v1 端末を検出し、OPPO Share に対応済みの重複端末を自動的に除外します。現在は検出のみ対応で、送信にはオンデマンドモードが必要です。",
+  "mtav1.concurrentHint": "同時接続モードでは Wi-Fi アダプターが占有されるため Wi-Fi Direct を使用できません。MTA v1 を使うにはオンデマンドモードに切り替えてください。",
+  "mtav1.tag": "MTA v1"
 }

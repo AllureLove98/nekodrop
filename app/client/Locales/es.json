@@ -915,5 +915,11 @@
   "store.theme.inUse": "En uso",
   "store.theme.mismatch": "El tema descargado no es el que indica la tienda; no se instaló nada.",
   "store.item.appleidplus": "Apple ID Plus",
-  "store.item.appleidplus.hint": "Solicita un certificado de AirDrop como cliente de iCloud 15, con verificación de clave de seguridad en WebView. Desactivado por defecto; el inicio de sesión actual de Apple ID no cambia."
+  "store.item.appleidplus.hint": "Solicita un certificado de AirDrop como cliente de iCloud 15, con verificación de clave de seguridad en WebView. Desactivado por defecto; el inicio de sesión actual de Apple ID no cambia.",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "Detectar teléfonos vivo, Honor, Meizu y otros dispositivos MTA v1 heredados (experimental, solo detección)",
+  "mtav1.on": "Activar Mutual Transfer Alliance (v1)",
+  "mtav1.onHint": "Detecta dispositivos vivo, iQOO, Honor, Meizu, Lenovo y otros MTA v1 heredados, omitiendo duplicados que ya admiten OPPO Share. Por ahora solo detección; la transferencia requiere el modo bajo demanda.",
+  "mtav1.concurrentHint": "El modo simultáneo retiene el adaptador Wi-Fi y bloquea Wi-Fi Direct; cambia al modo Bajo demanda para usar MTA v1.",
+  "mtav1.tag": "MTA v1"
 }

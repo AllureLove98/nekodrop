@@ -28,7 +28,7 @@ fn plus_installed(modules: &Value) -> bool {
 impl Ui {
     pub fn profile_init(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            self.prefs.installed=json!({"modules":["themes","dragfloat","finder","radar","list","grid","quickshare","huaweishare","xiaomi","localsend","mta","relay"]});
+            self.prefs.installed=json!({"modules":["themes","dragfloat","finder","radar","list","grid","quickshare","huaweishare","xiaomi","localsend","mta","mtav1","relay"]});
         }
         self.prefs.general.focus=Some(cx.focus_handle());
         if self.tab==6{self.fetch_cards()}

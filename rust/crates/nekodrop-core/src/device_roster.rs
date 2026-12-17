@@ -34,6 +34,8 @@ pub struct PeerDevice {
     #[serde(default)]
     pub busy: bool,
     #[serde(default)]
+    pub unsupported: bool,
+    #[serde(default)]
     pub ask: Option<TransferRequest>,
 }
 
@@ -52,6 +54,7 @@ impl PeerDevice {
             for_ask: false,
             state: String::new(),
             busy: false,
+            unsupported: false,
             ask: None,
         }
     }
@@ -65,6 +68,8 @@ impl DeviceRoster {
     pub fn protocol_of(id: &str) -> &'static str {
         if id.starts_with("mta:") {
             "mta2"
+        } else if id.starts_with("mtav1:") || id.starts_with("mv1r:") {
+            "mtav1"
         } else if id.starts_with("lsr:") {
             "localsend"
         } else if id.starts_with("qr:") {
@@ -120,6 +125,7 @@ impl DeviceRoster {
             for_ask: true,
             state: String::new(),
             busy: false,
+            unsupported: false,
             ask: Some(request),
         };
         devices.push(placeholder);

@@ -915,5 +915,11 @@
   "mta.relay.failedTitle": "Relay from {0} did not complete",
   "mta.relay.keptLocal": "{0} · kept locally on this PC",
   "mta.relay.noTargetTitle": "No target device found for relay",
-  "mta.relay.noTargetBody": "Files from {0} were saved locally on this PC"
+  "mta.relay.noTargetBody": "Files from {0} were saved locally on this PC",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "Discover vivo, Honor, Meizu and other legacy MTA v1 phones (experimental, discovery only)",
+  "mtav1.on": "Enable Mutual Transfer Alliance (v1)",
+  "mtav1.onHint": "Discover vivo, iQOO, Honor, Meizu, Lenovo and other legacy MTA v1 devices, deduplicating phones that already support OPPO Share. Discovery only for now; transfers require On-Demand mode.",
+  "mtav1.concurrentHint": "Concurrent mode holds the Wi-Fi adapter so Wi-Fi Direct is unavailable; switch to On-Demand mode to use MTA v1.",
+  "mtav1.tag": "MTA v1"
 }

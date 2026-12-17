@@ -915,5 +915,11 @@
   "store.theme.inUse": "Використовується",
   "store.theme.mismatch": "Завантажена тема не відповідає вказаній у крамниці; нічого не встановлено.",
   "store.item.appleidplus": "Apple ID Plus",
-  "store.item.appleidplus.hint": "Запитує сертифікат AirDrop як клієнт iCloud 15 із перевіркою ключа безпеки WebView. Типово вимкнено; наявний вхід Apple ID не змінюється."
+  "store.item.appleidplus.hint": "Запитує сертифікат AirDrop як клієнт iCloud 15 із перевіркою ключа безпеки WebView. Типово вимкнено; наявний вхід Apple ID не змінюється.",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "Виявлення телефонів vivo, Honor, Meizu та інших пристроїв MTA v1 (експериментально, лише пошук)",
+  "mtav1.on": "Увімкнути Mutual Transfer Alliance (v1)",
+  "mtav1.onHint": "Виявляє пристрої vivo, iQOO, Honor, Meizu, Lenovo та інші застарілі MTA v1, приховуючи дублікати з підтримкою OPPO Share. Поки лише пошук; для передачі потрібен режим на вимогу.",
+  "mtav1.concurrentHint": "У сумісному режимі адаптер Wi-Fi зайнятий, тому Wi-Fi Direct недоступний; перейдіть у режим на вимогу для використання MTA v1.",
+  "mtav1.tag": "MTA v1"
 }

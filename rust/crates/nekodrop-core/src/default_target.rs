@@ -107,6 +107,7 @@ impl DefaultTarget {
     pub fn protocol_label(protocol: &str) -> String {
         match protocol {
             Self::MTA => L::t("mta.tag"),
+            "mtav1" => L::t("mtav1.tag"),
             Self::LOCAL_SEND => "LocalSend".to_string(),
             Self::QUICK_SHARE => "Quick Share".to_string(),
             Self::HUAWEI_SHARE => L::t("drag.proto.huawei"),

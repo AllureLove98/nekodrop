@@ -915,5 +915,11 @@
   "store.theme.inUse": "使用中",
   "store.theme.mismatch": "下載到的主題和商店裡寫的不一致，沒有安裝。",
   "store.item.appleidplus": "Apple ID Plus",
-  "store.item.appleidplus.hint": "以 iCloud 15 用戶端身分申請 AirDrop 憑證，支援 WebView 安全金鑰驗證。預設關閉，現有 Apple ID 登入維持不變。"
+  "store.item.appleidplus.hint": "以 iCloud 15 用戶端身分申請 AirDrop 憑證，支援 WebView 安全金鑰驗證。預設關閉，現有 Apple ID 登入維持不變。",
+  "store.item.mtav1": "互傳聯盟（舊版 v1）",
+  "store.item.mtav1.hint": "探索 vivo、榮耀、魅族等舊版互傳聯盟手機（實驗性，暫僅識別）",
+  "mtav1.on": "啟用互傳聯盟（舊版 v1）",
+  "mtav1.onHint": "識別 vivo、iQOO、榮耀、魅族、聯想等舊版互傳聯盟（v1）裝置，並自動略過已支援 OPPO 互傳的重複項目。目前僅識別、暫不可傳送，後續傳輸僅支援按需模式。",
+  "mtav1.concurrentHint": "目前為同時模式，無線網卡由 nekodrop 接管，無法使用 Wi-Fi Direct；請切到「按需」模式後再使用互傳聯盟 v1。",
+  "mtav1.tag": "互傳聯盟 v1"
 }

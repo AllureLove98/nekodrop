@@ -77,7 +77,9 @@ impl Ui {
                     nekodrop_core::l10n::L::t("radar.looking"),
                     nekodrop_core::l10n::L::t("radar.lookingHint"),
                 )
-            } else if self.state.options.iter().take(6).all(|x| !*x) {
+            } else if self.state.options.iter().take(6).all(|x| !*x)
+                && self.state.options.get(preferences::MTA_V1_OPTION) != Some(&true)
+            {
                 (
                     nekodrop_core::l10n::L::t("airdrop.off"),
                     "请在设置中开启传输协议".to_owned(),
@@ -116,6 +118,7 @@ impl Ui {
             let receiving = incoming && !waiting;
             let done = !incoming && p["state"] == "sent";
             let busy = p["busy"] == true;
+            let unsupported = p["unsupported"] == true;
             let color = if done {
                 GREEN
             } else if p["state"] == "failed" {
@@ -166,11 +169,15 @@ impl Ui {
                 let scale = (0.9 + 0.1 * enter)
                     * track.map_or(1., |p| p.grow(!animated))
                     * motion::peer_pop(t);
-                let mut item = at(x - 56., y - 29., 112., 93.).opacity(if p["stale"] == true && !incoming && !busy {
-                    0.45
-                } else {
-                    if animated { (age / 0.2).min(1.) } else { 1. }
-                });
+                let mut item = at(x - 56., y - 29., 112., 93.).opacity(
+                    if (p["stale"] == true || unsupported) && !incoming && !busy {
+                        if unsupported { 0.72 } else { 0.45 }
+                    } else if animated {
+                        (age / 0.2).min(1.)
+                    } else {
+                        1.
+                    },
+                );
                 if hover>0. && !waiting {
                     item=item.child(disc(56.,29.,31.*scale,TINT).opacity(hover));
                 }
@@ -209,7 +216,7 @@ impl Ui {
                     }
                 }
                 item = item
-                    .child(icon(56., 29., glyph, 19. * scale, INK).opacity(if done {
+                    .child(icon(56., 29., glyph, 19. * scale, if unsupported { SUB } else { INK }).opacity(if done {
                         1. - (t / 0.12).min(1.)
                     } else {
                         1.
@@ -309,14 +316,14 @@ impl Ui {
                 };
                 let mut row = panel(x, y + 4.*(1.-enter), width, height, 8., if waiting { TINT } else { CARD })
                     .border_color(rgb(if waiting { TEAL } else { EDGE }))
-                    .opacity(enter);
-                if hover>0. && !waiting {
+                    .opacity(if unsupported && !incoming && !busy { 0.75 * enter } else { enter });
+                if hover>0. && !waiting && !unsupported {
                     row=row.child(at(0.,0.,width-2.,height-2.).rounded(px(7.)).bg(rgb(TINT)).opacity(hover*0.6));
                 }
                 let a = if grid { width / 2. } else { 30. };
                 row = row
-                    .child(disc(a, 29., 18.*(0.9+0.1*enter), TINT))
-                    .child(icon(a, 29., glyph, 15.*(0.9+0.1*enter), TEAL));
+                    .child(disc(a, 29., 18.*(0.9+0.1*enter), if unsupported { BG } else { TINT }))
+                    .child(icon(a, 29., glyph, 15.*(0.9+0.1*enter), if unsupported { SUB } else { TEAL }));
                 if grid {
                     if p["isDefault"]==true {row=row.child(default_badge(a+13.,16.));}
                     row = row
@@ -359,7 +366,7 @@ impl Ui {
                 } else if done {
                     row = row.child(icon(if grid { a } else { width - 36. },
                         by + 12., "\u{e73e}", 15., GREEN))
-                } else if !incoming {
+                } else if !incoming && !unsupported {
                     row = row.child(button(
                         if grid { a - 32. } else { width - 75. }, by, 64., 26.,
                         nekodrop_core::l10n::L::t("dev.send"), false,

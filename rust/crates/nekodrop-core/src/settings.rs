@@ -68,6 +68,7 @@ pub const KNOWN_SETTINGS_KEYS: &[&str] = &[
     "CardRadius",
     "UiFont",
     "MtaOn",
+    "MtaV1On",
     "LocalSendOn",
     "QuickShareOn",
     "HuaweiShareOn",
@@ -161,6 +162,8 @@ pub struct Settings {
     /// Empty follows Windows. The renderer validates the family locally.
     pub ui_font: String,
     pub mta_on: bool,
+    #[serde(rename = "MtaV1On", default)]
+    pub mta_v1_on: bool,
     pub local_send_on: bool,
     pub quick_share_on: bool,
     pub huawei_share_on: bool,
@@ -234,6 +237,7 @@ impl Default for Settings {
             card_radius: None,
             ui_font: String::new(),
             mta_on: false,
+            mta_v1_on: false,
             local_send_on: false,
             quick_share_on: false,
             huawei_share_on: false,
@@ -392,6 +396,7 @@ mod tests {
   "DeviceView": "list",
   "Accent": "indigo",
   "MtaOn": true,
+  "MtaV1On": true,
   "LocalSendOn": true,
   "QuickShareOn": true,
   "HuaweiShareOn": true,
@@ -455,6 +460,8 @@ mod tests {
         assert_eq!(settings.device_view, "list");
         assert_eq!(settings.accent, "indigo");
         assert!(settings.mta_on);
+        assert!(settings.mta_v1_on);
+        assert!(!Settings::default().mta_v1_on);
         assert!(settings.local_send_on);
         assert!(settings.quick_share_on);
         assert!(settings.huawei_share_on);

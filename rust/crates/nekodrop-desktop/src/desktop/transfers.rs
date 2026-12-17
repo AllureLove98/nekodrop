@@ -193,7 +193,7 @@ impl Transfers {
     }
 
     pub fn yield_workers(&self) -> impl Iterator<Item=&String> {
-        self.workers.iter().filter(|id| matches!(id.as_str(), "mta" | "quickshare")
+        self.workers.iter().filter(|id| matches!(id.as_str(), "mta" | "mtav1" | "quickshare")
             || id.starts_with("plugin:"))
     }
 
@@ -290,6 +290,7 @@ impl Transfers {
         for (name, on) in [
             ("airdrop", s.discoverable),
             ("mta", s.mta_on),
+            ("mtav1", s.mta_v1_on),
             ("localsend", s.local_send_on),
             ("quickshare", s.quick_share_on),
             ("huaweishare", s.huawei_share_on),
@@ -440,14 +441,17 @@ impl Transfers {
             let model=p.model.to_lowercase();
             let kind=if model.contains("pad")||model.contains("tablet"){"tablet"}else if model.contains("book")||model.contains("laptop"){"laptop"}
                 else if model.contains("desktop")||model.contains("windows")||model.contains("imac"){"desktop"}else{"phone"};
-            let status=match p.state.as_str(){
+            let mut status=match p.state.as_str(){
                 "sending"|"finishing"=>send.map_or_else(||percent("send.sending",pct),|v|v.meter.label(percent("send.sending",pct),s.show_transfer_speed&&p.state=="sending")),
                 "asking"|"sent"|"declined"|"cancelled"=>L::t(&format!("send.{}",p.state)),
                 "failed"|"partial"=>self.outcomes.get(&p.id).cloned().unwrap_or_else(||L::t("send.failedTitle")),
                 _=>String::new()
             };
+            if p.unsupported && status.is_empty() {
+                status = L::t("dev.mtaV1");
+            }
             json!({"id":p.id,"name":p.name,"model":p.model,"protocol":p.protocol,"address":p.address,
-                "protocolLabel":self.plugin_labels.get(&p.protocol).cloned().unwrap_or_else(||DefaultTarget::protocol_label(&p.protocol)),"isMta":p.protocol=="mta2","unsupported":false,
+                "protocolLabel":self.plugin_labels.get(&p.protocol).cloned().unwrap_or_else(||DefaultTarget::protocol_label(&p.protocol)),"isMta":p.protocol=="mta2","unsupported":p.unsupported,
                 "deviceKind":kind,"artIconUrl":null,"status":status,"progress":pct,"busy":p.busy,
                 "stale":self.stale.contains_key(&p.id),"confirmCancel":send.is_some_and(|v|v.armed.is_some()),
                 "isDefault":DefaultDevices::contains(&defaults,p),"canCancel":p.busy,"state":p.state,"ask":ask,"forAsk":p.for_ask})
@@ -630,6 +634,7 @@ impl Transfers {
                 }
                 p.name = field(msg, "name").into();
                 p.model = field(msg, "model").into();
+                p.unsupported = msg["unsupported"] == true;
                 p.address = msg["address"].as_str().unwrap_or_else(|| {
                     if protocol == "airdrop" { field(msg, "id") } else { "" }
                 }).into();
@@ -1081,7 +1086,7 @@ impl Transfers {
             let Some(p) = self
                 .peers
                 .iter_mut()
-                .find(|p| p.id == key && !p.busy && !p.for_ask && !self.stale.contains_key(&key))
+                .find(|p| p.id == key && !p.busy && !p.for_ask && !p.unsupported && !self.stale.contains_key(&key))
             else {
                 errors.push(key);
                 continue;
@@ -1466,4 +1471,39 @@ fn radio_yield_tracks_parallel_airdrop_jobs_and_mta() {
     assert_eq!(tr.radio_activity(), (false,true));
     tr.peers[2].busy = false;
     assert_eq!(tr.radio_activity(), (false,false));
+}
+
+#[test]
+fn mtav1_unsupported_peer_projects_status_blocks_send_and_joins_yield_workers() {
+    let mut tr = Transfers::default();
+    let dir = tempfile::tempdir().unwrap();
+    let core = CoreRuntime::new(
+        nekodrop_core::persistence::AppPaths::new(dir.path(), dir.path()),
+        Vec::new(),
+    );
+    tr.workers.insert("mtav1".into());
+    assert!(tr.yield_workers().any(|w| w == "mtav1"));
+
+    tr.event(
+        &core,
+        &json!({
+            "protocol": "mtav1",
+            "data": {
+                "event": "peer",
+                "id": "mtav1:80f1",
+                "name": "vivo X200",
+                "model": "vivo · MTA v1",
+                "unsupported": true
+            }
+        }),
+    )
+    .unwrap();
+
+    let rows = tr.devices(&Settings::default());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["unsupported"], true);
+    assert_eq!(rows[0]["status"], L::t("dev.mtaV1"));
+    assert!(tr
+        .send(&core, vec!["C:\\tmp\\a.txt".into()], vec!["mtav1:80f1".into()])
+        .is_err());
 }

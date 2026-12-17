@@ -4301,6 +4301,7 @@ dependencies = [
  "nekodrop-flclash-link",
  "nekodrop-localsend",
  "nekodrop-mta",
+ "nekodrop-mtav1",
  "nekodrop-quickshare",
  "nekodrop-service",
  "nekodrop-xiaomi",
@@ -4453,6 +4454,18 @@ dependencies = [
  "uuid",
  "windows 0.58.0",
  "zip",
+]
+
+[[package]]
+name = "nekodrop-mtav1"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "nekodrop-plugin-sdk",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+ "windows 0.58.0",
 ]
 
 [[package]]

@@ -29,6 +29,7 @@ impl Modules {
     pub const XIAOMI: &'static str = "xiaomi";
     pub const LOCAL_SEND: &'static str = "localsend";
     pub const MTA: &'static str = "mta";
+    pub const MTA_V1: &'static str = "mtav1";
     pub const RELAY: &'static str = "relay";
     pub const CLASH: &'static str = "clash";
     pub const THEMES: &'static str = "themes";
@@ -50,6 +51,7 @@ impl Modules {
         Self::XIAOMI,
         Self::LOCAL_SEND,
         Self::MTA,
+        Self::MTA_V1,
         Self::RELAY,
         Self::CLASH,
         Self::THEMES,
@@ -166,6 +168,9 @@ impl EnabledModules {
         }
         if !self.has(Modules::MTA) {
             settings.mta_on = false;
+        }
+        if !self.has(Modules::MTA_V1) {
+            settings.mta_v1_on = false;
         }
         if !self.has(Modules::RELAY) {
             settings.relay_on = false;
@@ -756,7 +761,7 @@ mod tests {
 
     #[test]
     fn modules_constants_and_unmanaged_default() {
-        assert_eq!(Modules::ALL.len(), 14);
+        assert_eq!(Modules::ALL.len(), 15);
         assert_eq!(Modules::VIEWS, &["radar", "list", "grid"]);
 
         let dir = test_dir("missing-file");
@@ -798,6 +803,7 @@ mod tests {
         let mut settings = Settings {
             quick_share_on: true,
             huawei_share_on: true,
+            mta_v1_on: true,
             finder_look: true,
             apple_id_plus_on: true,
             ..Settings::default()
@@ -805,6 +811,7 @@ mod tests {
         loaded.apply_to_settings(&mut settings);
         assert!(settings.quick_share_on);
         assert!(!settings.huawei_share_on);
+        assert!(!settings.mta_v1_on);
         assert!(!settings.finder_look);
         assert!(!settings.apple_id_plus_on);
 
