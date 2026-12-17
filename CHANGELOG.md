@@ -11,6 +11,7 @@
 ### AirDrop
 
 - MediaTek MT7921（RZ608）：AWDL 数据帧改用 QoS 格式发送（单播 TID 0、组播 TID 6），与苹果设备一致。iPadOS 26.4（Apple N1）会丢弃普通数据帧，此前 iPad 看不到电脑，电脑也连不上 iPad。MT7922 / MT7920 的组播同样改为 QoS。 / MediaTek MT7921 (RZ608) sends AWDL data as QoS Data (unicast TID 0, multicast TID 6), as Apple devices do. iPadOS 26.4 on Apple N1 drops plain Data, so iPads could not see the PC and the PC could not reach them. Multicast on MT7922 / MT7920 is QoS Data too.
+- 修复传到一半卡住、随后手机看不到电脑的问题：awdld 以前在 2 秒没收到某台设备的 Action 帧后就把它移出对端表，在它下一个 MIF 之前，双向的数据帧全被丢弃。iPhone、iPad 传输中常有 2–9 秒没有被我们收到的 Action 帧，但数据还在发，于是 TCP 卡住，黑洞看门狗接着换 AWDL 地址，电脑从分享列表里消失。现在对端在最后一个 Action 或 Data 帧之后保留 10 秒，选举仍只跟随 2 秒内听到的设备。只在 MT7921 上实测。 / Fix transfers that stall and the PC then dropping out of the share sheet: awdld removed a peer 2 s after its last Action frame and dropped every frame to and from it until its next MIF. iPhones and iPads often send no Action frame we hear for 2-9 s mid-transfer while still sending Data, so TCP stalled, the black-hole watchdog then rotated the AWDL address and the PC vanished from the sheet. A peer now stays 10 s after its last Action or Data frame; the election still follows only peers heard in the last 2 s. Tested on MT7921 only.
 
 ## v3.3.4 (Stable / 稳定版)
 
