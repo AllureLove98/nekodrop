@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+### AirDrop
+
+- 修复传到一半卡住、随后手机看不到电脑的问题：awdld 以前在 2 秒没收到某台设备的 Action 帧后就把它移出对端表，在它下一个 MIF 之前，双向的数据帧全被丢弃。iPhone、iPad 传输中常有 2–9 秒没有被我们收到的 Action 帧，但数据还在发，于是 TCP 卡住，黑洞看门狗接着换 AWDL 地址，电脑从分享列表里消失。现在对端在最后一个 Action 或 Data 帧之后保留 10 秒，选举仍只跟随 2 秒内听到的设备。只在 MT7921 上实测。 / Fix transfers that stall and the PC then dropping out of the share sheet: awdld removed a peer 2 s after its last Action frame and dropped every frame to and from it until its next MIF. iPhones and iPads often send no Action frame we hear for 2-9 s mid-transfer while still sending Data, so TCP stalled, the black-hole watchdog then rotated the AWDL address and the PC vanished from the sheet. A peer now stays 10 s after its last Action or Data frame; the election still follows only peers heard in the last 2 s. Tested on MT7921 only.
+
 ## v3.3.4 (Stable / 稳定版)
 
 > v3.3.4 是首个采用 Rust + GPUI 客户端的稳定版，接替 v3.2.0。已安装同版本预览版的用户无需重装。 / The first stable Rust + GPUI client replaces v3.2.0. The installer is identical to the v3.3.4 preview.
