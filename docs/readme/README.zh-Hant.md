@@ -196,8 +196,8 @@
 
 <table>
   <tr>
-    <td align="center"><img src="../screenshots/main-radar.png" width="295" alt="全新 Rust + GPUI 主面板：雷達、拖曳與最近紀錄"><br><sub>全新 GPUI 主面板：Fluent 磨砂 + 雷達與拖曳收發</sub></td>
-    <td align="center"><img src="../screenshots/settings.png" width="460" alt="全新 Rust + GPUI 一體化側欄設定頁"><br><sub>一體化側欄展開：雲母背景、主題色與卡片圓角即時調節</sub></td>
+    <td align="center"><img src="../screenshots/gpui-home.png" width="295" alt="全新 Rust + GPUI 主面板：雷達、拖曳與最近紀錄"><br><sub>全新 GPUI 主面板：Fluent 磨砂 + 雷達與拖曳收發</sub></td>
+    <td align="center"><img src="../screenshots/gpui-settings.png" width="460" alt="全新 Rust + GPUI 一體化側欄設定頁"><br><sub>一體化側欄展開：雲母背景、主題色與卡片圓角即時調節</sub></td>
   </tr>
 </table>
 
