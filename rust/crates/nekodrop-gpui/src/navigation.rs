@@ -507,6 +507,7 @@ impl Ui {
                     .child(at(16., pos(i) - gap / 2. - 3., (rail - 32.).max(24.), 1.).bg(rgb(EDGE)))
             }
         }
+        let mut hint = None;
         for i in 0..10 {
             let (label, glyph) = if i == 9 {
                 (wireless::title(&self.state.wifi).to_owned(), "\u{e701}")
@@ -554,20 +555,30 @@ impl Ui {
                         .opacity(text),
                 );
             }
+            // Paint the hint in this frame, like the appearance control. No
+            // deferred tooltip entity or callback can outlive a collapsed rail.
+            if hot && text < 0.1 && visible >= 0.99 && self.nav.pages.is_none() && t > 0.85 {
+                let size = (pages::measure_text(cx, &label, 12., FontWeight::NORMAL) + 20.)
+                    .clamp(44., (width - rail - 16.).clamp(44., 300.));
+                hint = Some(
+                    panel(rail + 5., pos(i) + (h - 28.) / 2., size, 28., 7., CARD)
+                        .child(txt(9., 14., size - 18., label, 12., INK))
+                        .opacity(((t - 0.85) / 0.15).min(1.)),
+                );
+            }
             let button = press(row, 94000 + i, cx, move |s, w, cx| {
                 s.navigate(i.checked_sub(1), w, cx)
             })
             .on_hover(cx.listener(move |s, on: &bool, _, cx| {
-                if *on {
-                    s.nav.hot = Some(i)
-                } else if s.nav.hot == Some(i) {
-                    s.nav.hot = None
+                if *on && s.nav.hot != Some(i) {
+                    s.nav.hot = Some(i);
+                } else if !*on && s.nav.hot == Some(i) {
+                    s.nav.hot = None;
+                } else {
+                    return;
                 }
                 cx.notify()
-            }))
-            .when(text < 0.9, |b| {
-                b.tooltip(move |_, cx| cx.new(|_| plugin_views::BarTip(label.clone())).into())
-            });
+            }));
             bar = bar.child(button);
         }
         // No enclosing frame: fade the rail seam out before the title and footer.
@@ -656,7 +667,7 @@ impl Ui {
                 .id("workspace")
                 .overflow_x_scroll()
                 .child(content),
-        )
+        ).children(hint)
     }
 }
 

@@ -30,18 +30,25 @@ fn search_geometry(width: f32, h: f32, diagnostic: bool) -> (f32, f32) {
     (y, (y.min(width * 0.5) - 16.).max(32.))
 }
 
-fn guide_radii(outer: f32) -> [(f32, f32); 2] {
-    [((outer * 0.62).max(46.), 0.), (outer, 1.)]
+// Split the space from the hub rim to the outer guide, not from its
+// centre. Keep a little clearance from the halo at its widest on short panels.
+fn guide_radii(outer: f32) -> [f32; 2] {
+    [((29. + outer) * 0.5).max(53.).min(outer - 6.), outer]
 }
 
 // Leave the history tabs entirely below the fold on short panels.
 fn search_height(viewport: f32) -> f32 {
-    (viewport - 54. - 12. - 60. - 8.).clamp(236., 274.)
+    (viewport - 54. - 12. - 60. - 8.).clamp(236., 344.)
 }
 
 #[::core::prelude::v1::test]
 fn original_guides_and_compact_fold() {
-    assert_eq!(guide_radii(100.), [(62., 0.), (100., 1.)]);
+    assert_eq!(guide_radii(100.), [64.5, 100.]);
+    assert_eq!(search_height(650.), 344.);
+    let (_, outer) = search_geometry(394., search_height(650.) - 2., false);
+    let [inner, _] = guide_radii(outer);
+    assert_eq!(outer, 128.);
+    assert_eq!(inner - 29., outer - inner);
     for height in [420., 440., 458.] {
         let viewport = height - 40. - 10.;
         let tray_end = 54. + search_height(viewport) + 12. + 60.;
@@ -54,7 +61,7 @@ fn search_guides_clear_hub_and_hint() {
     for h in [234., 242., 272., 298., 330., 380.] {
         for diagnostic in [true, false] {
             let (y, outer) = search_geometry(394., h, diagnostic);
-            let radii = guide_radii(outer).map(|v| v.0);
+            let radii = guide_radii(outer);
             assert!(radii[0] >= 45. && radii.windows(2).all(|pair| pair[1] - pair[0] >= 7.));
             assert_eq!(y - outer, 16.);
             assert_eq!(h - y - outer, if diagnostic { 90. } else { 70. });
@@ -439,13 +446,13 @@ impl Ui {
                 guide_radius(width, r, self.state.devices.len())
             };
             let labels = self.radar_captions(width, r, cx);
-            for (radius, fraction) in guide_radii(outer) {
+            let breath = clock.map(|t| motion::hub_breath(t, skin::style().dark));
+            let opacity = breath.as_ref().map_or(1., |frame| frame.guides);
+            for radius in guide_radii(outer) {
                 if standby && !ready {
                     d = d.child(dashed(x, y, radius, 0., false));
                     continue;
                 }
-                let pulse = clock.map_or(0., |t| motion::ripple(t, fraction));
-                let opacity = if clock.is_some() { 0.72 + 0.28 * pulse } else { 1. };
                 d = d.child(guide(x, y, radius, 1., EDGE, &labels).opacity(opacity));
             }
             let age = self
@@ -478,11 +485,8 @@ impl Ui {
                 })
                 .detach();
             }
-            // One filled wash BEHIND the opaque hub. It retracts fully under
-            // the rim, never reaching the caption, first guide or offer bubble.
-            if !done && let Some(t) = clock {
-                let radius = motion::wash_radius(t);
-                d = d.child(disc(x, y, radius, TEAL).opacity(0.12));
+            if !done && let Some(frame) = breath {
+                d = d.child(disc(x, y, frame.radius, TEAL).opacity(frame.alpha));
             }
             d = d
                 .child(

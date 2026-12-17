@@ -236,12 +236,21 @@ impl Scene {
 pub fn breath(t: f32) -> f32 {
     (1. - (std::f32::consts::TAU * t / 3.6).cos()) * 0.5
 }
-pub fn wash_radius(t: f32) -> f32 {
-    28. + 10. * breath(t)
+// RadarView.Breathe (3.2.0): one SineEase InOut clock, 1.8 s each way.
+// Only the accent behind the 58 px hub scales, never the icon or its border.
+pub struct HubBreath {
+    pub radius: f32,
+    pub alpha: f32,
+    pub guides: f32,
 }
-// A single pulse travels along the existing guides. No extra circles.
-pub fn ripple(t: f32, fraction: f32) -> f32 {
-    breath(t - 0.45 - fraction * 0.9).powi(2)
+pub fn hub_breath(t: f32, dark: bool) -> HubBreath {
+    let phase = breath(t);
+    let subtle = if dark { 0.16 } else { 0.11 };
+    HubBreath {
+        radius: (29. + 14.) * (0.86 + 0.28 * phase),
+        alpha: subtle * (0.95 - 0.60 * phase),
+        guides: 0.65 + 0.35 * phase,
+    }
 }
 pub fn peer_pop(t: f32) -> f32 {
     1. + 0.1
@@ -256,16 +265,19 @@ mod timing {
     use super::*;
     #[test]
     fn wpf_keyframes() {
-        for t in [0., 1.3, 4.2, 7.1, 24.8] {
-            let a = ripple(t, 0.);
-            assert!((0.0..=1.).contains(&a));
-            assert!((ripple(t + 3.6, 0.) - a).abs() < 1e-5);
-        }
-        assert!(ripple(2.25, 0.) > ripple(2.25, 1.));
-        assert!(ripple(3.15, 0.) < ripple(3.15, 1.));
-        for cycle in [0., 3.6, 7.2, 36.] {
-            assert!((wash_radius(cycle) - 28.).abs() < 0.001);
-            assert!((wash_radius(cycle + 1.8) - 38.).abs() < 0.001);
+        for (time, radius, opacity, guides) in [
+            (0., 36.98, 0.95, 0.65),
+            (0.9, 43., 0.65, 0.825),
+            (1.8, 49.02, 0.35, 1.),
+            (2.7, 43., 0.65, 0.825),
+            (3.6, 36.98, 0.95, 0.65),
+        ] {
+            for (dark, subtle) in [(false, 0.11), (true, 0.16)] {
+                let frame = hub_breath(time, dark);
+                assert!((frame.radius - radius).abs() < 0.001);
+                assert!((frame.alpha - opacity * subtle).abs() < 0.0001);
+                assert!((frame.guides - guides).abs() < 0.0001);
+            }
         }
         assert_eq!([breath(0.), breath(1.8), breath(3.6)], [0., 1., 0.]);
         assert_eq!(
