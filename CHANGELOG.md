@@ -8,6 +8,15 @@
 
 ## Unreleased
 
+## v3.3.4 (Preview / 预览版)
+
+### 首页与插件 / Home & plugins
+
+- 首页雷达中心的底色轻柔呼吸，图标和边框保持不动。有设备时只保留原来的两圈，由内向外依次亮起。搜索时隐藏“本机”字样，短窗口为圆环和提示重新分配空间。切到设置、最小化或关闭系统动画时停止波纹。 / The radar now ripples continuously while in use. Compact windows balance the rings and search text. Waves pause in settings, when minimized, or with system animations off.
+- 传输进度暂时不变时，进度弧仍有轻微明暗变化。弧长只表示真实进度，不再额外显示亮点。 / Transfer arcs gently pulse between progress updates without moving the endpoint or adding a dot.
+- 插件和商店的安装按钮使用主题色和下载图标。卸载、撤销仍用中性色。 / Install buttons use the accent color and a download glyph where space allows. Remove and undo stay neutral.
+- #542：右上角外观按钮改为在标题栏显示当前模式，不再弹出悬浮提示。原机闪退待复测。 / The appearance button shows the current mode inline instead of opening a tooltip. The reported crash still needs confirmation on the affected PC.
+
 ## v3.3.3 (Preview / 预览版)
 
 > **v3.3 全新 Rust + GPUI 原生客户端（预览版）**：整套前端从 C# WPF 重写为 **Rust + GPUI**（零 .NET、零 WebView2），安装包从约 **78 MB 缩减至 19 MB**，支持 Windows Fluent 磨砂/云母材质、一体化可折叠侧栏与富媒体系统通知。覆盖安装保留全部设置、账号、历史与插件；稳定版通道仍保留 `v3.2.0`。 / **v3.3 Brand-new Rust + GPUI native client (Preview)**: rewritten from C# WPF (zero .NET, zero WebView2), installer shrunk from **~78 MB to 19 MB**, with native Fluent materials, unified expandable sidebar, and rich notifications. Installs in place while preserving all settings, accounts, history, and plugins; Stable stays on `v3.2.0`.

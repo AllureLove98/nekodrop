@@ -433,6 +433,7 @@ impl Ui {
         let mut child = self.clone();
         child.page = page;
         child.nav=Default::default();
+        child.scene=Default::default();
         if page==Main && !self.frozen{child.nav.hidden=placement::rail_hidden(self.demo);}
         child.scroll = ScrollHandle::new();
         child.peers = ScrollHandle::new();
