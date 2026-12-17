@@ -929,7 +929,8 @@ int main(int argc, char **argv) {
     std::vector<uint8_t> frame;
     mtk::TxParams params;
   };
-  constexpr size_t kUnicastQueueMax = 512;
+  const bool is_mt7920 = (dev.chip_id() == 0x7920);
+  const size_t kUnicastQueueMax = is_mt7920 ? 512u : 256u;
   std::deque<QueuedTx> unicast_q;
   std::deque<PendingCmd> awdl_tx_q;
 
@@ -938,7 +939,7 @@ int main(int argc, char **argv) {
   mtk::RxBaReorder ba_reorder;
   std::vector<std::array<uint8_t, 33>> addba_responses;
   uint64_t last_active_us = 0;
-  constexpr uint64_t kSpinWindowUs = 15000; /* 15 ms active spin before Sleep(1) */
+  constexpr uint64_t kSpinWindowUs = 5000; /* 5 ms active spin before Sleep(1) */
   auto last_report = Clock::now();
   uint64_t rx_total = 0, rx_awdl = 0, rx_to_us = 0, rx_self = 0, rx_ambient = 0;
   awdl_tx::RxStallTracker rx_stall;
@@ -1227,7 +1228,7 @@ int main(int argc, char **argv) {
       dev.kick_tx();
     } else {
       /* While away from AWDL's channel, bound the backlog and drop stale frames. */
-      while (awdl_tx_q.size() > 512) {
+      while (awdl_tx_q.size() > kUnicastQueueMax) {
         awdl_tx_q.pop_front();
         tx_stale++;
       }
