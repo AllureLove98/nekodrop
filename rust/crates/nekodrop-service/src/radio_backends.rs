@@ -47,7 +47,8 @@ impl RadioVendor {
 pub const fn vendor_of(chip: ChipKind) -> Option<RadioVendor> {
     match chip {
         ChipKind::Iwx => Some(RadioVendor::Intel),
-        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb | ChipKind::Rtw89 => {
+        ChipKind::Rtl8852 | ChipKind::Rtl8821 | ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb
+        | ChipKind::Rtw89 => {
             Some(RadioVendor::Realtek)
         }
         ChipKind::Mt7902 | ChipKind::Mt7925 | ChipKind::Mt792x | ChipKind::Mt7927 => {
@@ -292,7 +293,7 @@ pub fn chip_traits(chip: ChipKind) -> ChipTraits {
             stop: RadioStop::ExitsOnPipeClose,
             ..Default::default()
         },
-        ChipKind::Rtl8821Usb => ChipTraits {
+        ChipKind::Rtl8821 | ChipKind::Rtl8821Usb => ChipTraits {
             stop: RadioStop::ExitsOnPipeClose,
             single_stream: true,
             ..Default::default()
@@ -337,7 +338,9 @@ pub fn chip_traits(chip: ChipKind) -> ChipTraits {
 pub const fn chip_exe_name(chip: ChipKind) -> &'static str {
     match chip {
         ChipKind::Iwx => "nekodrop-radio.exe",
-        ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb => "nekodrop-radio-rtl.exe",
+        ChipKind::Rtl8852 | ChipKind::Rtl8821 | ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb => {
+            "nekodrop-radio-rtl.exe"
+        }
         ChipKind::Rtw89 => "nekodrop-radio-rtw89.exe",
         ChipKind::Mt7902 | ChipKind::Mt7925 | ChipKind::Mt7927 => "nekodrop-radio-mt.exe",
         ChipKind::Mt792x => "nekodrop-radio-mtk.exe",
@@ -436,7 +439,7 @@ pub fn supported_options(profile: &AdapterProfile) -> RadioOptions {
         ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Rtw89 => {
             RadioOptions::HIGH_THROUGHPUT
         }
-        ChipKind::Rtl8821Usb => RadioOptions::NONE,
+        ChipKind::Rtl8821 | ChipKind::Rtl8821Usb => RadioOptions::NONE,
         ChipKind::Plugin => {
             let mut opts = RadioOptions::NONE;
             if caps.supports_concurrent_wifi {
@@ -466,9 +469,9 @@ fn adapt_start(start: &RadioStart) -> RadioStart {
             s.channel = chip_channel_for(s.profile.chip, s.channel, Some(&s.country));
             s.width = 80;
         }
-        // RTL8821CU (Jaguar2 C8821C): 40 MHz on 5 GHz (HT MCS7/40, measured about twice the
-        // 20 MHz rate); 2.4 GHz stays 20 MHz with the radio's default MCS7/20 rate.
-        ChipKind::Rtl8821Usb => {
+        // RTL8821CU/RTL8821CE (Jaguar2 C8821C, 1T1R): 40 MHz on 5 GHz (HT MCS7/40,
+        // measured about twice the 20 MHz rate on USB); 2.4 GHz stays 20 MHz.
+        ChipKind::Rtl8821Usb | ChipKind::Rtl8821 => {
             s.width = if s.channel > 14 { 40 } else { 20 };
         }
         _ => {}
@@ -555,7 +558,7 @@ pub fn build_radio_launch(start: &RadioStart) -> RadioLaunch {
                 args.push("--he80".to_string());
             }
         }
-        ChipKind::Rtl8852 => {}
+        ChipKind::Rtl8852 | ChipKind::Rtl8821 => {}
         ChipKind::Rtl8852Usb | ChipKind::Rtl8821Usb => {
             args.push("--usb".to_string());
             args.push(
@@ -683,6 +686,14 @@ mod tests {
                 ChipKind::Rtl8852Usb,
                 ChipTraits {
                     stop: RadioStop::ExitsOnPipeClose,
+                    ..Default::default()
+                },
+            ),
+            (
+                ChipKind::Rtl8821,
+                ChipTraits {
+                    stop: RadioStop::ExitsOnPipeClose,
+                    single_stream: true,
                     ..Default::default()
                 },
             ),

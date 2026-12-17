@@ -56,6 +56,7 @@
 ---
 
 ## v3.3.7 (Preview / 预览版)
+- Realtek RTL8821CE (`10EC:C821`): experimental PCIe support through the built-in `devourer` backend, using the same 88xx Windows register-proxy plane as RTL8822CE; on-demand only. Firmware boot, RX and pcap verified on one PC (TX / AirDrop not tested yet).
 
 - 首页：修复切换语言后仍显示中文的问题，九种语言下的设备视图、拖放区和历史记录按文字宽度排版。 / Localize the home screen and fit device, drop and history controls across all nine languages. (#553)
 - 触屏：拖动页面时随画面刷新滚动，松手后自然减速，再次按下即可停住。 / Touch scrolling follows the display refresh rate, coasts on release and stops on the next touch.

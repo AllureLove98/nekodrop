@@ -354,7 +354,7 @@ impl HardwareBackend for WindowsHardwareBackend {
         use crate::card_catalog::ChipKind;
         if matches!(
             c.profile.chip,
-            ChipKind::Rtl8852 | ChipKind::Rtl8852Usb | ChipKind::Plugin
+            ChipKind::Rtl8852 | ChipKind::Rtl8821 | ChipKind::Rtl8852Usb | ChipKind::Plugin
         ) {
             return Ok(());
         }
