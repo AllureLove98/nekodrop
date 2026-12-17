@@ -12,7 +12,7 @@
 
 ### 首页与插件 / Home & plugins
 
-- 首页雷达中心的底色轻柔呼吸，图标和边框保持不动。有设备时只保留原来的两圈，由内向外依次亮起。搜索时隐藏“本机”字样，短窗口为圆环和提示重新分配空间。切到设置、最小化或关闭系统动画时停止波纹。 / The radar now ripples continuously while in use. Compact windows balance the rings and search text. Waves pause in settings, when minimized, or with system animations off.
+- 首页雷达只保留两道浅灰圆环。淡色光晕从本机图标背后缓慢展开、收回，图标和边框保持不动。搜索时隐藏“本机”字样，短窗口为圆环和提示重新分配空间。切到设置、最小化或关闭系统动画时停止波纹。 / A soft halo expands and contracts behind the fixed hub, with two subtle guide rings. Compact windows balance the rings and search text. Waves pause in settings, when minimized, or with system animations off.
 - 传输进度暂时不变时，进度弧仍有轻微明暗变化。弧长只表示真实进度，不再额外显示亮点。 / Transfer arcs gently pulse between progress updates without moving the endpoint or adding a dot.
 - 插件和商店的安装按钮使用主题色和下载图标。卸载、撤销仍用中性色。 / Install buttons use the accent color and a download glyph where space allows. Remove and undo stay neutral.
 - #542：右上角外观按钮改为在标题栏显示当前模式，不再弹出悬浮提示。原机闪退待复测。 / The appearance button shows the current mode inline instead of opening a tooltip. The reported crash still needs confirmation on the affected PC.

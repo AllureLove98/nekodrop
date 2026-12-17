@@ -30,29 +30,31 @@ fn search_geometry(width: f32, h: f32, diagnostic: bool) -> (f32, f32) {
     (y, (y.min(width * 0.5) - 16.).max(32.))
 }
 
-fn guide_radii(outer: f32, empty: bool) -> impl Iterator<Item = (f32, f32)> {
-    let (inner, count) = if empty {
-        ((outer * 0.45).clamp(45., 64.), if outer >= 76. { 4 } else { 3 })
-    } else {
-        (outer * 0.62, 2)
-    };
-    (0..count).map(move |i| {
-        let fraction = i as f32 / (count - 1) as f32;
-        (inner + (outer - inner) * fraction, fraction)
-    })
+fn guide_radii(outer: f32) -> [(f32, f32); 2] {
+    [((outer * 0.62).max(46.), 0.), (outer, 1.)]
+}
+
+// Leave the history tabs entirely below the fold on short panels.
+fn search_height(viewport: f32) -> f32 {
+    (viewport - 54. - 12. - 60. - 8.).clamp(236., 274.)
 }
 
 #[::core::prelude::v1::test]
-fn occupied_radar_uses_only_the_original_two_rings() {
-    assert_eq!(guide_radii(100., false).collect::<Vec<_>>(), [(62., 0.), (100., 1.)]);
+fn original_guides_and_compact_fold() {
+    assert_eq!(guide_radii(100.), [(62., 0.), (100., 1.)]);
+    for height in [420., 440., 458.] {
+        let viewport = height - 40. - 10.;
+        let tray_end = 54. + search_height(viewport) + 12. + 60.;
+        assert!(tray_end <= viewport && tray_end + 12. > viewport);
+    }
 }
 
 #[::core::prelude::v1::test]
 fn search_guides_clear_hub_and_hint() {
-    for h in [242., 272., 298., 330., 380.] {
+    for h in [234., 242., 272., 298., 330., 380.] {
         for diagnostic in [true, false] {
             let (y, outer) = search_geometry(394., h, diagnostic);
-            let radii: Vec<_> = guide_radii(outer, true).map(|v| v.0).collect();
+            let radii = guide_radii(outer).map(|v| v.0);
             assert!(radii[0] >= 45. && radii.windows(2).all(|pair| pair[1] - pair[0] >= 7.));
             assert_eq!(y - outer, 16.);
             assert_eq!(h - y - outer, if diagnostic { 90. } else { 70. });
@@ -437,18 +439,14 @@ impl Ui {
                 guide_radius(width, r, self.state.devices.len())
             };
             let labels = self.radar_captions(width, r, cx);
-            for (radius, fraction) in guide_radii(outer, empty) {
+            for (radius, fraction) in guide_radii(outer) {
                 if standby && !ready {
                     d = d.child(dashed(x, y, radius, 0., false));
                     continue;
                 }
                 let pulse = clock.map_or(0., |t| motion::ripple(t, fraction));
-                let (color, opacity) = if empty && ready {
-                    (TEAL, 0.16 - 0.075 * fraction + 0.12 * pulse)
-                } else {
-                    (EDGE, if clock.is_some() { 0.64 + 0.36 * pulse } else { 1. })
-                };
-                d = d.child(guide(x, y, radius, 1., color, &labels).opacity(opacity));
+                let opacity = if clock.is_some() { 0.72 + 0.28 * pulse } else { 1. };
+                d = d.child(guide(x, y, radius, 1., EDGE, &labels).opacity(opacity));
             }
             let age = self
                 .state
@@ -480,14 +478,15 @@ impl Ui {
                 })
                 .detach();
             }
+            // One filled wash BEHIND the opaque hub. It retracts fully under
+            // the rim, never reaching the caption, first guide or offer bubble.
+            if !done && let Some(t) = clock {
+                let radius = motion::wash_radius(t);
+                d = d.child(disc(x, y, radius, TEAL).opacity(0.12));
+            }
             d = d
                 .child(
                     disc(x, y, 29. * scale, if done { 0xdff6dd } else { TINT })
-                        .when(!done, |d| {
-                            let mut wash = rgb(TEAL);
-                            wash.a = clock.map_or(0., |t| 0.085 * motion::breath(t));
-                            d.bg(rgb(TINT).blend(wash))
-                        })
                         .border(px(if done { 2.5 } else { 1.5 }))
                         .border_color(rgb(color)),
                 )
@@ -826,7 +825,7 @@ impl Ui {
         }else{
             let mut target=stage_height(self.mode,n);
             if n == 0 && self.mode == 0 {
-                target = (height - 240.).clamp(244., target);
+                target = search_height(height - top - 10.);
             }
             if self.mode==0 && n==4 && self.state.devices.iter().any(|v|v["ask"]["wants"].as_str().is_some_and(|t|t.chars().count()>11)){
                 target=374.;

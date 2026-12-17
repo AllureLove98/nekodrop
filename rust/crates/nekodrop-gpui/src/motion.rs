@@ -236,6 +236,9 @@ impl Scene {
 pub fn breath(t: f32) -> f32 {
     (1. - (std::f32::consts::TAU * t / 3.6).cos()) * 0.5
 }
+pub fn wash_radius(t: f32) -> f32 {
+    28. + 10. * breath(t)
+}
 // A single pulse travels along the existing guides. No extra circles.
 pub fn ripple(t: f32, fraction: f32) -> f32 {
     breath(t - 0.45 - fraction * 0.9).powi(2)
@@ -260,6 +263,10 @@ mod timing {
         }
         assert!(ripple(2.25, 0.) > ripple(2.25, 1.));
         assert!(ripple(3.15, 0.) < ripple(3.15, 1.));
+        for cycle in [0., 3.6, 7.2, 36.] {
+            assert!((wash_radius(cycle) - 28.).abs() < 0.001);
+            assert!((wash_radius(cycle + 1.8) - 38.).abs() < 0.001);
+        }
         assert_eq!([breath(0.), breath(1.8), breath(3.6)], [0., 1., 0.]);
         assert_eq!(
             [peer_pop(0.), peer_pop(0.14), peer_pop(0.46)],
