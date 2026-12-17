@@ -184,6 +184,7 @@
   "nav.dark": "Sombre",
   "nav.appearance": "Apparence",
   "nav.home": "Accueil",
+  "set.uiFont": "Police de l’interface",
   "set.cardRadius": "Coins des cartes",
   "set.resetRadius": "Réinitialiser",
   "set.tab.general": "Général",

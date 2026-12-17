@@ -297,6 +297,10 @@ impl Ui {
         self.nav.tab = Some(i);
     }
     pub(super) fn preview_saved_geometry(&self, cx: &mut App) {
+        if let (Some(parent), Some(font)) = (&self.nav.parent, &self.prefs.general.ui_font) {
+            let _ = parent.update(cx, |s, _| s.state.ui_font.clone_from(font));
+            if fonts::activate(font) { cx.refresh_windows(); }
+        }
         if let (Some(parent), Some(radius)) = (&self.nav.parent, self.prefs.general.radius) {
             let _ = parent.update(cx, |s, _| s.state.card_radius = radius);
         }

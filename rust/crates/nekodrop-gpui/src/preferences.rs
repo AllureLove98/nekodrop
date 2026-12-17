@@ -199,7 +199,7 @@ impl Ui {
             },
         )
     }
-    pub fn section(&self, cx: &mut Context<Self>) -> Div {
+    pub fn section(&self, win: &Window, cx: &mut Context<Self>) -> Div {
         let mut list = div().relative().w_full().h(px(584.));
         match self.tab {
             1 => return self.network_page(cx),
@@ -267,7 +267,7 @@ impl Ui {
             6 => return self.hardware_page(cx),
             7 => {
                 let mut top = 16.;
-                list = self.about_header(list, &mut top, cx);
+                list = self.about_header(list, &mut top, win, cx);
                 let mut checks = self.update_heading(cx);
                 if !self.prefs.updates_expanded {
                     list = checks.place(list, &mut top);

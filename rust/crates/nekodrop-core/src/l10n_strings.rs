@@ -187,6 +187,7 @@ pub static STRINGS: &[(&str, &str, &str)] = &[
     ("nav.dark","深色","Dark"),
     ("nav.appearance","外观","Appearance"),
     ("nav.home", "首页", "Home"),
+    ("set.uiFont","界面字体","Interface font"),
     ("set.cardRadius","卡片圆角","Card corners"),
     ("set.resetRadius","重置","Reset"),
     ("set.tab.general", "常规", "General"),

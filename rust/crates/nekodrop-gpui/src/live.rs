@@ -59,6 +59,7 @@ pub struct Snapshot {
     pub accent: String,
     pub color_mode: String,
     pub card_radius:Option<u8>,
+    pub ui_font: String,
     pub themes: Arc<Vec<Value>>,
     pub system: (bool, u32),
     pub materials: bool,
@@ -106,6 +107,7 @@ pub struct Snapshot {
     pub cards: Value,
     pub card_message: String,
     pub update_status: String,
+    pub download: Option<crate::motion::Download>,
     pub update_tag: Option<String>,
     pub saved: u64,
 }
@@ -417,7 +419,7 @@ async fn run(
     let mut tick = tokio::time::interval(Duration::from_millis(40));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut dirty, mut history, mut counter) = (true, true, 0u64);
-    let (results, mut updates) = mpsc::unbounded_channel::<(String, Option<updater::Release>)>();
+    let (results, mut updates) = mpsc::unbounded_channel::<Input>();
     let mut pending: Option<updater::Release> = None;
     let mut updating = false;
     let mut timer = tokio::time::interval_at(
@@ -428,6 +430,7 @@ async fn run(
     enum Input {
         Identity(bool,bool,bool),
         Updated(String, Option<updater::Release>),
+        Progress(updater::DownloadProgress),
         Command(Option<Action>),
         Frame(Result<Value, tokio::sync::broadcast::error::RecvError>),
         Tick,
@@ -438,7 +441,7 @@ async fn run(
                  Some(_)=requests.join_next(), if !requests.is_empty()=>continue,
                  cmd=rx.recv()=>Input::Command(cmd),
                  Some(event)=identity_rx.recv()=>event,
-                 Some((msg,r))=updates.recv()=>Input::Updated(msg,r),
+                 Some(event)=updates.recv()=>event,
                  _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::BackgroundCheck))},
                  ev=events.recv()=>Input::Frame(ev),
                  _=tick.tick()=>Input::Tick,
@@ -456,8 +459,27 @@ async fn run(
                 s.identity_revision+=1;
                 dirty=true;
             }
+            Input::Progress(p) => {
+                if let Some(download) = &mut s.download {
+                    download.aim(p.percent, std::time::Instant::now());
+                    s.update_status = if p.percent == 100 {
+                        "正在校验安装包…".into()
+                    } else if p.percent > 0 {
+                        format!("{} · {:.1} MB/s", L::f("store.downloadingPct",
+                            &[&download.tag, &p.percent]), p.bytes_per_second as f64 / 1_000_000.)
+                    } else {
+                        L::f("store.downloading", &[&download.tag])
+                    };
+                    dirty = true;
+                }
+            }
             Input::Updated(msg, r) => {
                 updating = false;
+                if r.is_some() {
+                    s.download = None;
+                } else if let Some(download) = &mut s.download {
+                    download.finished = true;
+                }
                 s.update_status = msg;
                 s.update_preview = r.as_ref().is_some_and(|r| r.preview);
                 s.update_tag = r.as_ref().map(|r| r.tag.clone());
@@ -545,7 +567,8 @@ async fn run(
                                 continue;
                             };
                             s.update_tag = None;
-                            s.update_status = "正在下载并校验安装包…".into();
+                            s.update_status = L::f("store.downloading", &[&tag]);
+                            s.download = Some(crate::motion::Download::new(tag, std::time::Instant::now()));
                             let folder = d.core.paths().settings.with_file_name("updates");
                             let source = settings.update_source.clone();
                             let delete = settings.delete_installer_after_install;
@@ -553,7 +576,9 @@ async fn run(
                             tokio::spawn(async move {
                                 let result = async {
                                     let path = updater::download_verified_installer(
-                                        &r, &source, &folder, None,
+                                        &r, &source, &folder, Some(&|p| {
+                                            let _ = tx.send(Input::Progress(p));
+                                        }),
                                     )
                                     .await?;
                                     if !updater::verify_file_sha256(&path, &r.sha256)
@@ -564,12 +589,14 @@ async fn run(
                                     launch_update(&path, delete, show)
                                 }
                                 .await;
-                                let _ = tx.send(match result {
+                                let (msg, release) = match result {
                                     Ok(()) => ("安装程序已启动".into(), None),
                                     Err(e) => (format!("{}: {e}", L::t("update.failed")), Some(r)),
-                                });
+                                };
+                                let _ = tx.send(Input::Updated(msg, release));
                             });
                         } else {
+                            s.download = None;
                             s.update_status = L::t("update.checking");
                             let preview = settings.preview_updates;
                             tokio::spawn(async move {
@@ -596,7 +623,7 @@ async fn run(
                                     }
                                     _ => (L::t("update.checkFailed"), None),
                                 };
-                                let _ = tx.send(response);
+                                let _ = tx.send(Input::Updated(response.0, response.1));
                             });
                         }
                         updating = true;
@@ -889,6 +916,10 @@ async fn run(
             },
             Input::Tick => {
                 counter += 1;
+                if s.download.as_ref().is_some_and(|d| d.settled(std::time::Instant::now())) {
+                    s.download = None;
+                    dirty = true;
+                }
                 if browse.should_stop(tr.finished(), std::time::Instant::now()) {
                     tr.look(&d.core, false);
                     radio.look(false);
@@ -1000,6 +1031,7 @@ async fn run(
                     s.accent = settings.accent.clone();
                     s.color_mode.clone_from(&settings.color_mode);
                     s.card_radius=settings.card_radius.map(|v|v.min(20));
+                    s.ui_font.clone_from(&settings.ui_font);
                     s.sort = settings.sort_received_files;
                     s.finder_look = settings.finder_look;
                     s.language = settings.language.clone();

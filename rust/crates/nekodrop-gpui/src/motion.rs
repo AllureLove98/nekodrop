@@ -60,6 +60,58 @@ impl Track {
         self.since = now;
     }
 }
+// Reuse the radar's velocity-preserving interpolation. Never block verification
+// or installer launch for the fade, even on a fast local mirror.
+#[derive(Clone)]
+pub struct Download {
+    pub tag: String,
+    pub finished: bool,
+    start: Instant,
+    fill: Track,
+}
+impl Download {
+    const FADE: std::time::Duration = std::time::Duration::from_millis(260);
+    pub fn new(tag: String, now: Instant) -> Self {
+        Self {
+            tag,
+            start: now,
+            finished: false,
+            fill: Track { velocity: 0., since: now, from: 0., to: 0. },
+        }
+    }
+    pub fn aim(&mut self, percent: u8, now: Instant) {
+        self.fill.aim(percent.min(100) as f32 / 100., now.max(self.start + Self::FADE));
+    }
+    pub fn frame(&self, now: Instant, still: bool) -> (f32, f32, f32) {
+        if still { return (1., self.fill.to, 0.); }
+        let t = now.saturating_duration_since(self.start).as_secs_f32();
+        let u = (t / Self::FADE.as_secs_f32()).min(1.);
+        (u * u * (3. - 2. * u), self.fill.at(now), t)
+    }
+    pub fn filling(&self, level: f32) -> bool {
+        self.fill.to > 0. && level < 1.
+    }
+    pub fn settled(&self, now: Instant) -> bool {
+        self.finished && self.fill.at(now) >= 1.
+    }
+}
+#[test]
+fn download_fades_before_filling_and_resets_on_fallback() {
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    let mut d = Download::new(String::new(), start);
+    d.aim(50, at(10));
+    assert_eq!(d.frame(at(130), false), (0.5, 0., 0.13));
+    assert_eq!(d.frame(at(130), true).1, 0.5);
+    assert!((0.0..0.5).contains(&d.frame(at(380), false).1));
+    assert_eq!(d.frame(at(510), false).1, 0.5);
+    d.aim(0, at(520));
+    assert_eq!(d.frame(at(520), false).1, 0.);
+    d.aim(100, at(530));
+    d.finished = true;
+    assert!(!d.settled(at(540)));
+    assert!(d.settled(at(800)));
+}
 #[derive(Clone)]
 pub struct Peer {
     pub completed: Instant,
@@ -400,17 +452,24 @@ impl Glide {
         cx: &mut Context<Ui>,
     ) {
         let max = f32::from(h.max_offset().height).max(0.);
-        let delta = match event.delta {
+        #[cfg(windows)]
+        let pan = super::touch::pan_delta();
+        #[cfg(not(windows))]
+        let pan: Option<f32> = None;
+        let delta = pan.unwrap_or_else(|| match event.delta {
             ScrollDelta::Pixels(p) => f32::from(p.y),
             ScrollDelta::Lines(p) => p.y / lines() * 40.,
-        };
+        });
         if max == 0. || delta == 0. {
             return;
         }
         cx.stop_propagation();
+        if pan.is_some() {
+            self.target = None;
+        }
         let from = self.target.unwrap_or_else(|| -f32::from(h.offset().y));
         let target = (from - delta).clamp(0., max);
-        if still {
+        if still || pan.is_some() {
             *self = Self::default();
             h.set_offset(point(px(0.), px(-target)));
         } else {

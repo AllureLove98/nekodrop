@@ -131,6 +131,8 @@ pub fn open(parent: &Ui, cx: &mut App) {
         },
         move |window, cx| {
             placement::place(window, target);
+            #[cfg(windows)]
+            touch::install(placement::handle(window));
             window.set_window_title(&title);
             let owner = owner.clone();
             let live = live.clone();

@@ -184,6 +184,7 @@
   "nav.dark": "Тёмная",
   "nav.appearance": "Оформление",
   "nav.home": "Главная",
+  "set.uiFont": "Шрифт интерфейса",
   "set.cardRadius": "Скругление карточек",
   "set.resetRadius": "Сбросить",
   "set.tab.general": "Общие",

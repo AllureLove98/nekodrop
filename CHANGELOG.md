@@ -10,6 +10,10 @@
 
 ## v3.3.6 (Preview / 预览版)
 
+- 字体：修复部分自定义系统字体下，悬停接收路径和插件状态时可能出现的闪退。「常规」新增界面字体选择，默认跟随 Windows，无法识别时回退。 / Validate Windows UI fonts before rendering tooltips and add a font selector with automatic fallback in General.
+- 触控：支持单指轻点、滑动列表，以及拖动滚动条和圆角滑块。滑动时不触发沿途按钮。 / Tap controls, pan lists and drag the scrollbar or corner-radius slider with one finger.
+- 更新：下载时白猫图标的底色先淡出，再随下载进度从下往上填满。首页和「关于与更新」同步显示进度与速度。 / The cat tile fades to gray and refills from the bottom during downloads. Home and About show progress and speed.
+
 - 雷达：搜索、发现设备和传输时保持圆心与双环大小不变。设备中心落在外环上，增减设备时沿圆弧移位，四设备不再横向拉伸。 / Keep the radar center and guides fixed across discovery and transfers. Device centers follow the outer circle, including the four-device layout.
 - 动效：中心光晕改为逐帧绘制，切回窗口时延续呼吸节奏。收发进度弧在进度更新时平滑接续，不再单独对齐端点像素。 / Draw the halo in sync with frames, preserve its phase on focus changes and smooth progress updates and arc caps.
 - 诊断：识别统一引擎中的 AirDrop 进程，区分历史日志与本次启动记录（#545）。这项修正针对报告误判，不代表已解决设备发现问题。 / Recognize the unified AirDrop worker and flag stale diagnostics. This corrects reporting, not the underlying discovery issue.

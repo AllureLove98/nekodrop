@@ -184,6 +184,7 @@
   "nav.dark": "Dark",
   "nav.appearance": "Appearance",
   "nav.home": "Home",
+  "set.uiFont": "Interface font",
   "set.cardRadius": "Card corners",
   "set.resetRadius": "Reset",
   "set.tab.general": "General",

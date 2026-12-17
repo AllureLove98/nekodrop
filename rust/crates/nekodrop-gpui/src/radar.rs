@@ -656,7 +656,7 @@ impl Ui {
         let send = self.page == Send;
         let top = if send {
             100.
-        } else if self.banner {
+        } else if self.banner || self.state.download.is_some() {
             85.
         } else {
             40.
@@ -759,7 +759,12 @@ impl Ui {
                     ));
             }
         } else {
-            if self.banner {
+            if let Some(download) = &self.state.download {
+                root = root
+                    .child(at(0., 40., width, 45.).bg(rgb(TINT)))
+                    .child(about::download_logo(14., 48., 29., download, self.still, win))
+                    .child(txt(54., 62., width - 66., self.state.update_status.clone(), 12., INK));
+            } else if self.banner {
                 root = root
                     .child(at(0., 40., width, 45.).bg(rgb(TINT)))
                     .child(strong(txt(
@@ -785,8 +790,9 @@ impl Ui {
                         |s, _, _| {
                             if let Some(tag) = s.state.update_tag.clone() {
                                 s.dispatch(live::Action::Update(Some(tag)))
+                            } else {
+                                s.banner = false;
                             }
-                            s.banner = false;
                         },
                     ))
                     .child(click(
