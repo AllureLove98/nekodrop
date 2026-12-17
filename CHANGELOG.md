@@ -17,6 +17,12 @@
 - 插件和商店的安装按钮使用主题色和下载图标。卸载、撤销仍用中性色。 / Install buttons use the accent color and a download glyph where space allows. Remove and undo stay neutral.
 - #542：右上角外观按钮改为在标题栏显示当前模式，不再弹出悬浮提示。原机闪退待复测。 / The appearance button shows the current mode inline instead of opening a tooltip. The reported crash still needs confirmation on the affected PC.
 
+### 关于与更新 / About & updates
+
+- 版本卡和官网入口使用随主题变色的猫咪图标。更新选项收进「更新设置」，保留手动检查、自动检查、预览版、下载源和安装包清理。 / The version card and website use the themed cat icon. Manual updates stay up front; expand Update settings for automatic checks, previews, download sources and installer cleanup.
+- 「生成诊断报告」与托盘菜单共用同一套保存流程。需要完整运行日志时，可单独点「抓取日志」。 / Save a diagnostic report using the same action as the tray, or collect logs separately with the installed tool.
+- 新增官网、GitHub Wiki、问题反馈、QQ 群、Telegram、许可证和第三方组件入口。 / Added links to the website, GitHub Wiki, issues, QQ, Telegram, license and third-party credits.
+
 ## v3.3.3 (Preview / 预览版)
 
 > **v3.3 全新 Rust + GPUI 原生客户端（预览版）**：整套前端从 C# WPF 重写为 **Rust + GPUI**（零 .NET、零 WebView2），安装包从约 **78 MB 缩减至 19 MB**，支持 Windows Fluent 磨砂/云母材质、一体化可折叠侧栏与富媒体系统通知。覆盖安装保留全部设置、账号、历史与插件；稳定版通道仍保留 `v3.2.0`。 / **v3.3 Brand-new Rust + GPUI native client (Preview)**: rewritten from C# WPF (zero .NET, zero WebView2), installer shrunk from **~78 MB to 19 MB**, with native Fluent materials, unified expandable sidebar, and rich notifications. Installs in place while preserving all settings, accounts, history, and plugins; Stable stays on `v3.2.0`.
