@@ -73,6 +73,7 @@ pub enum Gateway {
     Alive(std::net::Ipv4Addr),
 }
 pub struct Native {
+    pub current_denied: bool,
     pub current: Option<WlanNetwork>,
     pub saved: Vec<SavedProfile>,
     pub mac: Option<String>,
@@ -97,6 +98,10 @@ pub trait HardwareBackend: Send + Sync {
     fn native(&self, c: &CardInfo) -> Native;
     fn wired(&self) -> bool;
     fn backup(&self, c: &CardInfo) -> Result<()>;
+    /// Ensures required firmware blobs for `c` exist on disk before taking the card.
+    fn ensure_firmware(&self, _c: &CardInfo) -> Result<()> {
+        Ok(())
+    }
     fn bind_proxy(&self, c: &CardInfo) -> Result<()>;
     fn bind_vendor(&self, c: &CardInfo, inf: &str) -> Result<()>;
     /// True once the Windows driver runs on the card, waiting a few seconds for it.
@@ -111,6 +116,7 @@ pub trait HardwareBackend: Send + Sync {
         cancel: &dyn Fn() -> bool,
     ) -> bool;
     fn sync_wake(&self, c: &CardInfo, cancel: &dyn Fn() -> bool);
+    fn repair_awdl_ipv6(&self) -> crate::awdl_ipv6::Ipv6;
     fn tap(&self) -> Option<Adapter>;
     fn station(
         &self,
@@ -196,6 +202,8 @@ struct SupervisorRuntime {
     rows: Vec<WifiAp>,
     scan_at: Option<Instant>,
     scan_start: Option<Instant>,
+    /// awdl0's missing IPv6 was looked into once since the service started (#504).
+    ipv6_checked: bool,
     pending_join: Option<Value>,
     pending_scan: Option<String>,
     scan_count: u8,
@@ -257,6 +265,7 @@ impl SupervisorRuntime {
             rows: vec![],
             scan_at: None,
             scan_start: None,
+            ipv6_checked: false,
             pending_join: None,
             pending_scan: None,
             scan_count: 0,

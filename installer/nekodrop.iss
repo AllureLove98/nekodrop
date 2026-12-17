@@ -3,7 +3,7 @@
 ; needed), the user-mode radios, awdld + Wintun, the native Rust AirDrop engine
 ; (nekodrop-airdrop.exe), native Rust protocol workers, the register-proxy
 ; driver, TAP-Windows, firewall rules and the service.
-#define AppVersion "3.2.0"
+#define AppVersion "3.3.4"
 
 [Setup]
 AppId={{6C1F2E7A-4B8E-4E57-9C61-5E2B1D0A9F31}
@@ -16,7 +16,11 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
+#ifdef WpfRollback
+OutputBaseFilename=rollback-wpf-{#AppVersion}-setup
+#else
 OutputBaseFilename=nekodrop-{#AppVersion}-setup
+#endif
 OutputDir=..\build
 SolidCompression=yes
 WizardStyle=modern
@@ -91,10 +95,14 @@ uk.ClashEgress=Стежити за Wi-Fi nekodrop у клієнтах Clash (д�
 uk.ServiceDisabled=nekodrop оновлено. AirDrop призупинено, бо його службу Windows вимкнено.%n%nЩоб знову користуватися ним, установіть для служби nekodrop AirDrop тип запуску «Автоматично» і запустіть її в «Службах» Windows.
 
 [Tasks]
-Name: "desktop"; Description: "{cm:Desktop}"; Flags: unchecked
+Name: "desktop"; Description: "{cm:Desktop}"
 
 [Files]
+#ifdef WpfRollback
+Source: "..\build\stage-wpf\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
+#else
 Source: "..\build\stage\*"; DestDir: "{tmp}\nekodrop-stage"; Flags: recursesubdirs ignoreversion deleteafterinstall
+#endif
 
 [Icons]
 ; The AppUserModelID lets Windows show nekodrop's notifications under its own name.
@@ -153,7 +161,7 @@ end;
 function GetClientParameters(Param: String): String;
 begin
   if LanShareOnlyInstall then
-    Result := '--xiaomi-setup'
+    Result := '--settings'
   else
     Result := '';
 end;
@@ -249,7 +257,7 @@ begin
       // Non-postinstall [Run] entries execute before this hook copies the new client.
       LaunchArgs := '--background';
       if CommandLineHas('/SHOWAPP') then
-        if LanShareOnlyInstall then LaunchArgs := '--xiaomi-setup' else LaunchArgs := '';
+        if LanShareOnlyInstall then LaunchArgs := '--settings' else LaunchArgs := '';
       if not ExecAsOriginalUser(ExpandConstant('{app}\nekodrop.exe'), LaunchArgs,
           ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
         Log(Format('Could not start the installed client (error %d).', [Code]));

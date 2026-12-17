@@ -40,13 +40,13 @@ nekodrop 通过模块化底层驱动后端（`CardCatalog` + `radio_backend.h`�
 | **MediaTek MT7927 / AMD RZ738**（Wi-Fi 7） | `14C3:7927` `14C3:6639` `14C3:0738` | linux-firmware `mediatek/mt7927/WIFI_*_MT6639*`（`mtradio --mt7927`，仅按需接管） | 🧪 实验性，已内置；一张卡与 iPhone 双向 AirDrop 可用，接收约 9 MB/s |
 | **MediaTek MT7922 / AMD RZ616** | \`14C3:0616\` \`14C3:7922\` | linux-firmware \`WIFI_RAM_CODE_MT7922_1\`（\`mtkradio\`，5 GHz 同时连 Wi-Fi / 按需） | **Diamond（钻石）**；5 GHz 并发和双向 AirDrop 已实测（[#387](../../../pull/387)，[MT7922.md](MT7922.md)） |
 | **MediaTek MT7921 / AMD RZ608** | `14C3:7961` `14C3:0608` | linux-firmware `WIFI_RAM_CODE_MT7961_1`（`mtkradio`，仅按需接管） | 🧪 实验性，已内置；一张 `14C3:7961` 与 iPad 双向 AirDrop 可用：接收 16–53 MB/s，发送约 0.5 MB/s（[#308](../../../issues/308)）。「同时」模式已关闭（[#72](../../../issues/72)） |
-| **MediaTek MT7920** | `14C3:7920` | linux-firmware `WIFI_RAM_CODE_MT7961_1a`（`mtkradio`，仅按需接管） | 🧪 实验性，已内置；在 Acer Nitro ANV15-52 上与 iPhone 16 Pro 双向传输成功（[#490](https://github.com/zheznanohana/nekodrop/pull/490)） |
+| **MediaTek MT7920** | `14C3:7920` | linux-firmware `WIFI_RAM_CODE_MT7961_1a`（`mtkradio`，5 GHz 同时连 Wi-Fi / 按需） | 🧪 实验性，已内置；两台 Acer Nitro 双向传输成功，其中一台验证了 5 GHz 同时上网（[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#505](https://github.com/zheznanohana/nekodrop/pull/505)） |
 | **Intel Wi-Fi 6 AX203**（Arrow Lake，CNVi） | `8086:7740` | linux-firmware `bz-b0-hr-b0-100` + PNVM（`iwx` 的 Bz/MLD 路径，同时连 Wi-Fi / 按需） | ✅ 已在真机实测：Mac ↔ PC 双向 AirDrop，Mac 能看到本机 |
 | Meteor Lake 上的 Intel Wi-Fi 6E AX211（Ma，CNVi） | `8086:7E40` | linux-firmware `ma-b0-gf-a0-89` + PNVM（`iwx` 的 AX210 传输 + MLD 路径，同时连 Wi-Fi / 按需） | 🧪 实验性，已内置；在一台真机上双向 AirDrop 可用 |
 | Intel SnJ `2726`、QnJ `2720`、Ma `2729` | `8086:` | 上游没有固件 | ❌ |
 | **Intel Wi-Fi 7 BE200**（独立网卡） | `8086:272B` | linux-firmware `gl-c0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，目前只能按需） | 🧪 实验性，已内置；`v2.2.9` 已加固 4096 字节页对齐与双 LMAC 诊断，欢迎实测反馈（[#53](../../../issues/53)、[docs/BE200.md](BE200.md)） |
 | Intel Wi-Fi 6E AX211（Lunar Lake，CNVi） | `8086:A840`，子系统 `0090` `0094` `0098` `009C` | linux-firmware `bz-b0-gf-a0-100` + PNVM（`iwx` 的 Bz/MLD 路径，同时连 Wi-Fi / 按需） | 🧪 实验性，v2.8.7 起支持（[#383](../../../issues/383)） |
-| **Intel Wi-Fi 7 BE201**（CNVi） | `8086:A840` | linux-firmware `bz-b0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，同时联网（实验性）与按需） | 🧪 实验性，已内置；在一台真机上双向 AirDrop 可用；同时联网时 iPhone 给电脑传大文件会卡住，传大文件请用按需模式；Wi-Fi 重连需要重启固件，会中断约 13–25 秒（[docs/BE200.md](BE200.md)） |
+| **Intel Wi-Fi 7 BE201**（CNVi） | `8086:A840`；`8086:7740`，子系统 `00E0` `00E4` `00E8` `00EC` | linux-firmware `bz-b0-fm-c0-100`（`iwx` 的 Bz/MLD 路径，同时联网（实验性）与按需） | 🧪 实验性，已内置；`A840` 已在一台真机上双向 AirDrop 可用；`7740` 上的 BE201 于 [#347](../../../issues/347) 加入，走同一条路径，尚未在 `7740` 真机验证；同时联网时 iPhone 给电脑传大文件会卡住，传大文件请用按需模式；Wi-Fi 重连需要重启固件，会中断约 13–25 秒（[docs/BE200.md](BE200.md)） |
 | Panther Lake 上的 **Intel Wi-Fi 7 BE211**（CNVi） | `8086:E440` | linux-firmware `sc-a0-wh-b0-c102`（`iwx` 的 Bz/MLD 路径，同时联网（实验性）与按需） | 🧪 实验性，已内置；发送峰值 24.6 MB/s，接收 23.8 MB/s（[#477](../../../pull/477)） |
 | Panther Lake 上的 Intel Wi-Fi 6E AX211（CNVi） | `8086:E440`，子系统 `0094` | linux-firmware `sc-a0-gf-a0-100`（`iwx` 的 Bz/MLD 路径，同时联网与按需） | 🧪 实验性，已内置 |
 | Lunar Lake 上的 Intel BE211（Wi-Fi 7，CNVi，WH 射频） | `8086:A840` | 固件不同，未移植 | ❌ |

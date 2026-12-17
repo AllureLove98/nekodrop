@@ -35,6 +35,14 @@ const AX211_BZ_SUBSYS_IDS: [&str; 4] = [
     r"PCI\VEN_8086&DEV_A840&SUBSYS_00988086",
     r"PCI\VEN_8086&DEV_A840&SUBSYS_009C8086",
 ];
+/// 8086:7740 on these subsystems is the Wi-Fi 7 BE201 (FM radio) on Arrow Lake
+/// (Intel's netwtw6e.inf, #347), not the AX203 (HR) or AX211 (GF) of the same ID.
+const BE201_ARL_SUBSYS_IDS: [&str; 4] = [
+    r"PCI\VEN_8086&DEV_7740&SUBSYS_00E08086",
+    r"PCI\VEN_8086&DEV_7740&SUBSYS_00E48086",
+    r"PCI\VEN_8086&DEV_7740&SUBSYS_00E88086",
+    r"PCI\VEN_8086&DEV_7740&SUBSYS_00EC8086",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChipKind {
@@ -81,11 +89,13 @@ impl AdapterCapabilities {
         station_on_24ghz: true,
     };
     /// Intel BE200 (Bz/Gl, Wi-Fi 7, FM radio): concurrent Wi-Fi via late_listener
-    /// (matching BE201) + fast-send window (`--tx-window 64`); no A-MPDU TX.
+    /// (matching BE201) + fast-send window (`--tx-window 64`). It takes
+    /// `--aggregate` on the same MLD listener path as the BE211 (experimental);
+    /// without it the AirDrop send ran at about 4 MB/s.
     pub const BE200: Self = Self {
         supports_concurrent_wifi: true,
         supports_fast_send: true,
-        supports_aggregate: false,
+        supports_aggregate: true,
         min_bar_bytes: 0x2000,
         station_on_24ghz: true,
     };
@@ -369,6 +379,21 @@ pub fn ax211_bz_profile() -> AdapterProfile {
     intel("A840", "AX211 (Bz, experimental)")
 }
 
+/// BE201 (FM radio) on Arrow Lake-H CNVi `8086:7740`, subsystems `00E[048C]8086` (#347):
+/// the same firmware, capabilities and launch as the `8086:A840` BE201, by PCI ID.
+pub fn be201_arl_profile() -> AdapterProfile {
+    pcie(
+        "8086",
+        "7740",
+        "Intel",
+        "BE201 (experimental)",
+        ChipKind::Iwx,
+        AdapterCapabilities::BE201,
+        INTEL_PROVIDERS,
+        None,
+    )
+}
+
 /// AX211 (GF radio) on `8086:E440&SUBSYS_00948086`: the other radio of the Panther
 /// Lake card, whose usual carrier is the BE211 (WH) in `builtin_profiles()`.
 pub fn ax211_sc_profile() -> AdapterProfile {
@@ -387,6 +412,14 @@ pub fn ax211_sc_profile() -> AdapterProfile {
 /// Whether `profile` is the BE211 (WH radio), not the AX211 that shares `8086:E440`.
 pub fn is_be211(profile: &AdapterProfile) -> bool {
     profile.vendor_id == "8086" && profile.device_id == "E440" && *profile != ax211_sc_profile()
+}
+
+/// Whether `profile` is the BE200: the discrete `8086:272B`, or the BE200 model
+/// chosen by hand in settings for another Intel device ID.
+pub fn is_be200(profile: &AdapterProfile) -> bool {
+    profile.vendor_id == "8086"
+        && (profile.device_id.eq_ignore_ascii_case("272B")
+            || profile.radio_family.as_deref() == Some("be200"))
 }
 
 /// Whether `profile` is one of the AX201 SoF/HR2 variants (`7AF0` or `7A70` `SUBSYS_00748086`).
@@ -590,12 +623,22 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             None,
         ),
         pcie(
+            "0B48",
+            "7922",
+            "MediaTek",
+            "MT7922",
+            ChipKind::Mt792x,
+            AdapterCapabilities::MTK_CONCURRENT,
+            MTK_RADIO_PROVIDERS,
+            None,
+        ),
+        pcie(
             "14C3",
             "7920",
             "MediaTek",
             "MT7920",
             ChipKind::Mt792x,
-            AdapterCapabilities::MTK_ONDEMAND,
+            AdapterCapabilities::MTK_CONCURRENT,
             MTK_RADIO_PROVIDERS,
             None,
         ),
@@ -723,6 +766,15 @@ pub fn classify_instance_id_with_plugins(
             .any(|prefix| matches_prefix_id(instance_id, prefix))
         {
             return Some(ax211_bz_profile());
+        }
+        if bus == RadioBus::Pci && vendor == "8086" && device == "7740"
+            && BE201_ARL_SUBSYS_IDS
+                .iter()
+                .any(|prefix| matches_prefix_id(instance_id, prefix))
+        {
+            // Arrow Lake-H CNVi: the FM subsystem IDs are the Wi-Fi 7 BE201 (#347);
+            // everything else on 7740 stays the built-in AX203 (HR).
+            return Some(be201_arl_profile());
         }
         if bus == RadioBus::Pci && vendor == "8086" && device == "E440"
             && matches_prefix_id(instance_id, E440_GF_SUBSYS_ID)
@@ -943,7 +995,7 @@ pub fn manual_profile(instance_or_hw_id: &str, model_key: &str) -> Option<Adapte
     };
     let caps = if chip == ChipKind::Mt7927 {
         AdapterCapabilities::MT7927
-    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7920" | "7961" | "0608") {
+    } else if chip == ChipKind::Mt792x && matches!(d.as_str(), "7961" | "0608") {
         AdapterCapabilities::MTK_ONDEMAND
     } else {
         m.capabilities
@@ -1006,7 +1058,7 @@ mod tests {
     #[test]
     fn catalog_has_37_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 37);
+        assert_eq!(profiles.len(), 38);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
@@ -1177,13 +1229,49 @@ mod tests {
     }
 
     #[test]
-    fn be200_v298_supports_concurrent_and_fast_send_without_aggregate() {
+    fn separates_7740_be201_from_ax203_and_ax211() {
+        for sub in ["00E0", "00E4", "00E8", "00EC", "00e4"] {
+            let id = format!(r"PCI\VEN_8086&DEV_7740&SUBSYS_{sub}8086&REV_00\3&11583659&0&A3");
+            let matched = match_active(&id).unwrap();
+            assert_eq!(matched, be201_arl_profile(), "8086:7740 subsys {sub} must be BE201");
+            assert_eq!(matched.family_name, "BE201 (experimental)");
+            assert_eq!(matched.capabilities, AdapterCapabilities::BE201);
+            assert_eq!(matched.device_id, "7740");
+            assert!(matched.radio_family.is_none());
+            assert_eq!(effective_mode(NetMode::Concurrent, &matched.capabilities), NetMode::Concurrent);
+        }
+        // Other 7740 modules (HR, GF, bare, another vendor's subsystem, 5-digit)
+        // keep the built-in AX203 profile and its default capabilities.
+        for id in [
+            r"PCI\VEN_8086&DEV_7740&SUBSYS_00948086&REV_00\3&1",
+            r"PCI\VEN_8086&DEV_7740&SUBSYS_00748086&REV_00\3&1",
+            r"PCI\VEN_8086&DEV_7740",
+            r"PCI\VEN_8086&DEV_7740&SUBSYS_00E48087",
+            r"PCI\VEN_8086&DEV_77400&SUBSYS_00E48086",
+        ] {
+            match match_active(id) {
+                Some(p) => {
+                    assert_ne!(p, be201_arl_profile(), "{id} must not be BE201");
+                    assert_eq!(p.capabilities, AdapterCapabilities::INTEL_DEFAULT, "{id}");
+                }
+                // 5-digit device IDs are not parsed at all.
+                None => assert!(id.contains("DEV_77400"), "{id} must match"),
+            }
+        }
+        let other = match_active(r"PCI\VEN_8086&DEV_7740&SUBSYS_01108086").unwrap();
+        assert_ne!(other, be201_arl_profile());
+        assert_eq!(other.capabilities, AdapterCapabilities::INTEL_DEFAULT);
+    }
+
+    #[test]
+    fn be200_supports_concurrent_fast_send_and_aggregate() {
         let be = match_active(r"PCI\VEN_8086&DEV_272B&SUBSYS_00F48086&REV_1A\4&1").unwrap();
         assert_eq!(be.chip, ChipKind::Iwx);
         assert_eq!(be.radio_family.as_deref(), Some("be200"));
+        assert!(is_be200(&be));
         assert!(be.capabilities.supports_concurrent_wifi);
         assert!(be.capabilities.supports_fast_send);
-        assert!(!be.capabilities.supports_aggregate);
+        assert!(be.capabilities.supports_aggregate);
         assert_eq!(be.capabilities.min_bar_bytes, 0x2000);
         assert!(be.capabilities.station_on_24ghz);
         assert_eq!(effective_mode(NetMode::Concurrent, &be.capabilities), NetMode::Concurrent);
@@ -1248,7 +1336,7 @@ mod tests {
         assert!(manual_profile(r"PCI\VEN_14C3&DEV_7925", "mt7927").is_none());
 
         let m7920 = manual_profile(r"PCI\VEN_14C3&DEV_7920", "mt7922").unwrap();
-        assert_eq!(m7920.capabilities, AdapterCapabilities::MTK_ONDEMAND);
+        assert_eq!(m7920.capabilities, AdapterCapabilities::MTK_CONCURRENT);
 
         // MT7921 on-demand downgrade when chosen via mt7922 model
         let m7961 = manual_profile(r"PCI\VEN_14C3&DEV_7961", "mt7922").unwrap();

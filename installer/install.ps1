@@ -61,6 +61,22 @@ $WifiChips = @{
   '8086:2720' = @('intel-fw', 'Intel QnJ')
   '8086:2726' = @('intel-fw', 'Intel SnJ')
   '8086:2729' = @('intel-fw', 'Intel Ma (Meteor Lake CNVi)')
+  # Intel cards before the AX200 generation (Linux iwlwifi's 7000/8000/9000 device
+  # IDs): upstream has firmware, but loading it and the queues work differently.
+  '8086:08B1' = @('intel-old', 'Intel Wireless-AC 7260')
+  '8086:08B2' = @('intel-old', 'Intel Wireless-AC 7260')
+  '8086:08B3' = @('intel-old', 'Intel Wireless-AC 3160')
+  '8086:08B4' = @('intel-old', 'Intel Wireless-AC 3160')
+  '8086:095A' = @('intel-old', 'Intel Wireless-AC 7265')
+  '8086:095B' = @('intel-old', 'Intel Wireless-AC 7265')
+  '8086:3166' = @('intel-old', 'Intel Wireless-AC 3165')
+  '8086:24FB' = @('intel-old', 'Intel Wireless-AC 3168')
+  '8086:24F3' = @('intel-old', 'Intel Wireless-AC 8260')
+  '8086:24F4' = @('intel-old', 'Intel Wireless-AC 8260')
+  '8086:24FD' = @('intel-old', 'Intel Wireless-AC 8265')
+  '8086:2526' = @('intel-old', 'Intel Wireless-AC 9260')
+  '8086:9DF0' = @('intel-old', 'Intel Wireless-AC 9560 (8th/9th gen Core)')
+  '8086:A370' = @('intel-old', 'Intel Wireless-AC 9560 (8th/9th gen Core)')
   # Intel Wi-Fi 7 (Linux iwlwifi's Bz/Gl/Sc device IDs): BE200 and the
   # BE201-class FM radio are experimental (Concurrent and on-demand).
   '8086:272B' = @('intel-be-exp', 'Intel BE200 (Wi-Fi 7)')
@@ -89,6 +105,7 @@ $WifiChips = @{
   '14C3:7961' = @('supported-mtk', 'MediaTek MT7921')
   '14C3:0608' = @('supported-mtk', 'MediaTek MT7921 (AMD RZ608)')
   '14C3:7922' = @('supported-mtk', 'MediaTek MT7922')
+  '0B48:7922' = @('supported-mtk', 'MediaTek MT7922')
   '14C3:0616' = @('supported-mtk', 'MediaTek MT7922 (AMD RZ616)')
   '14C3:7925' = @('supported-mt7925', 'MediaTek MT7925')
   '14C3:0717' = @('supported-mt7925', 'MediaTek MT7925 (AMD RZ717)')
@@ -130,6 +147,7 @@ $WifiKinds = @{
   'supported-rtw89' = @('supported by nekodrop (on-demand AirDrop, built-in RTL8922AE backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the card only during AirDrop transfers.')
   'supported-rtl-usb' = @('supported by nekodrop (on-demand AirDrop, USB WinUSB backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the adapter only during AirDrop transfers.')
   'intel-fw'      = @('not supported: its firmware is not shipped upstream', 'nekodrop runs the Intel cards whose firmware ForbiddenItlwm ships (API 68); this one has none there.')
+  'intel-old'     = @('not supported: an older Intel generation that needs a separate radio driver', 'Adding its ID is not enough, so nekodrop has no plan for it. An Intel AX200 or AX210 works if the laptop accepts another card.')
   'intel-be-exp'  = @('supported by nekodrop (experimental, Concurrent Wi-Fi beside AirDrop or on-demand)', 'Joins Wi-Fi beside AirDrop or runs on demand while Windows keeps Wi-Fi. Please post a diagnostic report in an issue whether it works or not.')
   'intel-be211'   = @('not supported: Intel BE211 uses an unported WH radio', 'The BE211 needs different firmware from the BE201 despite sharing PCI ID 8086:A840.')
   'intel-be'      = @('not supported: this Intel Wi-Fi 7 card is not ported yet', 'Among Intel Wi-Fi 7 cards nekodrop runs only the BE200, the BE201 and the Panther Lake BE211, all experimental; others need a port (docs/BE200.md).')
@@ -169,7 +187,13 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
   elseif ($bus -eq 'PCI' -and $vendor) {
     $key = $vendor + ':' + $device
     # 8086:7740 carries AX203, AX211 or a Wi-Fi 7 module; Intel's driver names it (#30).
-    if ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
+    # On an FM radio it is the BE201 (#347): experimental, like the A840 BE201.
+    # Once the register proxy has taken the card its friendly name is the proxy's,
+    # so the Intel INF's BE201 subsystems (00E0/00E4/00E8/00EC) are recognised too.
+    if ($vendor -eq '8086' -and $device -eq '7740' -and
+        ($InstanceId -match '^PCI\\VEN_8086&DEV_7740&SUBSYS_00E[048C]8086(?=&|\\|$)' -or $FriendlyName -match '\bBE201\b')) {
+      $kind = 'intel-be-exp'; $chip = 'Intel BE201 (Wi-Fi 7, CNVi)' }
+    elseif ($vendor -eq '8086' -and $device -eq '7740' -and $FriendlyName -match '(?i)Wi-?Fi 7|\bBE2\d\d\b') { $kind = 'intel-be'; $chip = 'Intel Wi-Fi 7 (CNVi, 8086:7740)' }
     # A840 on these subsystems is an AX211 (GF radio), not a BE201 (#383).
     elseif ($id -match '^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Wi-Fi 6E, CNVi)' }
     elseif ($id -match '^PCI\\VEN_8086&DEV_E440&SUBSYS_00948086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Panther Lake GF)' }
@@ -203,18 +227,20 @@ function Test-KnownWifiId([string]$InstanceId) {
 # The supported-card check: exact Intel, Realtek, MediaTek and TP-Link USB IDs,
 # with a 4-hex boundary so a 5-digit device ID (e.g. DEV_43F01, DEV_C8520 or
 # PID_01500) can never match.
-$SupportedCardPattern = '^(?:PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7920|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\VID_2357&PID_0150)(?=&|\\|$)'
+$SupportedCardPattern = '^(?:PCI\\(?:VEN_8086&DEV_(' + ($SupportedIntelIds -join '|') + ')|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7920|7961|0608|7922|0616|7925|0717|7927|6639|0738)|VEN_0B48&DEV_7922)|USB\\VID_2357&PID_0150)(?=&|\\|$)'
 # 8086:7740 is the Arrow Lake CNVi slot. Which radio module sits on it (AX203
 # HR, AX211 GF, BE201/BE211 Wi-Fi 7) the radio only reads at bring-up, so the
 # card failed there with "unsupported card: Bz with RF type ..." (#30). Intel's
-# own driver names the module, so a Wi-Fi 7 name on that ID is refused here.
+# own driver names the module, so a Wi-Fi 7 name on that ID is refused here;
+# the BE201 is the one ported (FM radio, #347).
 function Test-UnportedCnviRadio($dev) {
   return ("$($dev.InstanceId)" -match '^PCI\\VEN_8086&DEV_7740(?=&|\\|$)' -and
-          "$($dev.FriendlyName)" -match '(?i)Wi-?Fi 7|\bBE2\d\d\b')
+          "$($dev.FriendlyName)" -match '(?i)Wi-?Fi 7|\bBE2\d\d\b' -and
+          "$($dev.FriendlyName)" -notmatch '\bBE201\b')
 }
 function Format-CnviWifi7Message($dev) {
   $name = (ConvertTo-AsciiText "$($dev.FriendlyName)").Trim()
-  return "This PC's Intel card ($name, PCI\VEN_8086&DEV_7740) carries a Wi-Fi 7 radio. On this ID nekodrop runs only the AX203 and AX211 radios; nekodrop cannot run here."
+  return "This PC's Intel card ($name, PCI\VEN_8086&DEV_7740) carries a Wi-Fi 7 radio. On this ID nekodrop runs only the AX203, AX211 and BE201 radios; nekodrop cannot run here."
 }
 function Test-SupportedWifiCard($dev) {
   return ($dev.InstanceId -match $SupportedCardPattern -and -not (Test-UnportedCnviRadio $dev) -and
@@ -316,7 +342,7 @@ function Test-NekoDropFirewallProgram([string]$program, [string]$installDir) {
   $expanded = [Environment]::ExpandEnvironmentVariables($program.Trim().Trim('"')).Replace('/', '\')
   $root = [Environment]::ExpandEnvironmentVariables($installDir.Trim().Trim('"')).Replace('/', '\').TrimEnd('\')
   if ($root.Length -le 3) { return $false }
-  foreach ($rel in 'nekodrop-airdrop.exe', 'python\python.exe', 'NekoDrop.exe', 'awdld.exe', 'nekodrop-service-rs.exe', 'NekoDropService.exe') {
+  foreach ($rel in 'nekodrop-engine.exe', 'nekodrop-airdrop.exe', 'python\python.exe', 'NekoDrop.exe', 'awdld.exe', 'nekodrop-service-rs.exe', 'NekoDropService.exe') {
     if ($expanded.Equals("$root\$rel", [StringComparison]::OrdinalIgnoreCase)) { return $true }
   }
   return $false
@@ -390,11 +416,155 @@ function Get-NekoPayloadFiles([string]$Root) {
   }
 }
 
+# Fixed list from the old self-contained Windows x64 client/service publish.
+# Do not trust paths in the installed deps.json, and never touch shared .NET.
+function Clear-NekoManagedDesktop([IO.DirectoryInfo]$Base, [string]$Stage) {
+  if (-not $Stage -or -not (Test-Path -LiteralPath (Join-Path $Stage 'nekodrop-engine.exe') -PathType Leaf) -or
+      (Test-Path -LiteralPath (Join-Path $Stage 'nekodrop.dll'))) { return }
+  $markers = 'nekodrop.deps.json','nekodrop.runtimeconfig.json'
+  foreach ($name in $markers) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Base.FullName $name) -PathType Leaf)) { return }
+  }
+  $managed = @'
+Accessibility.dll clretwrc.dll clrgc.dll clrjit.dll Common.Logging.Core.dll Common.Logging.dll coreclr.dll
+CoreJ2K.dll CoreJ2K.Windows.dll D3DCompiler_47_cor3.dll DirectWriteForwarder.dll Google.Protobuf.dll hostfxr.dll
+hostpolicy.dll KcpSharp.dll Makaretu.Dns.dll Makaretu.Dns.Multicast.dll Microsoft.CSharp.dll
+Microsoft.DiaSymReader.Native.amd64.dll Microsoft.Extensions.Configuration.Abstractions.dll
+Microsoft.Extensions.Configuration.Binder.dll Microsoft.Extensions.Configuration.CommandLine.dll
+Microsoft.Extensions.Configuration.dll Microsoft.Extensions.Configuration.EnvironmentVariables.dll
+Microsoft.Extensions.Configuration.FileExtensions.dll Microsoft.Extensions.Configuration.Json.dll
+Microsoft.Extensions.Configuration.UserSecrets.dll Microsoft.Extensions.DependencyInjection.Abstractions.dll
+Microsoft.Extensions.DependencyInjection.dll Microsoft.Extensions.Diagnostics.Abstractions.dll
+Microsoft.Extensions.Diagnostics.dll Microsoft.Extensions.FileProviders.Abstractions.dll
+Microsoft.Extensions.FileProviders.Physical.dll Microsoft.Extensions.FileSystemGlobbing.dll
+Microsoft.Extensions.Hosting.Abstractions.dll Microsoft.Extensions.Hosting.dll
+Microsoft.Extensions.Hosting.WindowsServices.dll Microsoft.Extensions.Logging.Abstractions.dll
+Microsoft.Extensions.Logging.Configuration.dll Microsoft.Extensions.Logging.Console.dll
+Microsoft.Extensions.Logging.Debug.dll Microsoft.Extensions.Logging.dll Microsoft.Extensions.Logging.EventLog.dll
+Microsoft.Extensions.Logging.EventSource.dll Microsoft.Extensions.Options.ConfigurationExtensions.dll
+Microsoft.Extensions.Options.dll Microsoft.Extensions.Primitives.dll Microsoft.VisualBasic.Core.dll
+Microsoft.VisualBasic.dll Microsoft.VisualBasic.Forms.dll Microsoft.Win32.Primitives.dll
+Microsoft.Win32.Registry.AccessControl.dll Microsoft.Win32.Registry.dll Microsoft.Win32.SystemEvents.dll
+Microsoft.Windows.SDK.NET.dll mscordaccore.dll mscordbi.dll mscorlib.dll mscorrc.dll msquic.dll
+nekodrop-flclash-link.dll NekoDrop.Contracts.dll NekoDrop.Core.dll nekodrop.dll netstandard.dll PenImc_cor3.dll
+PresentationCore.dll PresentationFramework-SystemCore.dll PresentationFramework-SystemData.dll
+PresentationFramework-SystemDrawing.dll PresentationFramework-SystemXml.dll
+PresentationFramework-SystemXmlLinq.dll PresentationFramework.Aero.dll PresentationFramework.Aero2.dll
+PresentationFramework.AeroLite.dll PresentationFramework.Classic.dll PresentationFramework.dll
+PresentationFramework.Luna.dll PresentationFramework.Royale.dll PresentationNative_cor3.dll PresentationUI.dll
+QRCoder.dll ReachFramework.dll SimpleBase.dll System.AppContext.dll System.Buffers.dll System.CodeDom.dll
+System.Collections.Concurrent.dll System.Collections.dll System.Collections.Immutable.dll
+System.Collections.NonGeneric.dll System.Collections.Specialized.dll System.ComponentModel.Annotations.dll
+System.ComponentModel.DataAnnotations.dll System.ComponentModel.dll System.ComponentModel.EventBasedAsync.dll
+System.ComponentModel.Primitives.dll System.ComponentModel.TypeConverter.dll
+System.Configuration.ConfigurationManager.dll System.Configuration.dll System.Console.dll System.Core.dll
+System.Data.Common.dll System.Data.DataSetExtensions.dll System.Data.dll System.Design.dll
+System.Diagnostics.Contracts.dll System.Diagnostics.Debug.dll System.Diagnostics.DiagnosticSource.dll
+System.Diagnostics.EventLog.dll System.Diagnostics.EventLog.Messages.dll System.Diagnostics.FileVersionInfo.dll
+System.Diagnostics.PerformanceCounter.dll System.Diagnostics.Process.dll System.Diagnostics.StackTrace.dll
+System.Diagnostics.TextWriterTraceListener.dll System.Diagnostics.Tools.dll System.Diagnostics.TraceSource.dll
+System.Diagnostics.Tracing.dll System.DirectoryServices.dll System.dll System.Drawing.Common.dll
+System.Drawing.Design.dll System.Drawing.dll System.Drawing.Primitives.dll System.Dynamic.Runtime.dll
+System.Formats.Asn1.dll System.Formats.Tar.dll System.Globalization.Calendars.dll System.Globalization.dll
+System.Globalization.Extensions.dll System.IO.Compression.Brotli.dll System.IO.Compression.dll
+System.IO.Compression.FileSystem.dll System.IO.Compression.Native.dll System.IO.Compression.ZipFile.dll
+System.IO.dll System.IO.FileSystem.AccessControl.dll System.IO.FileSystem.dll System.IO.FileSystem.DriveInfo.dll
+System.IO.FileSystem.Primitives.dll System.IO.FileSystem.Watcher.dll System.IO.IsolatedStorage.dll
+System.IO.MemoryMappedFiles.dll System.IO.Packaging.dll System.IO.Pipes.AccessControl.dll System.IO.Pipes.dll
+System.IO.UnmanagedMemoryStream.dll System.Linq.dll System.Linq.Expressions.dll System.Linq.Parallel.dll
+System.Linq.Queryable.dll System.Management.dll System.Memory.dll System.Net.dll System.Net.Http.dll
+System.Net.Http.Json.dll System.Net.HttpListener.dll System.Net.IPNetwork.dll System.Net.Mail.dll
+System.Net.NameResolution.dll System.Net.NetworkInformation.dll System.Net.Ping.dll System.Net.Primitives.dll
+System.Net.Quic.dll System.Net.Requests.dll System.Net.Security.dll System.Net.ServicePoint.dll
+System.Net.Sockets.dll System.Net.WebClient.dll System.Net.WebHeaderCollection.dll System.Net.WebProxy.dll
+System.Net.WebSockets.Client.dll System.Net.WebSockets.dll System.Numerics.dll System.Numerics.Vectors.dll
+System.ObjectModel.dll System.Printing.dll System.Private.CoreLib.dll
+System.Private.DataContractSerialization.dll System.Private.Uri.dll System.Private.Windows.Core.dll
+System.Private.Windows.GdiPlus.dll System.Private.Xml.dll System.Private.Xml.Linq.dll
+System.Reflection.DispatchProxy.dll System.Reflection.dll System.Reflection.Emit.dll
+System.Reflection.Emit.ILGeneration.dll System.Reflection.Emit.Lightweight.dll System.Reflection.Extensions.dll
+System.Reflection.Metadata.dll System.Reflection.Primitives.dll System.Reflection.TypeExtensions.dll
+System.Resources.Extensions.dll System.Resources.Reader.dll System.Resources.ResourceManager.dll
+System.Resources.Writer.dll System.Runtime.CompilerServices.Unsafe.dll
+System.Runtime.CompilerServices.VisualC.dll System.Runtime.dll System.Runtime.Extensions.dll
+System.Runtime.Handles.dll System.Runtime.InteropServices.dll System.Runtime.InteropServices.JavaScript.dll
+System.Runtime.InteropServices.RuntimeInformation.dll System.Runtime.Intrinsics.dll System.Runtime.Loader.dll
+System.Runtime.Numerics.dll System.Runtime.Serialization.dll System.Runtime.Serialization.Formatters.dll
+System.Runtime.Serialization.Json.dll System.Runtime.Serialization.Primitives.dll
+System.Runtime.Serialization.Xml.dll System.Security.AccessControl.dll System.Security.Claims.dll
+System.Security.Cryptography.Algorithms.dll System.Security.Cryptography.Cng.dll
+System.Security.Cryptography.Csp.dll System.Security.Cryptography.dll System.Security.Cryptography.Encoding.dll
+System.Security.Cryptography.OpenSsl.dll System.Security.Cryptography.Pkcs.dll
+System.Security.Cryptography.Primitives.dll System.Security.Cryptography.ProtectedData.dll
+System.Security.Cryptography.X509Certificates.dll System.Security.Cryptography.Xml.dll System.Security.dll
+System.Security.Permissions.dll System.Security.Principal.dll System.Security.Principal.Windows.dll
+System.Security.SecureString.dll System.ServiceModel.Web.dll System.ServiceProcess.dll
+System.ServiceProcess.ServiceController.dll System.Text.Encoding.CodePages.dll System.Text.Encoding.dll
+System.Text.Encoding.Extensions.dll System.Text.Encodings.Web.dll System.Text.Json.dll
+System.Text.RegularExpressions.dll System.Threading.AccessControl.dll System.Threading.Channels.dll
+System.Threading.dll System.Threading.Overlapped.dll System.Threading.Tasks.Dataflow.dll
+System.Threading.Tasks.dll System.Threading.Tasks.Extensions.dll System.Threading.Tasks.Parallel.dll
+System.Threading.Thread.dll System.Threading.ThreadPool.dll System.Threading.Timer.dll System.Transactions.dll
+System.Transactions.Local.dll System.ValueTuple.dll System.Web.dll System.Web.HttpUtility.dll
+System.Windows.Controls.Ribbon.dll System.Windows.dll System.Windows.Extensions.dll
+System.Windows.Forms.Design.dll System.Windows.Forms.Design.Editors.dll System.Windows.Forms.dll
+System.Windows.Forms.Primitives.dll System.Windows.Input.Manipulations.dll System.Windows.Presentation.dll
+System.Xaml.dll System.Xml.dll System.Xml.Linq.dll System.Xml.ReaderWriter.dll System.Xml.Serialization.dll
+System.Xml.XDocument.dll System.Xml.XmlDocument.dll System.Xml.XmlSerializer.dll System.Xml.XPath.dll
+System.Xml.XPath.XDocument.dll UIAutomationClient.dll UIAutomationClientSideProviders.dll
+UIAutomationProvider.dll UIAutomationTypes.dll vcruntime140_cor3.dll WindowsBase.dll WindowsFormsIntegration.dll
+WinRT.Runtime.dll wpfgfx_cor3.dll YamlDotNet.dll
+createdump.exe nekodrop-flclash-link.deps.json nekodrop-flclash-link.runtimeconfig.json
+'@ -split '\s+'
+  $resources = @'
+Microsoft.VisualBasic.Forms.resources.dll PresentationCore.resources.dll PresentationFramework.resources.dll
+PresentationUI.resources.dll ReachFramework.resources.dll System.Windows.Controls.Ribbon.resources.dll
+System.Windows.Forms.Design.resources.dll System.Windows.Forms.Primitives.resources.dll
+System.Windows.Forms.resources.dll System.Windows.Input.Manipulations.resources.dll System.Xaml.resources.dll
+UIAutomationClient.resources.dll UIAutomationClientSideProviders.resources.dll UIAutomationProvider.resources.dll
+UIAutomationTypes.resources.dll WindowsBase.resources.dll WindowsFormsIntegration.resources.dll
+'@ -split '\s+'
+  $files = @(Get-ChildItem -LiteralPath $Base.FullName -File -Force | Where-Object {
+    $_.Name -in $managed -or $_.Name -match '^mscordaccore_amd64_amd64_\d+\.\d+\.\d+\.\d+\.dll$'
+  })
+  $dirs = @(Get-ChildItem -LiteralPath $Base.FullName -Directory -Force | Where-Object {
+    $_.Name -in @('cs','de','es','fr','it','ja','ko','pl','pt-BR','ru','tr','zh-Hans','zh-Hant') -and
+    -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+  })
+  foreach ($dir in $dirs) {
+    $files += @(Get-ChildItem -LiteralPath $dir.FullName -File -Force | Where-Object { $_.Name -in $resources })
+  }
+  $failed = $false
+  foreach ($item in $files) {
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    $relative = $item.FullName.Substring($Base.FullName.Length + 1)
+    if (Test-Path -LiteralPath (Join-Path $Stage $relative)) { continue }
+    try { Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop }
+    catch {
+      $failed = $true
+      Write-Warning "Old managed file in use; retry on next upgrade: $relative"
+    }
+  }
+  foreach ($dir in $dirs) {
+    # Non-recursive: never remove other files in a locale folder.
+    try { [IO.Directory]::Delete($dir.FullName, $false) } catch {}
+  }
+  if (-not $failed) {
+    foreach ($name in $markers) {
+      $item = Get-Item -LiteralPath (Join-Path $Base.FullName $name) -Force -ErrorAction SilentlyContinue
+      if ($item -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+}
+
 # Only remove legacy payload directories identified by their original markers.
 # Do not follow directory junctions or delete unrelated plugin/identity folders.
-function Clear-NekoLegacyPayload([string]$Root) {
+function Clear-NekoLegacyPayload([string]$Root, [string]$Stage = '') {
   $base = (Get-Item -LiteralPath $Root -Force -ErrorAction Stop)
   if (($base.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $base.Parent) { throw "Unsafe install directory" }
+  Clear-NekoManagedDesktop $base $Stage
   $markers = @{ python="python.exe"; quickshare="quickshare-bridge.py"; huaweishare="huaweishare-bridge.py"; pydeps="cryptography" }
   foreach ($name in $markers.Keys) {
     $dir = Get-Item -LiteralPath (Join-Path $base.FullName $name) -Force -ErrorAction SilentlyContinue
@@ -414,6 +584,17 @@ function Clear-NekoLegacyPayload([string]$Root) {
   foreach ($file in "NekoDropService.exe","NekoDropService.dll","NekoDropService.deps.json","NekoDropService.runtimeconfig.json") {
     $path = Join-Path $base.FullName $file
     if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+  }
+  # Upgrades from multi-exe Rust builds to unified nekodrop-engine.exe: reclaim ~25 MB.
+  if (Test-Path -LiteralPath (Join-Path $base.FullName 'nekodrop-engine.exe') -PathType Leaf) {
+    foreach ($file in 'nekodrop-airdrop.exe', 'nekodrop-localsend.exe', 'nekodrop-mta.exe',
+                      'nekodrop-quickshare.exe', 'nekodrop-xiaomi.exe',
+                      'nekodrop-service-rs.exe', 'nekodrop-cli.exe',
+                      'nekodrop-plugin-host.dll',
+                      'nekodrop-plugin-host.deps.json', 'nekodrop-plugin-host.runtimeconfig.json') {
+      $path = Join-Path $base.FullName $file
+      if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+    }
   }
 }
 
@@ -455,7 +636,7 @@ if ($SelfTest) {
   function Ascii([string]$s) { return ("$s" -cmatch '^[\x09\x0A\x0D\x20-\x7E]*$') }
 
   # Exact supported IDs with a 4-hex boundary.
-  if ($SupportedCardPattern -ne '^(?:PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840|7E40|E440)|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7920|7961|0608|7922|0616|7925|0717|7927|6639|0738))|USB\\VID_2357&PID_0150)(?=&|\\|$)') {
+  if ($SupportedCardPattern -ne '^(?:PCI\\(?:VEN_8086&DEV_(43F0|A0F0|02F0|06F0|34F0|3DF0|4DF0|2723|2725|7A70|7AF0|51F0|51F1|54F0|7F70|7740|A840|7E40|E440)|VEN_8086&DEV_272B|VEN_10EC&DEV_(C852|C822|B852|B85B|8922)|VEN_14C3&DEV_(7902|7920|7961|0608|7922|0616|7925|0717|7927|6639|0738)|VEN_0B48&DEV_7922)|USB\\VID_2357&PID_0150)(?=&|\\|$)') {
     $fail += "supported-card pattern changed: $SupportedCardPattern"
   }
   foreach ($mtkDev in '7902', '7920', '7961', '0608', '7922', '0616') {
@@ -595,6 +776,9 @@ if ($SelfTest) {
   foreach ($want in 'Intel BE200 (Wi-Fi 7)', 'supported by nekodrop (experimental, Concurrent Wi-Fi beside AirDrop or on-demand', 'an Intel device ID nekodrop does not know', 'Qualcomm WCN6855', 'Broadcom BCM4360') {
     if (-not $msg.Contains($want)) { $fail += "message lacks '$want'" }
   }
+  $old = Dev 'PCI\VEN_8086&DEV_24FD&SUBSYS_10108086&REV_78\4&1' 'Intel(R) Dual Band Wireless-AC 8265'
+  if ((Classify-WifiCard $old.InstanceId).Kind -ne 'intel-old' -or (Test-SupportedWifiCard $old)) { $fail += '8086:24FD must be named and refused' }
+  if ((Format-UnsupportedCardMessage @($old)).Contains('post this report')) { $fail += 'an older Intel card still asks for an issue' }
   if ((Classify-WifiCard 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086').Kind -ne 'intel-be-exp') {
     $fail += '8086:272B not classified as intel-be-exp'
   }
@@ -620,13 +804,28 @@ if ($SelfTest) {
   $badA840 = Dev 'PCI\VEN_8086&DEV_A8401&SUBSYS_00E48086' 'Intel(R) Wi-Fi 7 BE211 320MHz'
   if ((Test-SupportedWifiCard $badA840) -or (Test-UnportedBe211 $badA840.InstanceId $badA840.FriendlyName) -or (Test-KnownWifiId $badA840.InstanceId)) { $fail += '5-digit DEV_A8401 matched as A840' }
   # The Arrow Lake CNVi slot by the radio Intel's driver names (#30).
+  # BE201 on 7740 is the FM radio, ported like the A840 BE201 (#347).
   $wifi7On7740 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE201 320MHz'
-  if (-not (Test-UnportedCnviRadio $wifi7On7740) -or (Test-SupportedWifiCard $wifi7On7740)) { $fail += '7740 BE201 not refused' }
+  if ((Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Kind -ne 'intel-be-exp' -or
+      (Classify-WifiCard $wifi7On7740.InstanceId $wifi7On7740.FriendlyName).Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)') { $fail += '7740 BE201 not accepted as experimental' }
+  # After the register proxy takes the card, the friendly name is the proxy's:
+  # the BE201 subsystems 00E0-00EC still classify as BE201.
+  $proxy7740 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1' 'Intel Wi-Fi user-space register proxy (nekodrop)'
+  if ((Classify-WifiCard $proxy7740.InstanceId $proxy7740.FriendlyName).Kind -ne 'intel-be-exp' -or
+      (Classify-WifiCard $proxy7740.InstanceId $proxy7740.FriendlyName).Chip -ne 'Intel BE201 (Wi-Fi 7, CNVi)' -or
+      -not (Test-SupportedWifiCard $proxy7740) -or (Test-UnportedCnviRadio $proxy7740)) { $fail += '7740 BE201 with the proxy name not accepted as experimental' }
+  # BE211 and any other Wi-Fi 7 name on 7740 (WH radio) stay refused.
+  $wifi7Refused = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086&REV_00\3&1' 'Intel(R) Wi-Fi 7 BE211 320MHz'
+  if (-not (Test-UnportedCnviRadio $wifi7Refused) -or (Test-SupportedWifiCard $wifi7Refused) -or
+      (Classify-WifiCard $wifi7Refused.InstanceId $wifi7Refused.FriendlyName).Kind -ne 'intel-be') { $fail += '7740 BE211 not refused' }
+  $genericWifi7 = Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_01108086&REV_00\3&1' 'Intel(R) Wi-Fi 7 (CNVi)'
+  if (-not (Test-UnportedCnviRadio $genericWifi7) -or (Test-SupportedWifiCard $genericWifi7)) { $fail += '7740 generic Wi-Fi 7 not refused' }
   foreach ($okName in 'Intel(R) Wi-Fi 6 AX203', 'Intel(R) Wi-Fi 6E AX211 160MHz', 'winawdl register proxy') {
     if (Test-UnportedCnviRadio (Dev 'PCI\VEN_8086&DEV_7740&SUBSYS_00948086&REV_00\3&1' $okName)) { $fail += "7740 $okName refused" }
   }
   if (Test-UnportedCnviRadio (Dev 'PCI\VEN_8086&DEV_272B&SUBSYS_00F48086\4&1' 'Intel(R) Wi-Fi 7 BE200 320MHz')) { $fail += 'BE200 refused as a CNVi Wi-Fi 7 radio' }
-  if (-not (Format-CnviWifi7Message (Dev 'PCI\VEN_8086&DEV_7740' 'Intel(R) Wi-Fi 7 BE201 320MHz')).Contains('BE201')) { $fail += 'CNVi Wi-Fi 7 message lacks the card name' }
+  if (-not (Format-CnviWifi7Message $wifi7Refused).Contains('BE211')) { $fail += 'CNVi Wi-Fi 7 message lacks the card name' }
+  if ((Format-CnviWifi7Message $wifi7Refused) -notmatch 'AX203, AX211 and BE201') { $fail += 'CNVi Wi-Fi 7 message does not list the ported radios' }
   $odd = @(Select-WirelessDevices @((Dev 'PCI\VEN_1AE0&DEV_1234&SUBSYS_00001AE0\4&1' 'Contoso Wireless-AC 9000')) @())
   if ($odd.Count -ne 1 -or -not (Format-UnsupportedCardMessage $odd).Contains('unrecognized wireless adapter')) { $fail += 'unknown vendor wireless adapter not reported' }
 
@@ -662,6 +861,7 @@ if ($SelfTest) {
   if (-not (Test-NekoDropFirewallProgram 'C:\Program Files\nekodrop\python\python.exe' $fwTarget)) { $fail += 'exact python.exe path not matched' }
   if (-not (Test-NekoDropFirewallProgram '%ProgramFiles%\nekodrop\python\python.exe' ($env:ProgramFiles + '\nekodrop'))) { $fail += 'expanded ProgramFiles path not matched' }
   if (-not (Test-NekoDropFirewallProgram 'C:\Program Files\nekodrop\nekodrop-airdrop.exe' $fwTarget)) { $fail += 'AirDrop engine path not matched' }
+  if (-not (Test-NekoDropFirewallProgram 'C:\Program Files\nekodrop\nekodrop-engine.exe' $fwTarget)) { $fail += 'unified engine path not matched' }
   if (Test-NekoDropFirewallProgram 'C:\Python312\python.exe' $fwTarget) { $fail += 'unrelated python.exe matched' }
   if (Test-NekoDropFirewallProgram 'Any' $fwTarget) { $fail += 'Any program filter matched' }
   $fwSample = @(
@@ -751,15 +951,26 @@ if ($SelfTest) {
     $radio = Join-Path $imageDir 'radio'
     New-Item -ItemType Directory -Path $radio -Force | Out-Null
     # Upgrade cleanup removes only app payload; settings and user data survive.
-    $old = @("python\python.exe","quickshare\quickshare-bridge.py","huaweishare\huaweishare-bridge.py","pydeps\cryptography","NekoDropService.exe")
-    $keep = @("nekodrop-service-rs.exe","modules.json","user-notes.txt")
+    $old = @("python\python.exe","quickshare\quickshare-bridge.py","huaweishare\huaweishare-bridge.py","pydeps\cryptography","NekoDropService.exe","nekodrop-airdrop.exe","nekodrop-service-rs.exe","nekodrop-cli.exe")
+    $keep = @("nekodrop-engine.exe","nekodrop-plugin-host.exe","nekodrop-huaweishare.exe","nekodrop-flclash-link.exe","modules.json","user-notes.txt")
+    $old += @('nekodrop.deps.json','nekodrop.runtimeconfig.json','nekodrop.dll','NekoDrop.Core.dll',
+              'coreclr.dll','System.Private.CoreLib.dll','PresentationCore.dll','zh-Hans\PresentationCore.resources.dll',
+              'fr\WindowsBase.resources.dll','mscordaccore_amd64_amd64_8.0.3426.52217.dll')
+    $keep += @('nekodrop.exe','nekodrop-shell.dll','plugins\sample\coreclr.dll','themes\custom.nekotheme',
+               'System.UserFile.dll','zh-Hans\user.txt','arbitrary.dll','System.Drawing.dll','settings.json')
+    $stageDir = Join-Path $imageDir 'stage'
+    [void][IO.Directory]::CreateDirectory($stageDir)
+    [IO.File]::WriteAllText((Join-Path $stageDir 'System.Drawing.dll'),'new payload')
     foreach ($name in $old + $keep) {
       $sample = Join-Path $imageDir $name
       [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($sample))
       [IO.File]::WriteAllText($sample,"test")
     }
-    Clear-NekoLegacyPayload $imageDir
-    Clear-NekoLegacyPayload $imageDir
+    Clear-NekoLegacyPayload $imageDir $stageDir
+    if (-not (Test-Path -LiteralPath (Join-Path $imageDir 'coreclr.dll'))) { $fail += 'WPF rollback lost runtime' }
+    [IO.File]::WriteAllText((Join-Path $stageDir 'nekodrop-engine.exe'),'GPUI')
+    Clear-NekoLegacyPayload $imageDir $stageDir
+    Clear-NekoLegacyPayload $imageDir $stageDir
     foreach ($name in $old) {
       if (Test-Path -LiteralPath (Join-Path $imageDir $name)) { $fail += "legacy file left: $name" }
     }
@@ -791,6 +1002,12 @@ if ($SelfTest) {
     }
   } finally {
     if ($lock) { $lock.Dispose() }
+    foreach ($part in 'stage','plugins\sample','plugins','themes','zh-Hans','fr') {
+      $fixture = Join-Path $imageDir $part
+      Get-ChildItem -LiteralPath $fixture -File -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+      if (Test-Path -LiteralPath $fixture) { [IO.Directory]::Delete($fixture, $false) }
+    }
     Get-ChildItem -LiteralPath (Join-Path $imageDir 'radio') -File -ErrorAction SilentlyContinue |
       ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath (Join-Path $imageDir 'radio') -Force -ErrorAction SilentlyContinue
@@ -814,9 +1031,18 @@ if (-not $isAdmin) {
 }
 
 $Source = $PSScriptRoot
+$hasUnified = Test-Path -LiteralPath "$Source\nekodrop-engine.exe" -PathType Leaf
 # Reject incomplete packages before touching the running installation.
 if (-not $DryRun) {
-  foreach ($name in 'service-rs','cli','airdrop','localsend','quickshare','huaweishare','mta','xiaomi') {
+  if (Test-Path -LiteralPath "$Source\nekodrop.dll" -PathType Leaf) {
+    foreach ($file in 'PresentationFramework.dll','coreclr.dll','nekodrop-plugin-host.dll') {
+      if (!(Test-Path -LiteralPath "$Source\$file" -PathType Leaf)) { throw "Incomplete rollback package: $file" }
+    }
+  }
+  if (-not (Test-Path -LiteralPath "$Source\nekodrop.exe" -PathType Leaf)) { throw 'Missing client executable' }
+  $components = if ($hasUnified) { 'engine','plugin-host','flclash-link','huaweishare' }
+                else { 'plugin-host','service-rs','cli','airdrop','localsend','quickshare','huaweishare','mta','xiaomi' }
+  foreach ($name in $components) {
     $required = Join-Path $Source "nekodrop-$name.exe"
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing native component: $required" }
   }
@@ -834,6 +1060,7 @@ Remove-Item (Join-Path $LogDir 'install-error.txt') -ErrorAction SilentlyContinu
 if (-not $DryRun) { Start-Transcript (Join-Path $LogDir 'install.log') -Force | Out-Null }
 $script:ServiceWasRunning = $false
 trap {
+  if ($SelfTest) { Write-Host ($_ | Out-String); exit 1 }
   $_ | Out-String | Set-Content (Join-Path $LogDir 'install-error.txt') -Encoding utf8
   # If an upgrade stopped an already-running service and then failed later
   # (e.g. driver signing), restart the service so a working install isn't left dead (#73).
@@ -859,30 +1086,58 @@ function Step($what, [scriptblock]$do) {
 }
 
 $lanShareOnly = $false
-$wasLanShareOnly = Test-Path -LiteralPath (Join-Path $Target 'lan-share-only')
+
 $pnpAll = @(Get-PnpDevice -PresentOnly)
-if (-not ($pnpAll | Where-Object { Test-SupportedWifiCard $_ })) {
-  $lanShareCard = $pnpAll | Where-Object { Test-LanShareOnlyWifiCard $_ } | Select-Object -First 1
-  if ($lanShareCard) {
-    $lanShareOnly = $true
-    '  Intel AC 3165 detected: LAN-share-only mode; Windows keeps the native Wi-Fi driver and Xiaomi Share uses the local network.'
-  } else {
-    $cnviWifi7 = $pnpAll | Where-Object { Test-UnportedCnviRadio $_ } | Select-Object -First 1
-    if ($cnviWifi7) { throw (Format-CnviWifi7Message $cnviWifi7) }
-    $unportedBe211 = $pnpAll | Where-Object { Test-UnportedBe211 $_.InstanceId $_.FriendlyName } | Select-Object -First 1
-    if ($unportedBe211) { throw $Be211UnsupportedMessage }
-    # Naming the cards is a courtesy: if reading the adapters or formatting
-    # fails, the refusal is still made, with the earlier one-line message.
-    $refusal = $null
-    try {
-      $adapters = @()
-      try { $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop) } catch { }
-      $refusal = Format-UnsupportedCardMessage (Select-WirelessDevices $pnpAll $adapters)
-    } catch { }
-    if (-not $refusal) { $refusal = $NoSupportedCard }
-    throw $refusal
+$supportedCards = @($pnpAll | Where-Object { Test-SupportedWifiCard $_ })
+$lanShareOnly = (-not $supportedCards.Count) -and [bool]($pnpAll | Where-Object { Test-LanShareOnlyWifiCard $_ } | Select-Object -First 1)
+if ($lanShareOnly) {
+  'Intel AC 3165: LAN sharing only, retaining Windows Wi-Fi.'
+} elseif (-not $supportedCards.Count) {
+  $cnviWifi7 = $pnpAll | Where-Object { Test-UnportedCnviRadio $_ } | Select-Object -First 1
+  if ($cnviWifi7) { throw (Format-CnviWifi7Message $cnviWifi7) }
+  $unportedBe211 = $pnpAll | Where-Object { Test-UnportedBe211 $_.InstanceId $_.FriendlyName } | Select-Object -First 1
+  if ($unportedBe211) {
+    throw $Be211UnsupportedMessage
+  }
+  # Naming the cards is a courtesy: if reading the adapters or formatting
+  # fails, the refusal is still made, with the earlier one-line message.
+  $refusal = $null
+  try {
+    $adapters = @()
+    try { $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop) } catch { }
+    $refusal = Format-UnsupportedCardMessage (Select-WirelessDevices $pnpAll $adapters)
+  } catch { }
+  if (-not $refusal) { $refusal = $NoSupportedCard }
+  throw $refusal
+}
+
+# Verify in staging before stopping the installed service or replacing any binary.
+if ($hasUnified -and -not $lanShareOnly) {
+Step 'fetch Wi-Fi firmware matching this PC (SHA-256 verified)' {
+  $fwDest = Join-Path $Source 'radio\firmware'
+  $fwCache = Join-Path $Target 'radio\firmware'
+  $deviceArgs = @()
+  foreach ($card in $supportedCards) {
+    $c = Classify-WifiCard $card.InstanceId $card.FriendlyName
+    if ($c.VendorId -and $c.DeviceId) {
+      $deviceArgs += '--device'
+      $deviceArgs += "$($c.VendorId):$($c.DeviceId)"
+    }
+  }
+  if ($deviceArgs.Count) {
+    $engine = Join-Path $Source 'nekodrop-engine.exe'
+    $fwArgs = @('fetch-firmware', '--dest', $fwDest) + $deviceArgs
+    if (Test-Path -LiteralPath $fwCache -PathType Container) {
+      $fwArgs += @('--cache', $fwCache)
+    }
+    & $engine cli @fwArgs | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+      throw "failed to download Wi-Fi firmware for this PC (exit $LASTEXITCODE). Check your internet connection or use an installer built with -BundleFirmware."
+    }
   }
 }
+}
+
 'Files'
 # Every process running from the install folder, not only ours by name: the
 # AirDrop engine is the bundled python.exe started by nekodrop.exe, and killing
@@ -891,8 +1146,8 @@ if (-not ($pnpAll | Where-Object { Test-SupportedWifiCard $_ })) {
 function Stop-FromTarget {
   $root = [IO.Path]::GetFullPath($Target).TrimEnd('\') + '\'
   # Never by path under a drive root or a folder that is not nekodrop's.
-  $byPath = $root.Length -gt 4 -and ((Test-Path (Join-Path $root 'nekodrop-service-rs.exe')) -or (Test-Path (Join-Path $root 'NekoDropService.exe')) -or (Test-Path (Join-Path $root 'python\python.exe')))
-  $ours = @(Get-Process nekodrop, nekodrop-airdrop, nekodrop-radio, nekodrop-radio-rtl, nekodrop-radio-rtw89, nekodrop-radio-mt, nekodrop-radio-mtk, awdld, nekodrop-service-rs, NekoDropService -ErrorAction SilentlyContinue) +
+  $byPath = $root.Length -gt 4 -and ((Test-Path (Join-Path $root 'nekodrop-engine.exe')) -or (Test-Path (Join-Path $root 'nekodrop-service-rs.exe')) -or (Test-Path (Join-Path $root 'NekoDropService.exe')) -or (Test-Path (Join-Path $root 'python\python.exe')))
+  $ours = @(Get-Process nekodrop, nekodrop-engine, nekodrop-airdrop, nekodrop-radio, nekodrop-radio-rtl, nekodrop-radio-rtw89, nekodrop-radio-mt, nekodrop-radio-mtk, awdld, nekodrop-service-rs, NekoDropService -ErrorAction SilentlyContinue) +
           @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
               try { $byPath -and $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } catch { $false } })
   # Processes started from elsewhere that name the folder on their command
@@ -991,10 +1246,11 @@ Step "copy to $Target" {
       Remove-Item -LiteralPath $kd -Recurse -Force -ErrorAction SilentlyContinue
     }
   }
-  if (-not $sameRoot) { Clear-NekoLegacyPayload $Target }
+  if (-not $sameRoot) { Clear-NekoLegacyPayload $Target $Source }
   # Upgrades from the Python AirDrop engine (before nekodrop-airdrop.exe): its
   # scripts and the Bluetooth beacon script it started are left over.
-  if ((Test-Path -LiteralPath (Join-Path $Source 'nekodrop-airdrop.exe')) -and
+  if (((Test-Path -LiteralPath (Join-Path $Source 'nekodrop-engine.exe')) -or
+       (Test-Path -LiteralPath (Join-Path $Source 'nekodrop-airdrop.exe'))) -and
       -not (Test-Path -LiteralPath (Join-Path $Source 'airdrop'))) {
     $oldEngine = Join-Path $Target 'airdrop'
     if (Test-Path -LiteralPath $oldEngine) { Remove-Item -LiteralPath $oldEngine -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1131,9 +1387,16 @@ Step 'add the driver packages to the store (binds nothing)' {
   }
   & $pnputil /add-driver (Join-Path $driver 'winawdl_regproxy.inf') | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the driver ($LASTEXITCODE)" }
+  # WinUSB only when the USB adapter is actually present: a PCI-only PC must not
+  # carry our USB driver in its store. The service installs it on demand when the
+  # USB card is taken (Card.Bind forces the signed INF), so skipping it here loses
+  # nothing.
   if ($hasWinusb) {
-    & $pnputil /add-driver $winusbInf | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the WinUSB driver ($LASTEXITCODE)" }
+    $usbPresent = [bool]@($pnpAll | Where-Object { "$($_.InstanceId)" -match '^USB\\VID_2357&PID_0150(?=&|\\|$)' }).Count
+    if ($usbPresent) {
+      & $pnputil /add-driver $winusbInf | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "pnputil could not add the WinUSB driver ($LASTEXITCODE)" }
+    }
   }
 }
 
@@ -1166,7 +1429,7 @@ Step 'firewall: AirDrop (link-local), OPPO Share, LocalSend, Quick Share, Huawei
   # Three separated ranges so a 100-port Hyper-V/WinNAT excluded block (#30) cannot cover all of them.
   New-NetFirewallRule @common -DisplayName 'nekodrop AirDrop receiver' -Protocol TCP -LocalPort '8771-8779', '18771-18779', '28771-28779' | Out-Null
   New-NetFirewallRule @common -DisplayName 'nekodrop AirDrop discovery' -Protocol UDP -LocalPort 5353 | Out-Null
-  foreach ($engineExe in (Join-Path $Target 'nekodrop-airdrop.exe')) {
+  foreach ($engineExe in (Join-Path $Target 'nekodrop-engine.exe'), (Join-Path $Target 'nekodrop-airdrop.exe')) {
     if (Test-Path -LiteralPath $engineExe) {
       New-NetFirewallRule -Group $FirewallGroup -DisplayName 'nekodrop AirDrop engine' -Direction Inbound -Action Allow -Profile Any -Program $engineExe -RemoteAddress 'fe80::/64', 'LocalSubnet' | Out-Null
     }
@@ -1187,60 +1450,41 @@ Step 'firewall: AirDrop (link-local), OPPO Share, LocalSend, Quick Share, Huawei
   New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi Share' -Protocol TCP -LocalPort '38181-38200' | Out-Null
   New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi Share discovery' -Protocol UDP -LocalPort 5353 | Out-Null
   # HyperOS phones connect back to a UDP and a TCP port that the worker picks for each transfer (#487).
-  $xiaomiExe = Join-Path $Target 'nekodrop-xiaomi.exe'
-  if (Test-Path -LiteralPath $xiaomiExe) {
-    New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi HyperOS receiver' -Program $xiaomiExe | Out-Null
+  foreach ($xiaomiExe in (Join-Path $Target 'nekodrop-engine.exe'), (Join-Path $Target 'nekodrop-xiaomi.exe')) {
+    if (Test-Path -LiteralPath $xiaomiExe) {
+      New-NetFirewallRule @lan -DisplayName 'nekodrop Xiaomi HyperOS receiver' -Program $xiaomiExe | Out-Null
+    }
   }
 }
 
 
+# Never write service.json. Preserve disabled or manual startup choices.
+$restoreAuto = Join-Path $LogDir 'lan-share-restore-auto'
 if ($lanShareOnly) {
-  Step 'keep AirDrop off and preserve its previous mode for a later supported-card install' {
-    $configPath = Join-Path $LogDir 'service.json'
-    $backupPath = Join-Path $LogDir 'lan-share-only.previous-mode'
-    if (Test-Path -LiteralPath $configPath) {
-      $serviceConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-      if ($null -eq $serviceConfig) { $serviceConfig = [pscustomobject]@{} }
-      $previousMode = [string]$serviceConfig.Mode
-    } else {
-      $serviceConfig = [pscustomobject]@{}
-      $previousMode = 'Concurrent'
-    }
-    if ($previousMode -notin @('Concurrent', 'OnDemand', 'Off')) { $previousMode = 'Concurrent' }
-    if (-not (Test-Path -LiteralPath $backupPath)) {
-      [IO.File]::WriteAllText($backupPath, $previousMode, (New-Object Text.UTF8Encoding $false))
-    }
-    $serviceConfig | Add-Member -MemberType NoteProperty -Name Mode -Value 'Off' -Force
-    $tmp = $configPath + '.tmp'
-    [IO.File]::WriteAllText($tmp, ($serviceConfig | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding $false))
-    Move-Item -LiteralPath $tmp -Destination $configPath -Force
-  }
-} elseif ($wasLanShareOnly) {
-  Step 'restore the AirDrop mode saved before LAN-share-only installation' {
-    $configPath = Join-Path $LogDir 'service.json'
-    $backupPath = Join-Path $LogDir 'lan-share-only.previous-mode'
-    if (Test-Path -LiteralPath $backupPath) {
-      $previousMode = (Get-Content -LiteralPath $backupPath -Raw).Trim()
-      if ($previousMode -notin @('Concurrent', 'OnDemand', 'Off')) { throw "invalid saved AirDrop mode: $previousMode" }
-      $serviceConfig = if (Test-Path -LiteralPath $configPath) {
-        Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-      } else { [pscustomobject]@{} }
-      if ($null -eq $serviceConfig) { $serviceConfig = [pscustomobject]@{} }
-      $serviceConfig | Add-Member -MemberType NoteProperty -Name Mode -Value $previousMode -Force
-      $tmp = $configPath + '.tmp'
-      [IO.File]::WriteAllText($tmp, ($serviceConfig | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding $false))
-      Move-Item -LiteralPath $tmp -Destination $configPath -Force
-      Remove-Item -LiteralPath $backupPath -Force
+  Step 'leave AirDrop stopped for LAN sharing' {
+    $old = Get-Service -Name $Service -ErrorAction SilentlyContinue
+    if ($old -and $old.StartType -eq 'Automatic') {
+      New-Item -ItemType File -Path $restoreAuto -Force | Out-Null
+      Set-Service -Name $Service -StartupType Manual -ErrorAction Stop
     }
   }
-}
-
+} else {
 'Service'
 Step 'install NekoDropService (LocalSystem) and start it if enabled' {
-  $exe = Join-Path $Target 'nekodrop-service-rs.exe'
-  if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Rust service missing: $exe" }
+  $unified = Join-Path $Target 'nekodrop-engine.exe'
+  $legacySvc = Join-Path $Target 'nekodrop-service-rs.exe'
+  if (Test-Path -LiteralPath $unified -PathType Leaf) {
+    $exe = $unified
+    $svcArgs = ' service'
+  } elseif (Test-Path -LiteralPath $legacySvc -PathType Leaf) {
+    $exe = $legacySvc
+    $svcArgs = ''
+  } else {
+    throw "Rust service missing: $unified"
+  }
+  $binPathValue = "`"$exe`"$svcArgs"
   if (-not (Get-Service $Service -ErrorAction SilentlyContinue)) {
-    New-Service -Name $Service -BinaryPathName "`"$exe`"" -DisplayName 'nekodrop AirDrop' `
+    New-Service -Name $Service -BinaryPathName $binPathValue -DisplayName 'nekodrop AirDrop' `
       -Description 'AirDrop on the built-in Wi-Fi card: owns the card while AirDrop is on.' -StartupType Automatic | Out-Null
     sc.exe failure $Service reset= 86400 actions= restart/5000/restart/30000/""/0 | Out-Null
   } else {
@@ -1248,9 +1492,15 @@ Step 'install NekoDropService (LocalSystem) and start it if enabled' {
     # reinstalling into another folder would keep starting the old copy.
     # Pass one Windows command line so PowerShell 5.1 preserves the literal
     # quotes that SCM needs around an executable path containing spaces.
-    $arguments = 'config {0} binPath= "\"{1}\""' -f $Service, $exe
+    $arguments = 'config {0} binPath= "\"{1}\"{2}"' -f $Service, $exe, $svcArgs
     $config = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($config.ExitCode -ne 0) { throw "sc.exe config $Service binPath exited $($config.ExitCode)" }
+  }
+  if (Test-Path -LiteralPath $restoreAuto) {
+    if ((Get-Service -Name $Service).StartType -eq 'Manual') {
+      Set-Service -Name $Service -StartupType Automatic -ErrorAction Stop
+    }
+    Remove-Item -LiteralPath $restoreAuto -Force
   }
   # The Wi-Fi recovery script disables this service to keep Windows in control.
   $serviceDisabled = (Get-Service -Name $Service -ErrorAction Stop).StartType -eq 'Disabled'
@@ -1269,6 +1519,7 @@ Step 'install NekoDropService (LocalSystem) and start it if enabled' {
   if ($serviceDisabled) {
     Write-Warning 'NekoDropService is disabled. To use AirDrop again, set nekodrop AirDrop to Automatic and start it in Windows Services.'
   }
+}
 }
 if ($DryRun) { 'Dry run: nothing was changed.' } else { 'nekodrop is installed.'; Stop-Transcript | Out-Null }
 exit 0

@@ -63,17 +63,6 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         Native.Chrome(this);
         HideMissingModules();
-        if (App.LanShareOnly)
-        {
-            LanShareOnlyNote.Visibility = Visibility.Visible;
-            LanShareOnlyNote.Text = L.Code is "zh" or "zh-Hant"
-                ? "当前安装使用局域网互传模式。Windows 原生 Wi-Fi 驱动保持不变；此网卡不支持 AirDrop 无线电接管。小米互传通过现有局域网工作。"
-                : "This installation uses LAN sharing only. Windows keeps its native Wi-Fi driver; AirDrop radio takeover is unavailable. Xiaomi Share uses the existing LAN.";
-            TabHardware.Visibility = Visibility.Collapsed;
-            foreach (var option in new[] { ModeConcurrent, ModeOnDemand, ModeOff }) option.IsEnabled = false;
-            KeepMacBox.IsEnabled = false;
-            QuickReleaseBox.IsEnabled = false;
-        }
         var s = A.Settings;
         NameBox.Text = s.DeviceName;
         _customFolder = s.CustomSaveFolder;
@@ -87,6 +76,7 @@ public partial class SettingsWindow : Window
         (s.MediaFormat == "original" ? MediaOriginal : MediaCompatible).IsChecked = true;
         AutoConvertHeicBox.IsChecked = s.AutoConvertHeic;
         AutoCopyTextBox.IsChecked = s.AutoCopyReceivedText;
+        SortReceivedFilesBox.IsChecked = s.SortReceivedFiles;
         PreserveTimestampsBox.IsChecked = s.PreserveTimestamps;
         StartupBox.IsChecked = s.StartWithWindows;
         HotkeyBox.IsChecked = s.Hotkey;
@@ -137,6 +127,11 @@ public partial class SettingsWindow : Window
         ShowIdentity();
         _hotkeyKeys = Hotkey.TryParse(s.HotkeyKeys, out _, out _) ? s.HotkeyKeys : Hotkey.Default;
         ShowHotkey();
+        foreach (ComboBoxItem item in LanguageBox.Items)
+            SortLanguageBox.Items.Add(new ComboBoxItem { Tag = item.Tag,
+                Content = item.Tag as string == "auto" ? L.T("set.followApp") : item.Content });
+        SortLanguageBox.SelectedItem = SortLanguageBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => item.Tag as string == s.SortFolderLanguage) ?? SortLanguageBox.Items[0];
         LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, s.Language, StringComparison.Ordinal)) ?? LanguageBox.Items[0];
         BuildAccents(s.Accent);
@@ -609,6 +604,8 @@ public partial class SettingsWindow : Window
         s.MediaFormat = mediaFormat;
         s.AutoConvertHeic = AutoConvertHeicBox.IsChecked == true;
         s.AutoCopyReceivedText = AutoCopyTextBox.IsChecked == true;
+        s.SortFolderLanguage = (SortLanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+        s.SortReceivedFiles = SortReceivedFilesBox.IsChecked == true;
         s.PreserveTimestamps = PreserveTimestampsBox.IsChecked == true;
         s.StartWithWindows = StartupBox.IsChecked == true;
         var appleIdOn = AppleIdOnBox.IsChecked == true;

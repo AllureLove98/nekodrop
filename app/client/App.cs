@@ -85,8 +85,6 @@ public sealed partial class App : Application
     string _pipeName = "";
     string[] _startArgs = [];
     public static App Instance => (App)Current;
-    /// <summary>True when Windows keeps the Wi-Fi card and only LAN sharing is available.</summary>
-    public static bool LanShareOnly => File.Exists(Path.Combine(AppContext.BaseDirectory, "lan-share-only"));
     public AppModel Model { get; } = new();
     public Settings Settings { get; }
     public ServiceLink Service { get; } = new();
@@ -164,11 +162,6 @@ public sealed partial class App : Application
             Model.RadioOn = false;
             RefreshTrayStatus();
         });
-        if (LanShareOnly && Settings.Discoverable)
-        {
-            Settings.Discoverable = false;
-            Settings.Save();
-        }
         Model.Allow = Settings.Discoverable;
         Model.MtaOn = Settings.MtaOn;
         Model.XiaomiOn = Settings.XiaomiShareOn;
@@ -208,18 +201,15 @@ public sealed partial class App : Application
         Model.LocalSendOn = Settings.LocalSendOn;
         EngineLog(Protocols.DescribeReadiness());
         Protocols.Apply(Settings);
-        if (!LanShareOnly && Settings.Discoverable) StartEngine();
-        if (!LanShareOnly)
+        if (Settings.Discoverable) StartEngine();
+        _wake.AirDropNearby += () => Dispatcher.BeginInvoke(() =>
         {
-            _wake.AirDropNearby += () => Dispatcher.BeginInvoke(() =>
-            {
-                // effectiveMode (0.1.36+): a card that runs on demand although Concurrent is
-                // chosen (RTL8852CE) was never woken by a nearby iPhone (#32).
-                var mode = (string?)Service.Last?["effectiveMode"] ?? (string?)Service.Last?["mode"];
-                if (mode == "ondemand") Service.Wake(fromBle: true);
-            });
-            _wake.Start();
-        }
+            // effectiveMode (0.1.36+): a card that runs on demand although Concurrent is
+            // chosen (RTL8852CE) was never woken by a nearby iPhone (#32).
+            var mode = (string?)Service.Last?["effectiveMode"] ?? (string?)Service.Last?["mode"];
+            if (mode == "ondemand") Service.Wake(fromBle: true);
+        });
+        _wake.Start();
         var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         watchdog.Tick += (_, _) => EngineWatchdog();
         watchdog.Start();
@@ -319,12 +309,11 @@ public sealed partial class App : Application
 
     public void SetDiscoverable(bool on)
     {
-        if (LanShareOnly) on = false;
         Model.Allow = on;
         Settings.Discoverable = on;
         Settings.Save();
         Protocols.Apply(Settings);
-        if (on && !LanShareOnly) { StartEngine(); Service.Wake(); }
+        if (on) { StartEngine(); Service.Wake(); }
         else { _airDropActive.Clear(); SyncMtaRadioYield(); _ = UpdateEngine(); }
     }
 

@@ -86,8 +86,9 @@ public static class CardCatalog
     // Killer (Rivet Networks) cards are Intel chips with Intel's driver repackaged.
     static readonly string[] IntelProviders = ["Intel", "Killer", "Rivet Networks"];
     // Intel BE200 (Bz/Gl, Wi-Fi 7, FM radio): concurrent Wi-Fi via late_listener
-    // (matching BE201) + fast-send window (--tx-window 64); no A-MPDU TX.
-    static readonly AdapterCapabilities Be200Caps = new(true, true, false, 0x2000, SupportsHotMacRotation: false);
+    // (matching BE201) + fast-send window (--tx-window 64) + A-MPDU sending (--aggregate,
+    // the BE211's MLD path from #477; measured on a BE200 with an iPhone, 2026-12-16).
+    static readonly AdapterCapabilities Be200Caps = new(true, true, true, 0x2000, SupportsHotMacRotation: false);
     // BE201 (FM radio, integrated CNVi): iwxradio creates the AWDL listener only after the
     // station associates, which is what lets the firmware run both (docs/BE200.md).
     static readonly AdapterCapabilities Be201Caps = new(true, false, false, 0x2000, SupportsHotMacRotation: false);
@@ -210,7 +211,9 @@ public static class CardCatalog
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "7922", "MediaTek", "MT7922", ChipKind.Mt792x, MtkRadioCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
-        new AdapterProfile("14C3", "7920", "MediaTek", "MT7920", ChipKind.Mt792x, MtkRadioOnDemandCaps,
+        new AdapterProfile("0B48", "7922", "MediaTek", "MT7922", ChipKind.Mt792x, MtkRadioCaps,
+            ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
+        new AdapterProfile("14C3", "7920", "MediaTek", "MT7920", ChipKind.Mt792x, MtkRadioCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
         new AdapterProfile("14C3", "7961", "MediaTek", "MT7921", ChipKind.Mt792x, MtkRadioOnDemandCaps,
             ProxyInf, ProxyService, ProxyProvider, MtkRadioProviders, Active: true),
@@ -292,10 +295,20 @@ public static class CardCatalog
         @"^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     internal static readonly AdapterProfile Ax211Bz = Intel("A840", "AX211 (Bz, experimental)");
+    /// <summary>8086:7740 on these subsystems is the Wi-Fi 7 BE201 (FM radio), not the AX203/AX211 (Intel's netwtw6e.inf, #347).</summary>
+    static readonly System.Text.RegularExpressions.Regex Be201ArlId = new(
+        @"^PCI\\VEN_8086&DEV_7740&SUBSYS_00E[048C]8086(?=&|\\|$)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal static readonly AdapterProfile Be201Arl = new AdapterProfile("8086", "7740", "Intel", "BE201 (experimental)", ChipKind.Iwx, Be201Caps,
+        ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true);
     /// <summary>8086:E440 on subsystem 0094 is Intel's AX211 (GF radio), not the BE211 (WH).</summary>
     internal static readonly AdapterProfile Ax211Sc = Intel("E440", "AX211 (Panther Lake GF, experimental)");
     /// <summary>Whether the profile is the BE211 (WH radio), not the AX211 that shares 8086:E440.</summary>
     public static bool IsBe211(AdapterProfile profile) => profile.VendorId == "8086" && profile.DeviceId == "E440" && profile != Ax211Sc;
+    /// <summary>Whether the profile is the BE200: 8086:272B, or the BE200 model chosen in settings.</summary>
+    public static bool IsBe200(AdapterProfile profile) =>
+        profile.VendorId == "8086" &&
+        (string.Equals(profile.DeviceId, "272B", StringComparison.OrdinalIgnoreCase) || profile.RadioFamily == "be200");
 
     /// <summary>The profile of a card the service takes, or null (unknown, Ethernet, or listed but not active).</summary>
     public static AdapterProfile? MatchActive(string instanceId) => Classify(instanceId) is { Active: true } p ? p : null;
@@ -308,6 +321,9 @@ public static class CardCatalog
             if (MatchesPrefixId(instanceId, Ax201SofHrId)) return Ax201SofHr;
             if (MatchesPrefixId(instanceId, Ax201SofHr7A70Id)) return Ax201SofHr7A70;
             if (Ax211BzId.IsMatch(instanceId)) return Ax211Bz;
+            // Arrow Lake-H CNVi: the FM subsystem IDs are the Wi-Fi 7 BE201 (#347);
+            // everything else on 7740 stays the built-in AX203 (HR).
+            if (Be201ArlId.IsMatch(instanceId)) return Be201Arl;
             /* 8086:E440 carries the WH radio (BE211) on most Panther Lake boards and the
              * GF radio (AX211) on subsystem 0094. Both are taken now: the WH radio's Sc
              * port is in this build, so the card no longer has to be refused here. */
@@ -413,7 +429,7 @@ public static class CardCatalog
         var chip = m.Chip == ChipKind.Mt7902 && d is "7925" or "0717" ? ChipKind.Mt7925
                  : m.Chip == ChipKind.Mt7902 && d is "7927" or "6639" or "0738" ? ChipKind.Mt7927 : m.Chip;
         var caps = chip == ChipKind.Mt7927 ? Mt7927Caps
-                 : chip == ChipKind.Mt792x && d is "7920" or "7961" or "0608" ? MtkRadioOnDemandCaps
+                 : chip == ChipKind.Mt792x && d is "7961" or "0608" ? MtkRadioOnDemandCaps
                  : m.Capabilities;
         var vendorName = m.VendorName != "" ? m.VendorName : v switch { "8086" => "Intel", "14C3" => "MediaTek", _ => "Realtek" };
         var (inf, service) = bus == UsbBus ? (UsbProxyInf, UsbProxyService) : (ProxyInf, ProxyService);
@@ -478,7 +494,7 @@ public static class CardCatalog
         // and the RTL8832CU USB adapter: 37 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 18, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 18}");
+        Check(ActiveProfiles.Count == intel.Length + 19, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 19}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -865,7 +881,7 @@ public static class CardCatalog
         // Built-in MediaTek MT7922 / MT7921 / MT7920: active, MtkRadio backend, 1 MiB BAR.
         // MT7922 keeps Concurrent (5 GHz only); MT7921 (7961/0608) is forced to OnDemand (#72).
         foreach (var (dev, family, concurrent) in new[] { ("0616", "MT7922 (RZ616)", true), ("7922", "MT7922", true),
-                                                          ("7920", "MT7920", false), ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
+                                                          ("7920", "MT7920", true), ("7961", "MT7921", false), ("0608", "MT7921 (RZ608)", false) })
         {
             var id = $"PCI\\VEN_14C3&DEV_{dev}&SUBSYS_E0CD1A3B&REV_00\\4&1";
             var mtk = MatchActive(id);
@@ -945,7 +961,7 @@ public static class CardCatalog
         foreach (var p in AllProfiles)
             // A USB adapter carries the brand's VID, which is not the chip maker's PCI vendor ID.
             Check(p.Bus == UsbBus ? RadioBackends.Vendor(p.Chip).UsbVendorIds.Contains(p.VendorId)
-                                  : RadioBackends.Vendor(p.Chip).VendorId == p.VendorId,
+                                  : RadioBackends.Vendor(p.Chip).PciVendorIds.Contains(p.VendorId),
                   $"{p.VendorId}:{p.DeviceId} chip {p.Chip} is another vendor's");
 
         // Manual models: by vendor, Intel ones pass --family, Realtek none.
@@ -1009,6 +1025,31 @@ public static class CardCatalog
                   (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6) &&
               !be201.Capabilities.SupportsHotMacRotation,
               "8086:A840 supported options");
+        // BE201 on Arrow Lake-H (8086:7740, subsystem 00E4, #347).
+        foreach (var sub in new[] { "00E08086", "00E48086", "00E88086", "00EC8086", "00e48086" })
+            Check(MatchActive($@"PCI\VEN_8086&DEV_7740&SUBSYS_{sub}&REV_00\3&1") == Be201Arl, $"8086:7740 subsystem {sub} is not BE201");
+        var bz7740Default = MatchActive(@"PCI\VEN_8086&DEV_7740");
+        foreach (var sub in new[] { "00E48087", "01108086" })
+            Check(bz7740Default is not null && MatchActive($@"PCI\VEN_8086&DEV_7740&SUBSYS_{sub}&REV_00\3&1") == bz7740Default, $"8086:7740 subsystem {sub} must stay AX203");
+        Check(MatchActive(@"PCI\VEN_8086&DEV_77400&SUBSYS_00E48086") is null, "5-digit DEV_77400 matched as 7740");
+        var arlBe201 = MatchActive(@"PCI\VEN_8086&DEV_7740&SUBSYS_00E48086&REV_00\3&1");
+        Check(arlBe201 is { FamilyName: "BE201 (experimental)", DeviceId: "7740", RadioFamily: null } &&
+              arlBe201.Capabilities == Be201Caps &&
+              EffectiveMode(NetMode.Concurrent, arlBe201.Capabilities) == NetMode.Concurrent &&
+              be201 is not null && SupportedOptions(arlBe201) == SupportedOptions(be201),
+              "8086:7740 BE201 capabilities/options must match 8086:A840 BE201");
+        Check(arlBe201 is not null && be201 is not null &&
+              SameLaunch(BuildRadioLaunch(arlBe201, 6, "", null, true, false),
+                         "nekodrop-radio.exe", "6", "--width", "20") &&
+              BuildRadioLaunch(arlBe201, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true)
+                  .Args.SequenceEqual(BuildRadioLaunch(be201, 149, "JP", @"C:\run\sta.conf", true, true, true, true, true).Args),
+              "8086:7740 BE201 launch args must match 8086:A840 BE201");
+        Check(bz7740Default is not null && arlBe201 is not null &&
+              bz7740Default.Capabilities == AdapterCapabilities.IntelDefault &&
+              SupportedOptions(bz7740Default) != SupportedOptions(arlBe201) &&
+              !BuildRadioLaunch(bz7740Default, 149, "", null, true, false).Args
+                  .SequenceEqual(BuildRadioLaunch(arlBe201, 149, "", null, true, false).Args),
+              "8086:7740 AX203 default must stay unchanged");
         Check(MatchActive(@"PCI\VEN_8086&DEV_43F0") is { } ax201 &&
               SupportedOptions(ax201) ==
                   (RadioOptions.FastUnlock | RadioOptions.CoexPlan | RadioOptions.HighThroughput | RadioOptions.DataPlaneAccel | RadioOptions.StationWifi6) &&
@@ -1051,19 +1092,26 @@ public static class CardCatalog
         if (be is not null)
         {
             Check(be.Capabilities.SupportsConcurrentWifi && be.Capabilities.StationOn24GHz &&
-                  be.Capabilities.SupportsFastSend && !be.Capabilities.SupportsAggregate &&
+                  be.Capabilities.SupportsFastSend && be.Capabilities.SupportsAggregate &&
                   !be.Capabilities.SupportsHotMacRotation &&
                   be.Capabilities.MinBarBytes == 0x2000,
                   "8086:272B capabilities");
             Check(EffectiveMode(NetMode.Concurrent, be.Capabilities) == NetMode.Concurrent, "8086:272B runs Concurrent");
             Check(EffectiveMode(NetMode.OnDemand, be.Capabilities) == NetMode.OnDemand, "8086:272B OnDemand changed");
             Check(SameLaunch(BuildRadioLaunch(be, 6, "", null, true, false),
-                             "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                             "nekodrop-radio.exe", "6", "--width", "20", "--tx-window", "64", "--aggregate", "--bz-block-ack",
+                             "--family", "be200"),
                   "8086:272B on-demand launch args");
             Check(SameLaunch(BuildRadioLaunch(be, 149, "JP", @"C:\run\sta.conf", true, false),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
-                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--aggregate", "--bz-block-ack",
+                             "--family", "be200"),
                   "8086:272B concurrent launch args");
+            Check(SameLaunch(BuildRadioLaunch(be, 149, "JP", @"C:\run\sta.conf", false, false),
+                             "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--bz-block-ack", "--family", "be200"),
+                  "8086:272B launch args with aggregation off");
+            Check(!new IwxChip().Supported(be).HasFlag(RadioOptions.HighThroughput), "8086:272B never takes --he80");
         }
         var mbe = ManualProfile(be200, "be200");
         if (mbe is null) fail.Add("manual be200 on 8086:272B refused");
@@ -1072,16 +1120,19 @@ public static class CardCatalog
             Check(mbe.Active && mbe.Chip == ChipKind.Iwx && mbe.RadioFamily == "be200",
                   $"manual be200 profile {mbe.HardwareId} {mbe.Chip} {mbe.RadioFamily}");
             Check(mbe.Capabilities.SupportsConcurrentWifi && mbe.Capabilities.StationOn24GHz &&
-                  mbe.Capabilities.SupportsFastSend && !mbe.Capabilities.SupportsAggregate &&
+                  mbe.Capabilities.SupportsFastSend && mbe.Capabilities.SupportsAggregate &&
                   !mbe.Capabilities.SupportsHotMacRotation &&
                   mbe.Capabilities.MinBarBytes == 0x2000,
                   "manual be200 capabilities");
             Check(EffectiveMode(NetMode.Concurrent, mbe.Capabilities) == NetMode.Concurrent, "be200 runs Concurrent");
             Check(SameLaunch(BuildRadioLaunch(mbe, 149, "JP", @"C:\run\sta.conf", true, true, true, true),
                              "nekodrop-radio.exe", "149", "--width", "80", "--country", "JP",
-                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64",
+                             "--sta-config", @"C:\run\sta.conf", "--tx-window", "64", "--aggregate",
                              "--fast-unlock", "--coex-plan", "--bt-coex", "1", "--bz-block-ack", "--family", "be200"),
                   "manual be200 launch args");
+            var mbeOther = ManualProfile(@"PCI\VEN_8086&DEV_9999", "be200");
+            Check(mbeOther is not null && !new IwxChip().Supported(mbeOther).HasFlag(RadioOptions.HighThroughput),
+                  "manual be200 on another device never takes --he80");
         }
 
         // Ethernet chips from the same vendors and Wi-Fi cards nekodrop does not know.

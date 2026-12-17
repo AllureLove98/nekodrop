@@ -144,6 +144,19 @@ pub struct PluginSetting {
 }
 
 impl PluginSetting {
+    /// One parser for the editor, persisted values and the worker's config.
+    pub fn parse_stored(&self, raw: &str) -> Option<Value> {
+        setting_value(&self.kind, raw, self.min, self.max, self.max_length, &self.options)
+    }
+
+    pub fn resolved(&self, raw: Option<&str>) -> Option<Value> {
+        raw.and_then(|v| self.parse_stored(v)).or_else(|| self.default.clone())
+    }
+
+    pub fn display_value(value: &Value) -> String {
+        stored_value(value)
+    }
+
     /// The value types this client understands.
     pub const TYPES: &[&str] = &["switch", "text", "number", "choice", "folder", "secret"];
 }
@@ -668,7 +681,7 @@ impl PluginManifest {
     /// `"builtin": true`, use `@key` UI strings, have no entry, and use the
     /// `ui`/`account` kinds.
     pub fn parse(json: &str, builtin: bool) -> Result<Self, PluginManifestError> {
-        let root: Value = serde_json::from_str(json)?;
+        let root: Value = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
         let obj = root
             .as_object()
             .ok_or_else(|| bad("plugin.json must be an object"))?;

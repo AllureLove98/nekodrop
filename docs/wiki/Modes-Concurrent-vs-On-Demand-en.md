@@ -52,11 +52,11 @@ nekodrop drives the card itself and runs two "virtual interfaces" on it: one for
 
 ### Why some cards join only 5 GHz
 
-MediaTek MT7902, MT7925 / RZ717 and MT7922 / RZ616 can **only join a router's 5 GHz band** in Concurrent mode (see [Supported cards](Supported-Cards-en)). If your Wi-Fi is 2.4 GHz only, Concurrent can't connect; nekodrop falls back to On demand and tells you why ([#162](https://github.com/zheznanohana/nekodrop/issues/162)). Turn on the router's 5 GHz band, or use On demand. Intel cards don't have this limit.
+MediaTek MT7902, MT7925 / RZ717, MT7922 / RZ616 and MT7920 can **only join a router's 5 GHz band** in Concurrent mode (see [Supported cards](Supported-Cards-en)). If your Wi-Fi is 2.4 GHz only, Concurrent can't connect; nekodrop falls back to On demand and tells you why ([#162](https://github.com/zheznanohana/nekodrop/issues/162)). Turn on the router's 5 GHz band, or use On demand. Intel cards don't have this limit.
 
 ### Cards without Concurrent mode
 
-BE200, MT7920, MT7921 / RZ608, MT7927 / RZ738 and all Realtek cards (RTL8852CE, RTL8852BE, RTL8822CE, RTL8922AE) run on demand only. If you choose Concurrent, nekodrop still runs on demand and shows "Running on demand". That's not a fault.
+BE200, MT7921 / RZ608, MT7927 / RZ738 and all Realtek cards (RTL8852CE, RTL8852BE, RTL8822CE, RTL8922AE) run on demand only. If you choose Concurrent, nekodrop still runs on demand and shows "Running on demand". That's not a fault.
 
 BE201 and Panther Lake BE211 (`8086:E440`) can use Concurrent, though it is still experimental; on BE201, large files from an iPhone can stall in Concurrent, so switch to On demand to receive those.
 
@@ -84,7 +84,7 @@ While the card is borrowed, **Windows loses Wi-Fi** and the taskbar Wi-Fi icon d
 | Card supports Concurrent, you mostly use Wi-Fi, you AirDrop often | **Wi-Fi and AirDrop together** |
 | You need a hotspot, enterprise / campus 802.1X, or an app that wants a wireless adapter | **Take the card when sharing** |
 | You rarely AirDrop and want the vendor driver's full Wi-Fi speed | **Take the card when sharing** |
-| Card is BE200, MT7920, MT7921, MT7927 or Realtek | On demand only; either choice runs the same |
+| Card is BE200, MT7921, MT7927 or Realtek | On demand only; either choice runs the same |
 | PC is on Ethernet | Concurrent is fine; Ethernet isn't affected. You can also disconnect nekodrop's Wi-Fi in **Wi-Fi…** for faster AirDrop |
 | You don't want to be visible for now | **Pause AirDrop** |
 

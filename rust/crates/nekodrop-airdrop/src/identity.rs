@@ -403,7 +403,7 @@ pub fn client_config() -> Arc<ClientConfig> {
         .with_safe_default_protocol_versions()
         .expect("protocol versions")
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(AcceptAny));
+        .with_custom_certificate_verifier(Arc::new(AirDropVerifier));
     if let Some((certs, key)) = apple().and_then(|a| a.chain()) {
         match b.clone().with_client_auth_cert(certs, key) {
             Ok(c) => return Arc::new(c),
@@ -413,20 +413,20 @@ pub fn client_config() -> Arc<ClientConfig> {
     Arc::new(b.with_no_client_auth())
 }
 
-/// Receivers present self-signed certificates; nothing vouches for them, so
-/// none is checked (as the AirDrop protocol itself does for Everyone).
+/// Allow self-signed receivers, but require proof of possession of the key.
+/// The sender compares the leaf with the one seen during discovery.
 #[derive(Debug)]
-struct AcceptAny;
+struct AirDropVerifier;
 
-impl ServerCertVerifier for AcceptAny {
+impl ServerCertVerifier for AirDropVerifier {
     fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
         Ok(ServerCertVerified::assertion())
     }
-    fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
+    fn verify_tls12_signature(&self, msg: &[u8], cert: &CertificateDer<'_>, sig: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(msg, cert, sig, &provider().signature_verification_algorithms)
     }
-    fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
+    fn verify_tls13_signature(&self, msg: &[u8], cert: &CertificateDer<'_>, sig: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(msg, cert, sig, &provider().signature_verification_algorithms)
     }
     #[allow(deprecated)]
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {

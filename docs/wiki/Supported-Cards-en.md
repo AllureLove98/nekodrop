@@ -32,7 +32,7 @@ For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-D
 | AX211 (Meteor Lake, `8086:7E40`) | Concurrent / On demand | ✅ Yes | 🧪 Experimental, added in v2.5.10 ([#246](https://github.com/zheznanohana/nekodrop/pull/246)); two-way AirDrop with an iPhone in Concurrent on one tested PC, On demand untested. PC → iPhone is about 0.3 MB/s while the iPhone is on Wi-Fi off channel 149 ([#245](https://github.com/zheznanohana/nekodrop/issues/245)) |
 | BE200 (Wi-Fi 7, `8086:272B`) | **On demand only** | — | 🧪 Experimental. Concurrent crashes its firmware, so until that's fixed, choosing Concurrent runs on demand ([#153](https://github.com/zheznanohana/nekodrop/issues/153)) |
 | AX211 (Lunar Lake, `8086:A840`, subsystem `009x`) | Concurrent / On demand | ✅ Yes | 🧪 Experimental, since v2.8.7 ([#383](https://github.com/zheznanohana/nekodrop/issues/383)) |
-| BE201 (Wi-Fi 7, CNVi, `8086:A840`) | Concurrent (experimental) / On demand | ✅ Yes | 🧪 Experimental and slow: sending about 2–4 MB/s, receiving up to about 8 MB/s. In Concurrent, large files from an iPhone can stall, so use On demand for those; reconnecting to Wi-Fi restarts the firmware, which takes about 13–25 seconds. BE211 on the same ID is not supported |
+| BE201 (Wi-Fi 7, CNVi, `8086:A840`; `8086:7740` subsystems `00E0`–`00EC`) | Concurrent (experimental) / On demand | ✅ Yes | 🧪 Experimental and slow: sending about 2–4 MB/s, receiving up to about 8 MB/s. In Concurrent, large files from an iPhone can stall, so use On demand for those; reconnecting to Wi-Fi restarts the firmware, which takes about 13–25 seconds. The `7740` BE201 has not been run on `7740` hardware yet ([#347](https://github.com/zheznanohana/nekodrop/issues/347)); BE211 on either ID is not supported |
 | BE211 (Wi-Fi 7, Panther Lake, `8086:E440`) | Concurrent (experimental) / On demand | ✅ Yes | 🧪 Experimental (since v3.0.9, [#477](https://github.com/zheznanohana/nekodrop/pull/477)): sending peaks at 24.6 MB/s (18 MB/s+ sustained), receiving 23.8 MB/s; since v3.1.5 back-to-back sends stay fast ([#488](https://github.com/zheznanohana/nekodrop/pull/488)) |
 | AX211 (Panther Lake, `8086:E440`, subsystem `0094`) | Concurrent / On demand | ✅ Yes | 🧪 Experimental |
 
@@ -45,7 +45,7 @@ For what "Concurrent" and "On demand" mean, see [Modes](Modes-Concurrent-vs-On-D
 | MT7927 / AMD RZ738 (Wi-Fi 7) | `mtradio` | **On demand only** | — | 🧪 Experimental, added in v2.7.7; two-way AirDrop tested on one card, receiving about 9 MB/s |
 | MT7922 / AMD RZ616 | `mtkradio` | Concurrent / On demand | ❌ **5 GHz only** | **Diamond**: 5 GHz Concurrent verified; two-way AirDrop benchmark exceeded 20 MB/s in both directions ([#387](https://github.com/zheznanohana/nekodrop/pull/387)) |
 | MT7921 / AMD RZ608 | `mtkradio` | **On demand only** | — | 🧪 Experimental; a user has sent a file to an iPhone with an RZ608 ([#338](https://github.com/zheznanohana/nekodrop/issues/338)). Concurrent once caused a blue screen on every boot, so only On demand is allowed ([#72](https://github.com/zheznanohana/nekodrop/issues/72)) |
-| MT7920 | `mtkradio` | **On demand only** | — | 🧪 Experimental; two-way transfers with an iPhone 16 Pro on an Acer Nitro ([#490](https://github.com/zheznanohana/nekodrop/pull/490)) |
+| MT7920 | `mtkradio` | Concurrent / On demand | ❌ **5 GHz only** | 🧪 Experimental; two-way transfers on two Acer Nitro laptops, 5 GHz Concurrent on one of them ([#490](https://github.com/zheznanohana/nekodrop/pull/490), [#505](https://github.com/zheznanohana/nekodrop/pull/505)) |
 
 ### Realtek
 

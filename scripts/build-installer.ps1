@@ -10,21 +10,37 @@
 #   nekodrop.exe (client), nekodrop-service-rs.exe (service), install/uninstall scripts
 # -Offline skips the downloads (TAP-Windows) and uses what
 # build\downloads already holds.
-param([switch]$Offline, [string]$TapVersion = '9.24.7-I601')
+# -ClientBackend wpf is only for Phase 4 rollback. Never publish its output as Rust.
+param([switch]$Offline, [switch]$BundleFirmware, [string]$TapVersion = '9.24.7-I601',
+      [ValidateSet('rust','wpf')][string]$ClientBackend = 'rust')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\toolchain.ps1"
 $repo = Split-Path $PSScriptRoot -Parent
-$stage = "$repo\build\stage"
+$wpf = $ClientBackend -eq 'wpf'
+$stageName = if ($wpf) { 'stage-wpf' } else { 'stage' }
+$stage = Join-Path "$repo\build" $stageName
+if ($wpf -and -not (Test-Path -LiteralPath "$repo\app\client\NekoDrop.csproj" -PathType Leaf)) {
+  throw 'This checkout does not contain the Phase 4 WPF rollback client.'
+}
 $downloads = "$repo\build\downloads"
 $tools = Initialize-Toolchain
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+foreach ($dir in "$repo\build", $stage) {
+  if (Test-Path -LiteralPath $dir) {
+    $entry = Get-Item -Force -LiteralPath $dir
+    if (!$entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $entry.FullName -ne [IO.Path]::GetFullPath($dir)) { throw "Unsafe build directory: $dir" }
+  }
+}
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage, $downloads | Out-Null
 
 'radio'
 & "$PSScriptRoot\build-radio.ps1" | Out-Null
 New-Item -ItemType Directory -Force "$stage\radio\firmware" | Out-Null
 Copy-Item "$repo\build\iwxradio\winawdl_radio.exe" "$stage\radio\nekodrop-radio.exe"
-Copy-Item "$repo\build\iwxradio\firmware\*" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$repo\build\iwxradio\firmware\*" "$stage\radio\firmware\"
+}
 
 'radio (Realtek RTL8852BE/RTL8852CE)'
 & "$PSScriptRoot\build-radio-rtl.ps1"
@@ -36,23 +52,33 @@ Copy-Item $rtlRadio "$stage\radio\nekodrop-radio-rtl.exe"
 & "$PSScriptRoot\build-radio-rtw89.ps1" | Out-Null
 $rtw89Build = "$repo\build\rtw89radio"
 Copy-Item "$rtw89Build\nekodrop-radio-rtw89.exe" "$stage\radio\"
-Copy-Item "$rtw89Build\firmware\rtw8922a_fw*.bin" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$rtw89Build\firmware\rtw8922a_fw*.bin" "$stage\radio\firmware\"
+}
 
 'radio (MediaTek MT7902)'
 & "$PSScriptRoot\build-radio-mt.ps1" | Out-Null
 $mtBuild = "$repo\build\mtradio"
 Copy-Item "$mtBuild\nekodrop-radio-mt.exe" "$stage\radio\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7902_1.bin", "$mtBuild\firmware\WIFI_MT7902_patch_mcu_1_1_hdr.bin" "$stage\radio\firmware\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7925_1_1.bin", "$mtBuild\firmware\WIFI_MT7925_PATCH_MCU_1_1_hdr.bin" "$stage\radio\firmware\"
-Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT6639_2_1.bin", "$mtBuild\firmware\WIFI_MT6639_PATCH_MCU_2_1_hdr.bin" "$stage\radio\firmware\"
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7902_1.bin", "$mtBuild\firmware\WIFI_MT7902_patch_mcu_1_1_hdr.bin" "$stage\radio\firmware\"
+}
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT7925_1_1.bin", "$mtBuild\firmware\WIFI_MT7925_PATCH_MCU_1_1_hdr.bin" "$stage\radio\firmware\"
+}
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtBuild\firmware\WIFI_RAM_CODE_MT6639_2_1.bin", "$mtBuild\firmware\WIFI_MT6639_PATCH_MCU_2_1_hdr.bin" "$stage\radio\firmware\"
+}
 
 'radio (MediaTek MT7922/MT7921/MT7920)'
 & "$PSScriptRoot\build-radio-mtk.ps1" | Out-Null
 $mtkBuild = "$repo\build\mtkradio"
 Copy-Item "$mtkBuild\nekodrop-radio-mtk.exe" "$stage\radio\"
-Copy-Item "$mtkBuild\firmware\WIFI_MT7922_patch_mcu_1_1_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7922_1.bin",
+if ($Offline -or $wpf -or $BundleFirmware) {
+  Copy-Item "$mtkBuild\firmware\WIFI_MT7922_patch_mcu_1_1_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7922_1.bin",
           "$mtkBuild\firmware\WIFI_MT7961_patch_mcu_1a_2_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7961_1a.bin",
           "$mtkBuild\firmware\WIFI_MT7961_patch_mcu_1_2_hdr.bin", "$mtkBuild\firmware\WIFI_RAM_CODE_MT7961_1.bin" "$stage\radio\firmware\"
+}
 
 'awdl'
 & "$PSScriptRoot\build-awdl.ps1" -MinGW "$repo\third_party\winlibs\mingw64\bin" | Out-Null
@@ -119,25 +145,49 @@ foreach ($f in 'signtool.exe', 'signtool.exe.manifest', 'mssign32.dll', 'wintrus
 }
 
 
-'Windows client'
-# Only the WPF UI and plugin sandbox need the .NET runtime.
-$publishArgs = '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=none'
-dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o $stage --nologo -v q @publishArgs
-if ($LASTEXITCODE -ne 0) { throw 'client publish failed' }
+if ($wpf) {
+  'WPF rollback client and matching managed plugin host'
+  $publishArgs = '--self-contained', 'true', '-p:PublishSingleFile=false', '-p:DebugType=none'
+  & dotnet publish "$repo\app\client\NekoDrop.csproj" -c Release -o $stage --nologo -v q @publishArgs
+  if ($LASTEXITCODE) { throw 'WPF rollback publish failed' }
+  $hostOutput = "$repo\build\publish-plugin-host-wpf"
+  & dotnet publish "$repo\app\NekoDrop.PluginHost\NekoDrop.PluginHost.csproj" -c Release -o $hostOutput --nologo -v q @publishArgs
+  if ($LASTEXITCODE) { throw 'WPF plugin host publish failed' }
+  Copy-Item "$hostOutput\nekodrop-plugin-host.*" $stage -Force
+  foreach ($component in 'nekodrop.exe','nekodrop.dll','nekodrop-plugin-host.exe','nekodrop-plugin-host.dll','PresentationFramework.dll','coreclr.dll') {
+    if (!(Test-Path -LiteralPath "$stage\$component" -PathType Leaf)) { throw "Missing WPF rollback component: $component" }
+  }
+} else {
+  'Typecheck and build reference UI for workspace tests (not packaged)'
+  Push-Location "$repo\ui"
+  try {
+    if (-not $Offline) {
+      & npm.cmd ci --no-audit --no-fund
+      if ($LASTEXITCODE) { throw 'UI dependency install failed' }
+    }
+    & npm.cmd run typecheck
+    if ($LASTEXITCODE) { throw 'UI type check failed' }
+    & npm.cmd run build
+    if ($LASTEXITCODE) { throw 'UI production build failed' }
+  } finally { Pop-Location }
 
-dotnet publish "$repo\app\NekoDrop.PluginHost\NekoDrop.PluginHost.csproj" -c Release -o "$repo\build\publish-plugin-host" --nologo -v q @publishArgs
-if ($LASTEXITCODE -ne 0) { throw 'Sandbox relay publish failed' }
-Copy-Item "$repo\build\publish-plugin-host\nekodrop-plugin-host.*" $stage -Force
-
-'rust backend (nekodrop-airdrop, nekodrop-flclash-link, nekodrop-cli, nekodrop-service-rs)'
+}
+'Rust service and protocol workers'
 $cargo = (Get-Command cargo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
 if (-not $cargo -and (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) { $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe" }
 if (-not $cargo) { throw 'cargo not found: Rust toolchain is required to build the Rust backend workspace' }
 Push-Location "$repo\rust"
 try {
-  & $cargo build --release --locked --workspace
+  $buildArgs = @('build','--release','--locked','--workspace')
+  if ($wpf) { $buildArgs += @('--exclude','nekodrop-desktop','--exclude','nekodrop-plugin-host') }
+  else {
+    $buildArgs = @('build','--release','--locked','-p','nekodrop-gpui','-p','nekodrop-engine',
+                   '-p','nekodrop-plugin-host','-p','nekodrop-huaweishare','-p','nekodrop-flclash-shim')
+  }
+  & $cargo @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'Rust backend workspace build failed' }
 } finally { Pop-Location }
+if ($wpf) {
 Copy-Item "$repo\rust\target\release\nekodrop-airdrop.exe" "$stage\nekodrop-airdrop.exe" -Force
 Copy-Item "$repo\rust\target\release\nekodrop-flclash-link.exe" "$stage\nekodrop-flclash-link.exe" -Force
 Copy-Item "$repo\rust\target\release\nekodrop-cli.exe" "$stage\nekodrop-cli.exe" -Force
@@ -158,14 +208,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-service-rs self-test failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli self-test failed' }
 & "$stage\nekodrop-cli.exe" verify-manifests "$repo"
 if ($LASTEXITCODE -ne 0) { throw 'Rust nekodrop-cli manifest verification failed' }
-# The WPF runtime pack ships satellite resources for 13 languages even though the
-# client lists 9 in SatelliteResourceLanguages (the property does not filter the
-# framework's satellites). Drop the rest: about 8 MB of the installed size.
-$satellites = 'zh-Hans', 'zh-Hant', 'en', 'fr', 'es', 'ko', 'ja', 'ru', 'uk'
-foreach ($dir in Get-ChildItem $stage -Directory | Where-Object { $_.Name -notin $satellites }) {
-  # Only a satellite folder (one holding *.resources.dll) goes; nothing else.
-  if (Get-ChildItem $dir.FullName -Filter '*.resources.dll' -File -ErrorAction SilentlyContinue) {
-    Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+} else {
+  $release = Join-Path $repo 'rust\target\release'
+  foreach ($binary in 'nekodrop-engine.exe','nekodrop-plugin-host.exe','nekodrop-huaweishare.exe') {
+    Copy-Item -LiteralPath "$release\$binary" -Destination $stage -Force
+  }
+  Copy-Item "$release\nekodrop-gpui.exe" "$stage\nekodrop.exe" -Force
+  Copy-Item "$release\nekodrop-flclash-shim.exe" "$stage\nekodrop-flclash-link.exe" -Force
+  foreach ($binary in 'nekodrop-engine.exe','nekodrop-huaweishare.exe') {
+    & "$stage\$binary" --selftest
+    if ($LASTEXITCODE) { throw "$binary self-test failed" }
+  }
+  & "$stage\nekodrop-engine.exe" cli verify-manifests "$repo"
+  if ($LASTEXITCODE) { throw 'Manifest verification failed' }
+  foreach ($managed in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','nekodrop.dll','nekodrop-plugin-host.dll') {
+    if (Test-Path -LiteralPath "$stage\$managed") { throw "Managed desktop artifact in staging: $managed" }
   }
 }
 Copy-Item "$repo\installer\install.ps1", "$repo\installer\uninstall.ps1", "$repo\installer\setup-tap.ps1",
@@ -203,11 +260,12 @@ if (Test-Path $tap) {
 }
 
 'licenses'
+$intel = if ($env:NEKODROP_INTEL_FIRMWARE_ROOT) { $env:NEKODROP_INTEL_FIRMWARE_ROOT } else { "$repo\third_party\ForbiddenItlwm" }
 Copy-Item "$repo\third_party\androp\LICENSE" "$stage\HuaweiShare-LICENSE.txt"
 Copy-Item "$repo\third_party\androp\NOTICE.en.md" "$stage\HuaweiShare-NOTICE.md"
 New-Item -ItemType Directory -Force "$stage\licenses" | Out-Null
-Copy-Item "$repo\third_party\ForbiddenItlwm\LICENSE" "$stage\licenses\ForbiddenItlwm-GPL-2.0.txt"
-Copy-Item "$repo\third_party\ForbiddenItlwm\iwlwifi-firmware-license" "$stage\licenses\iwlwifi-firmware.txt"
+Copy-Item "$intel\LICENSE" "$stage\licenses\ForbiddenItlwm-GPL-2.0.txt"
+Copy-Item "$intel\iwlwifi-firmware-license" "$stage\licenses\iwlwifi-firmware.txt"
 Copy-Item "$repo\third_party\winawdl\LICENSE" "$stage\licenses\winawdl-MIT.txt"
 Copy-Item "$repo\third_party\winawdl\awdl\LICENSE" "$stage\licenses\awdld-GPL-3.0.txt"
 Copy-Item "$repo\third_party\winawdl\airdrop\LICENSE" "$stage\licenses\airdrop-engine-MIT.txt"
@@ -225,16 +283,20 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\P
           (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)) |
         Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if ($iscc) {
-  & $iscc "$repo\installer\nekodrop.iss" | Out-Null
+  $defines = @()
+  if ($wpf) { $defines += '/DWpfRollback' }
+  & $iscc @defines "$repo\installer\nekodrop.iss" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
-  Get-ChildItem "$repo\build\nekodrop-*-setup.exe" | Select-Object Name, Length
+  $pattern = if ($wpf) { 'rollback-wpf-*-setup.exe' } else { 'nekodrop-*-setup.exe' }
+  Get-ChildItem "$repo\build\$pattern" | Select-Object Name, Length
 } else {
   $iss = "$repo\installer\nekodrop.iss"
   $definition = Select-String -LiteralPath $iss -Pattern '^\s*#define\s+AppVersion\s+"([^"]+)"' -CaseSensitive |
     Select-Object -First 1
   if (-not $definition) { throw "Could not parse #define AppVersion from $iss" }
   $appVersion = $definition.Matches[0].Groups[1].Value
-  $zip = "$repo\build\nekodrop-$appVersion-windows-x64.zip"
+  $prefix = if ($wpf) { 'rollback-wpf' } else { 'nekodrop' }
+  $zip = "$repo\build\$prefix-$appVersion-windows-x64.zip"
   Compress-Archive "$stage\*" $zip -Force
   "Inno Setup not found: made $zip instead (unzip, then run install.ps1 as administrator)."
 }

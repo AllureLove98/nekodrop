@@ -32,7 +32,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | AX211（Meteor Lake，`8086:7E40`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.5.10 起支持（[#246](https://github.com/zheznanohana/nekodrop/pull/246)）；一台真机上同时模式与 iPhone 双向可用，按需模式未测。iPhone 连着非 149 信道的 Wi-Fi 时电脑 → iPhone 约 0.3 MB/s（[#245](https://github.com/zheznanohana/nekodrop/issues/245)） |
 | BE200（Wi-Fi 7，`8086:272B`） | **只有按需** | — | 🧪 实验性。同时模式会让固件崩溃，修好之前选“同时”也按需工作（[#153](https://github.com/zheznanohana/nekodrop/issues/153)） |
 | AX211（Lunar Lake，`8086:A840`，子系统 `009x`） | 同时 / 按需 | ✅ 能 | 🧪 实验性，v2.8.7 起支持（[#383](https://github.com/zheznanohana/nekodrop/issues/383)） |
-| BE201（Wi-Fi 7，CNVi，`8086:A840`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性，速度较慢：发送约 2–4 MB/s，接收最高约 8 MB/s。同时模式下 iPhone 发来的大文件可能停住，收大文件请用按需；重新连接 Wi-Fi 会重启固件，约 13–25 秒。同一 ID 的 BE211 不支持 |
+| BE201（Wi-Fi 7，CNVi，`8086:A840`；`8086:7740` 子系统 `00E0`–`00EC`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性，速度较慢：发送约 2–4 MB/s，接收最高约 8 MB/s。同时模式下 iPhone 发来的大文件可能停住，收大文件请用按需；重新连接 Wi-Fi 会重启固件，约 13–25 秒。`7740` 上的 BE201 尚未真机验证（[#347](https://github.com/zheznanohana/nekodrop/issues/347)）；两个 ID 上的 BE211 都不支持 |
 | BE211（Wi-Fi 7，Panther Lake，`8086:E440`） | 同时（实验性）/ 按需 | ✅ 能 | 🧪 实验性（v3.0.9 起，[#477](https://github.com/zheznanohana/nekodrop/pull/477)）：发送峰值 24.6 MB/s、持续 18 MB/s+，接收 23.8 MB/s；v3.1.5 起连续发送保持高速聚合（[#488](https://github.com/zheznanohana/nekodrop/pull/488)） |
 | AX211（Panther Lake，`8086:E440` 子系统 `0094`） | 同时 / 按需 | ✅ 能 | 🧪 实验性 |
 
@@ -45,7 +45,7 @@ nekodrop 不是普通的 App，它要直接驱动网卡芯片，所以**只有�
 | MT7927 / AMD RZ738（Wi-Fi 7） | `mtradio` | **只有按需** | — | 🧪 实验性，v2.7.7 起支持；单卡实测双向 AirDrop，接收约 9 MB/s |
 | MT7922 / AMD RZ616 | `mtkradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | **Diamond（钻石）**：5 GHz 并发已验证，双向 AirDrop 实测均超过 20 MB/s（[#387](https://github.com/zheznanohana/nekodrop/pull/387)） |
 | MT7921 / AMD RZ608 | `mtkradio` | **只有按需** | — | 🧪 实验性；有用户用 RZ608 成功发文件到 iPhone（[#338](https://github.com/zheznanohana/nekodrop/issues/338)）。同时模式曾导致重启后蓝屏，所以只允许按需（[#72](https://github.com/zheznanohana/nekodrop/issues/72)） |
-| MT7920 | `mtkradio` | **只有按需** | — | 🧪 实验性；有用户在 Acer Nitro 上与 iPhone 16 Pro 双向传输成功（[#490](https://github.com/zheznanohana/nekodrop/pull/490)） |
+| MT7920 | `mtkradio` | 同时 / 按需 | ❌ **只能连 5 GHz** | 🧪 实验性；两台 Acer Nitro 双向传输成功，其中一台验证了 5 GHz 同时上网（[#490](https://github.com/zheznanohana/nekodrop/pull/490)、[#505](https://github.com/zheznanohana/nekodrop/pull/505)） |
 
 ### Realtek
 

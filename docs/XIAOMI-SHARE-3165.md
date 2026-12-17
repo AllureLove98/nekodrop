@@ -11,8 +11,8 @@ When the installer finds AC 3165 and no AirDrop-supported card, it selects LAN-s
 - Keeps the Intel Wi-Fi card bound to the installed Windows driver.
 - Skips AWDL/register-proxy and WinUSB driver signing / installation.
 - Skips creating the nekodrop TAP adapter.
-- Keeps the AirDrop service mode Off; the NekoDrop client still starts for LAN sharing.
-- Includes the Xiaomi Share module and enables it on first launch.
+- Leaves the AirDrop service stopped without rewriting its mode; the NekoDrop client still starts for LAN sharing.
+- Includes the Xiaomi Share module and opens Settings.
 - Opens local-subnet firewall rules for Xiaomi mDNS discovery and the legacy QR receive fallback.
 
 The installer does not install Xiaomi's official Windows companion application. NekoDrop implements the Xiaomi HyperOS Share receiver and Lyra LAN client itself.
@@ -29,7 +29,7 @@ The Xiaomi Lyra LAN path uses the normal Wi-Fi network; Bluetooth is not require
 ## First use
 
 1. Install NekoDrop using the AC 3165 LAN-share-only installer.
-2. On first launch, scan the Xiaomi account QR code with your Xiaomi phone and complete sign-in. This is a one-time account authorization, not a per-transfer pairing QR code.
+2. Enable Xiaomi Share in Settings, open Accounts and scan the Xiaomi account QR code with your Xiaomi phone and complete sign-in. This is a one-time account authorization, not a per-transfer pairing QR code.
 3. Open NekoDrop Settings → **Accounts** and confirm the Xiaomi account is signed in.
 4. Open Settings → **Sharing & relay** and confirm **Xiaomi HyperOS Share** is enabled.
 5. On the Redmi phone, enable **小米互传 / Xiaomi Share** and keep the phone unlocked.

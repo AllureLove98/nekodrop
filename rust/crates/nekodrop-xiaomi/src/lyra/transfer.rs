@@ -206,8 +206,11 @@ impl Job {
             )?;
             list.push(json!({"name":file.name(),"size":file.size(),"type":file.mime_type()}))
         }
+        // Only a phone that proved the same Xiaomi account reaches this point
+        // (Session::inbound authenticates the channel first), so the desktop may
+        // apply the user's auto-accept choice to it (#511).
         emit(
-            json!({"event":"asked","id":self.id,"sender":self.name,"model":"Xiaomi HyperOS","address":self.peer,"peer":self.peer,"waits":true,"files":list,"total":total}),
+            json!({"event":"asked","id":self.id,"sender":self.name,"model":"Xiaomi HyperOS","address":self.peer,"peer":self.peer,"waits":true,"trusted":true,"files":list,"total":total}),
         );
         let accept = matches!(timeout(IDLE,answer.wait_for(|a|a.is_some())).await,Ok(Ok(v)) if *v==Some(true));
         m.envelope(envelope(2,msg!(FileSendRequestResponseBody,request_id:offer.request_id(),reject_reason:u64::from(!accept)))).await?;
