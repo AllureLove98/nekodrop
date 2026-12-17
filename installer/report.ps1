@@ -258,7 +258,26 @@ function Get-LogTime([string]$line) {
   }
   return $null
 }
-function Get-DiscoverySummary($attemptLines, $engineLines) {
+# The unified binary also runs the service and unrelated transports. Check
+# only argv[1], never include the command line (device name, paths) in output.
+function Get-AirDropWorkerStatus($workers) {
+  $unknown = $false
+  foreach ($worker in $workers) {
+    if ($worker.Name -eq 'nekodrop-airdrop.exe') { return 'running (standalone)' }
+    if ($worker.Name -ne 'nekodrop-engine.exe') { continue }
+    $cmd = [string]$worker.CommandLine
+    if ($cmd -notmatch '^\s*(?:"[^"]+"|\S+)\s+("[^"]*"|\S+)(?:\s|$)') { $unknown = $true; continue }
+    if ($Matches[1].Trim('"') -eq 'airdrop') { return 'running (unified)' }
+  }
+  if ($unknown) { return 'unknown (command line unavailable)' }
+  return 'not running'
+}
+function Test-OldEngineLog($attemptLines, $lastWrite) {
+  if (-not $attemptLines -or -not $lastWrite) { return $false }
+  $started = Get-LogTime (@($attemptLines)[0])
+  return ($null -ne $started -and $lastWrite -lt $started)
+}
+function Get-DiscoverySummary($attemptLines, $engineLines, [bool]$noClientLog = $false) {
   $lines = @($attemptLines | Where-Object { $_ })
   if (-not $lines.Count) { return @() }
   $t0 = Get-LogTime $lines[0]
@@ -299,6 +318,10 @@ function Get-DiscoverySummary($attemptLines, $engineLines) {
   if (-not $toUs) { $toUs = $lines | Where-Object { $_ -match '[1-9]\d* addressed to us' } | Select-Object -First 1 }
   $rows += & $row 'First frame addressed to us' $toUs
   # The engine's own log: times of day only, the date from its logging lines.
+  if ($noClientLog) {
+    $rows += '| AirDrop engine: first device listed | - | no current client log; discovery unknown |'
+    return $rows
+  }
   $day = $t0.Date
   $noAnswer = 0
   $peerAt = $null
@@ -463,6 +486,20 @@ function Get-FirewallBlockWarning($rules, [string]$installDir) {
 
 if ($SelfTest) {
   $fail = @()
+  $unified = 'nekodrop-engine.exe'
+  $svcOnly = [pscustomobject]@{Name=$unified;CommandLine='"C:\Program Files\nekodrop\nekodrop-engine.exe" service --name airdrop'}
+  $air = [pscustomobject]@{Name=$unified;CommandLine='"C:\Program Files\nekodrop\nekodrop-engine.exe" "airdrop" --name private'}
+  $legacy = [pscustomobject]@{Name='nekodrop-airdrop.exe'}
+  $other = [pscustomobject]@{Name=$unified;CommandLine='nekodrop-engine.exe mta --name airdrop'}
+  $hidden = [pscustomobject]@{Name=$unified;CommandLine=$null}
+  if ((Get-AirDropWorkerStatus @($svcOnly,$other)) -ne 'not running') { $fail += 'service or mta counted as AirDrop' }
+  if ((Get-AirDropWorkerStatus @($svcOnly,$air)) -ne 'running (unified)') { $fail += 'unified AirDrop missing' }
+  if ((Get-AirDropWorkerStatus @($legacy)) -ne 'running (standalone)') { $fail += 'legacy AirDrop missing' }
+  if ((Get-AirDropWorkerStatus @($hidden)) -notlike 'unknown*') { $fail += 'inaccessible process reported stopped' }
+  $testStart = @('2026-12-17 12:44:30 radio: card 0x00008086')
+  if (-not (Test-OldEngineLog $testStart ([datetime]'2026-12-17T10:07:33')) -or
+      (Test-OldEngineLog $testStart ([datetime]'2026-12-17T12:44:31'))) { $fail += 'engine log freshness' }
+  if ((Get-DiscoverySummary $testStart @() $true) -join ' ' -notmatch 'discovery unknown') { $fail += 'stale timeline' }
   if (Get-AirDropPortWarning @('Start Port   End Port', '8770 8770')) { $fail += 'port 8770 is not a receiver port' }
   if ((Get-AirDropPortWarning @(' 18771   18771 *', '18771 18772')) -notlike '*2 of 27*18771*tries other ports*') {
     $fail += 'overlapping exclusions in a spare range should still leave fallback ports'
@@ -915,7 +952,10 @@ $procs = @('nekodrop-radio', 'nekodrop-radio-rtl', 'nekodrop-radio-rtw89', 'neko
   $p = Get-Process $_ -ErrorAction SilentlyContinue
   if ($p) { "$_ (running)" } else { "$_ (not running)" }
 }
-$engineRunning = @(Get-Process nekodrop-airdrop -ErrorAction SilentlyContinue).Count
+$engineStatus = try {
+  $workers = @(Get-CimInstance Win32_Process -Filter "Name='nekodrop-airdrop.exe' OR Name='nekodrop-engine.exe'" -Property Name,CommandLine -ErrorAction Stop)
+  Get-AirDropWorkerStatus $workers
+} catch { 'unknown (process query failed)' }
 
 # Bring-up of the last radio start, from the service log.
 # It begins at the last "radio: card" line, or at the "taking the card" line
@@ -961,10 +1001,12 @@ $cardSummary = if ($card) { "$($card.FriendlyName) ($($card.InstanceId -replace 
   else { 'no supported Wi-Fi card found' }
 W "- Card: $cardSummary"
 $lastErr = $serviceLog | Where-Object { $_ -match 'start failed|bring-up failed|keeps failing|taking the card failed|LMAC error|UMAC error|firmware error|refusing|cannot give' } | Select-Object -Last 1
+$lastWrite = (Get-Item -LiteralPath (Join-Path $engineDir 'engine.log') -ErrorAction SilentlyContinue).LastWriteTime
+$noClientLog = (-not $lastWrite -or -not $engineLog.Count -or (Test-OldEngineLog $attempt $lastWrite))
 # The AirDrop engine's failures too (#4: "none in the log" beside send failures).
 $lastEngineErr = $engineLog | Where-Object { $_ -match '"state":"failed"|Traceback|\bERROR\b|send failed|WinError' -and $_ -notmatch 'mdns: (send|query) failed' } | Select-Object -Last 1
 W "- Last error: $(if ($lastErr) { '`' + (Redact $lastErr) + '`' } else { 'none in the service log' })"
-W "- Last sharing engine error: $(if ($lastEngineErr) { '`' + (Redact ($lastEngineErr -replace '`', "'")) + '`' } else { 'none' })"
+W "- Last sharing engine error: $(if ($noClientLog) { 'no current engine.log; status unknown' } elseif ($lastEngineErr) { '`' + (Redact ($lastEngineErr -replace '`', "'")) + '`' } else { 'none' })"
 W ''
 W '## Bring-up (last radio start)'
 W ''
@@ -1027,7 +1069,7 @@ W "- Computer: $(if ($cs) { "$($cs.Manufacturer) $($cs.Model)" })"
 W "- CPU: $cpu"
 W "- Edition: $(if ($cv) { $cv.EditionID }), $(if ($os) { $os.OSArchitecture })"
 W "- VBS: $(if ($dg) { @('off', 'configured', 'running')[[int]$dg.VirtualizationBasedSecurityStatus] } else { '?' }); services running: $(if ($dg) { ($dg.SecurityServicesRunning -join ',') } else { '?' }) (2 = HVCI / Memory Integrity)"
-W "- Processes: $($procs -join ', '); AirDrop engine: $(if ($engineRunning) { 'running' } else { 'not running' })"
+W "- Processes: $($procs -join ', '); AirDrop engine: $engineStatus"
 W ''
 
 W '## Wi-Fi card'
@@ -1237,7 +1279,7 @@ if ($start -ge 0) {
   W ''
   W '| Step | After | Line |'
   W '|---|---|---|'
-  Get-DiscoverySummary $attempt $engineLog | ForEach-Object { W (Redact $_) }
+  Get-DiscoverySummary $attempt $engineLog $noClientLog | ForEach-Object { W (Redact $_) }
   W ''
 }
 W 'Service (radio ready, AWDL channel and peers, Wi-Fi):'
@@ -1256,7 +1298,8 @@ $timeline = foreach ($line in ($serviceLog | Select-Object -Last 4000)) {
 $timeline | Select-Object -Last 40 | ForEach-Object { W (Redact $_) }
 W '```'
 W ''
-W 'Client (looking for devices, Bluetooth beacon, peers, transfers):'
+if ($noClientLog) { W 'Client: no current engine.log. Any entries below are historical, not evidence for this radio session.' }
+else { W 'Client (looking for devices, Bluetooth beacon, peers, transfers):' }
 W ''
 W '```'
 # Huawei Share's own reasons (#146): a refused record's fields and a failed

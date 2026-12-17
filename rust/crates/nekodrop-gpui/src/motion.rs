@@ -29,21 +29,35 @@ pub fn breathe(t: f32) -> f32 {
 }
 #[derive(Clone)]
 struct Track {
+    velocity: f32,
     since: Instant,
     from: f32,
     to: f32,
 }
 impl Track {
+    // Cubic Hermite with zero terminal speed. Preserve the current speed on
+    // each packet instead of restarting a linear ramp at every notification.
+    const SPAN: f32 = 0.24;
+    fn sample(&self, now: Instant) -> (f32, f32) {
+        let t = (now.saturating_duration_since(self.since).as_secs_f32() / Self::SPAN).min(1.);
+        if t >= 1. { return (self.to, 0.); }
+        let gap = self.to - self.from;
+        let m = self.velocity * Self::SPAN;
+        let u = 1. - t;
+        let value = self.from + gap * t * t * (3. - 2. * t) + m * t * u * u;
+        let speed = (6. * gap * t * u + m * u * (1. - 3. * t)) / Self::SPAN;
+        (value.clamp(self.from, self.to), speed.max(0.))
+    }
     fn at(&self, now: Instant) -> f32 {
-        self.from
-            + (self.to - self.from) * (now.duration_since(self.since).as_secs_f32() / 0.25).min(1.)
+        self.sample(now).0
     }
     fn aim(&mut self, to: f32, now: Instant) {
-        if self.to != to {
-            self.from = if to < self.to { to } else { self.at(now) };
-            self.to = to;
-            self.since = now
-        }
+        if self.to == to { return; }
+        let (from, velocity) = if to < self.to { (to, 0.) } else { self.sample(now) };
+        self.from = from;
+        self.velocity = velocity.min(3. * (to - from) / Self::SPAN);
+        self.to = to;
+        self.since = now;
     }
 }
 #[derive(Clone)]
@@ -60,19 +74,23 @@ pub struct Peer {
     rx: Track,
     tx: Track,
 }
-pub fn pop(t: f32) -> f32 {
-    if t < 0.16 {
-        ease(t / 0.16)
-    } else {
-        1. - ease((t - 0.16) / 0.26)
-    }
+// Interpolate the bearing, not the chord: the avatar stays on the guide
+// even when a second roster update interrupts the first animation.
+fn on_arc(from: (f32, f32), to: (f32, f32), t: f32, r: f32) -> (f32, f32) {
+    if from == to || t >= 1. { return (to.0 * r, to.1 * r); }
+    let cross = from.0 * to.1 - from.1 * to.0;
+    let dot = from.0 * to.0 + from.1 * to.1;
+    let (dy, dx) = (from.1.atan2(from.0) + cross.atan2(dot) * t).sin_cos();
+    (r * dx, r * dy)
 }
+
 impl Peer {
     pub fn hover(&mut self, on: bool) {
         let now = Instant::now();
         let to = if on { 1. } else { 0. };
         if self.hover.to != to {
             self.hover = Track {
+                velocity: 0.,
                 since: now,
                 from: self.hover_at(now),
                 to,
@@ -113,10 +131,7 @@ impl Peer {
         } else {
             ease(self.position_start.elapsed().as_secs_f32() / 0.22)
         };
-        (
-            r * (self.from.0 + (self.to.0 - self.from.0) * p),
-            r * (self.from.1 + (self.to.1 - self.from.1) * p),
-        )
+        on_arc(self.from, self.to, p, r)
     }
 
     pub fn value(&self, rx: bool, still: bool) -> f32 {
@@ -135,6 +150,7 @@ pub fn sync(tracks: &mut Tracks, devices: &[Value]) {
     for (i, v) in devices.iter().enumerate() {
         let target = crate::radar::node(i, devices.len(), 1.);
         let new = || Track {
+            velocity: 0.,
             since: now,
             from: 0.,
             to: 0.,
@@ -179,9 +195,42 @@ pub fn sync(tracks: &mut Tracks, devices: &[Value]) {
 mod tests {
     use super::*;
     #[test]
+    fn uneven_progress_maintains_velocity_without_overshoot() {
+        let start = Instant::now();
+        let mut a = Track { from: 0., to: 0.04, velocity: 0., since: start };
+        let mut previous = 0.;
+        for ms in 1..=1000 {
+            let at = start + std::time::Duration::from_millis(ms);
+            let (value, velocity) = a.sample(at);
+            if matches!(ms, 95 | 215 | 274 | 401 | 550 | 707) {
+                a.aim(if ms == 707 { 1. } else { a.to + 0.16 }, at);
+                assert_eq!(a.at(at), value);
+                assert!((a.sample(at).1 - velocity).abs() < 1e-5);
+            }
+            assert!(value >= previous - 1e-6 && value <= a.to);
+            previous = value;
+        }
+        assert_eq!(previous, 1.);
+    }
+    #[test]
+    fn roster_changes_stay_on_the_outer_guide() {
+        let mut from = crate::radar::node(0,1,1.);
+        for n in 1..=8 {
+            for i in 0..n {
+                let to = crate::radar::node(i,n,1.);
+                for step in 0..=60 {
+                    let (x,y) = on_arc(from,to,step as f32/60.,128.);
+                    assert!((x.hypot(y) - 128.).abs() < 0.001);
+                }
+                from = on_arc(from,to,0.43,1.);
+            }
+        }
+    }
+    #[test]
     fn monotone_retarget() {
         let t = Instant::now();
         let mut a = Track {
+            velocity: 0.,
             since: t,
             from: 0.,
             to: 0.4,
@@ -190,7 +239,7 @@ mod tests {
         let before = a.at(next);
         a.aim(0.9, next);
         assert_eq!(before, a.at(next));
-        assert!(before > 0.12 && before < 0.4);
+        assert!(before > 0. && before < 0.4);
         for n in 1..500 {
             let v = a.at(next + std::time::Duration::from_millis(n));
             assert!(v >= before && v <= 0.9);
@@ -206,8 +255,8 @@ pub struct Scene {
     pub deadline: Option<Instant>,
     mode: Option<usize>,
     switched: Option<Instant>,
-    listening: Option<Instant>,
-    pub tick_pending: bool,
+    last_frame: Option<Instant>,
+    phase: f32,
 }
 impl Scene {
     pub fn sample(
@@ -225,12 +274,20 @@ impl Scene {
         }
         let age = |t| now.duration_since(t).as_secs_f32();
         let fade = self.switched.map_or(1., |t| ease(age(t) / 0.22));
-        if !ready || still || mode != 0 {
-            self.listening = None;
-        } else {
-            self.listening.get_or_insert(now);
+        if still || mode != 0 {
+            self.last_frame = None;
+            return (fade, None);
         }
-        (fade, self.listening.map(age))
+        // Pause in place through file dialogs, focus loss and stalled frames.
+        // A delayed redraw must never jump to a different part of the breath.
+        let last = self.last_frame.take();
+        if ready {
+            if let Some(prev) = last {
+                self.phase = (self.phase + age(prev).min(0.05)) % 3.6;
+            }
+            self.last_frame = Some(now);
+        }
+        (fade, Some(self.phase))
     }
 }
 pub fn breath(t: f32) -> f32 {
@@ -241,7 +298,6 @@ pub fn breath(t: f32) -> f32 {
 pub struct HubBreath {
     pub radius: f32,
     pub alpha: f32,
-    pub guides: f32,
 }
 pub fn hub_breath(t: f32, dark: bool) -> HubBreath {
     let phase = breath(t);
@@ -249,7 +305,6 @@ pub fn hub_breath(t: f32, dark: bool) -> HubBreath {
     HubBreath {
         radius: (29. + 14.) * (0.86 + 0.28 * phase),
         alpha: subtle * (0.95 - 0.60 * phase),
-        guides: 0.65 + 0.35 * phase,
     }
 }
 pub fn peer_pop(t: f32) -> f32 {
@@ -265,18 +320,17 @@ mod timing {
     use super::*;
     #[test]
     fn wpf_keyframes() {
-        for (time, radius, opacity, guides) in [
-            (0., 36.98, 0.95, 0.65),
-            (0.9, 43., 0.65, 0.825),
-            (1.8, 49.02, 0.35, 1.),
-            (2.7, 43., 0.65, 0.825),
-            (3.6, 36.98, 0.95, 0.65),
+        for (time, radius, opacity) in [
+            (0., 36.98, 0.95),
+            (0.9, 43., 0.65),
+            (1.8, 49.02, 0.35),
+            (2.7, 43., 0.65),
+            (3.6, 36.98, 0.95),
         ] {
             for (dark, subtle) in [(false, 0.11), (true, 0.16)] {
                 let frame = hub_breath(time, dark);
                 assert!((frame.radius - radius).abs() < 0.001);
                 assert!((frame.alpha - opacity * subtle).abs() < 0.0001);
-                assert!((frame.guides - guides).abs() < 0.0001);
             }
         }
         assert_eq!([breath(0.), breath(1.8), breath(3.6)], [0., 1., 0.]);
@@ -284,34 +338,23 @@ mod timing {
             [peer_pop(0.), peer_pop(0.14), peer_pop(0.46)],
             [1., 1.1, 1.]
         );
-        assert_eq!([pop(0.), pop(0.16), pop(0.42)], [0., 1., 0.]);
     }
     #[test]
-    fn foreground_radar_loops_and_paused_session_restarts() {
-        let mut scene = Scene::default();
-        let start = Instant::now();
-        assert_eq!(scene.sample(start, 0, true, false).1, Some(0.));
-        let later = start + std::time::Duration::from_secs(5);
-        assert_eq!(scene.sample(later, 0, true, false).1, Some(5.));
-        assert_eq!(scene.sample(later, 0, false, false).1, None);
-        assert_eq!(scene.sample(later, 0, true, false).1, Some(0.));
-        assert_eq!(scene.sample(later, 0, true, true).1, None);
-    }
-    #[test]
-    fn interrupted_scene() {
+    fn pause_and_focus_changes_preserve_phase() {
         let mut scene = Scene::default();
         let t = Instant::now();
         let mut at = |ms, mode, on, still| {
             scene.sample(t + std::time::Duration::from_millis(ms), mode, on, still)
         };
         assert_eq!(at(0, 0, true, false), (1., Some(0.)));
-        assert_eq!(at(700, 0, true, false), (1., Some(0.7)));
-        assert_eq!(at(710, 1, true, false), (0., None));
-        assert_eq!(at(740, 0, true, false), (0., Some(0.)));
-        assert_eq!(at(960, 0, true, false), (1., Some(0.22)));
-        assert_eq!(at(970, 0, false, false), (1., None));
-        assert_eq!(at(990, 0, true, true), (1., None));
-        assert_eq!(at(1000, 0, true, false), (1., Some(0.)));
+        assert_eq!(at(32, 0, true, false).1, Some(0.032));
+        assert_eq!(at(40, 0, false, false).1, Some(0.032));
+        assert_eq!(at(5000, 0, true, false).1, Some(0.032));
+        let held = at(9000, 0, true, false).1.unwrap();
+        assert!((held - 0.082).abs() < 1e-5);
+        assert_eq!(at(9010, 1, true, false), (0., None));
+        assert_eq!(at(9040, 0, true, false), (0., Some(held)));
+        assert_eq!(at(9260, 0, true, true), (1., None));
     }
 }
 

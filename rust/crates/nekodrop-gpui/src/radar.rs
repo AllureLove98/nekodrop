@@ -3,31 +3,12 @@ use super::*;
 pub(super) fn disc(x: f32, y: f32, r: f32, c: u32) -> Div {
     at(x - r, y - r, r * 2., r * 2.).rounded_full().bg(rgb(c))
 }
-// Keep the same asymmetric vertical allowance as RadarGeometry.For.
-fn orbit(w: f32, h: f32) -> f32 {
-    (w / 2. - 64.)
-        .min(h / 2. - 33.)
-        .min((h / 2. - 82.) / 0.93)
-        .max(121.)
-}
-// Four diagonal peers need space for a full speed label beside the hub.
-pub(super) fn peer_x_scale(width:f32,r:f32,count:usize)->f32 {
-    if count!=4 { return 1.; }
-    let dx = (width*0.5-78.).clamp(0.,110.);
-    (dx * std::f32::consts::SQRT_2 / r.max(1.)).max(1.)
-}
-// Four peers have shallower angles to clear the label on the hub. Only
-// their bearings change: the guide rings and every pulse stay concentric.
-fn guide_radius(width:f32, r:f32, count:usize) -> f32 {
-    if count != 4 { return r; }
-    let (dx,dy)=node(0,count,r);
-    (dx*peer_x_scale(width,r,count)).hypot(dy)
-}
-// Reserve 54 px for the two-line search message, or 74 for a longer
-// diagnostic. Use the same inset above the disc and below the last line.
-fn search_geometry(width: f32, h: f32, diagnostic: bool) -> (f32, f32) {
-    let y = (h - if diagnostic { 74. } else { 54. }) * 0.5;
-    (y, (y.min(width * 0.5) - 16.).max(32.))
+// The card, hub and guides belong to the viewport, never the peer list.
+// Keep 32 px above the orbit for the top avatar and 54 below for search text.
+pub(super) fn hub_y(h: f32) -> f32 { (h * 0.5 - 11.).max(0.) }
+
+fn orbit(width: f32, h: f32) -> f32 {
+    (hub_y(h) - 32.).min(width * 0.5 - 42.).max(32.)
 }
 
 // Split the space from the hub rim to the outer guide, not from its
@@ -36,37 +17,32 @@ fn guide_radii(outer: f32) -> [f32; 2] {
     [((29. + outer) * 0.5).max(53.).min(outer - 6.), outer]
 }
 
-// Leave the history tabs entirely below the fold on short panels.
-fn search_height(viewport: f32) -> f32 {
-    (viewport - 54. - 12. - 60. - 8.).clamp(236., 344.)
+// Reserve a common canvas even when the device list is temporarily empty.
+fn radar_height(viewport: f32) -> f32 {
+    (viewport - 54. - 12. - 60. - 8.).clamp(334., 344.)
 }
 
 #[::core::prelude::v1::test]
-fn original_guides_and_compact_fold() {
-    assert_eq!(guide_radii(100.), [64.5, 100.]);
-    assert_eq!(search_height(650.), 344.);
-    let (_, outer) = search_geometry(394., search_height(650.) - 2., false);
-    let [inner, _] = guide_radii(outer);
-    assert_eq!(outer, 128.);
-    assert_eq!(inner - 29., outer - inner);
-    for height in [420., 440., 458.] {
-        let viewport = height - 40. - 10.;
-        let tray_end = 54. + search_height(viewport) + 12. + 60.;
-        assert!(tray_end <= viewport && tray_end + 12. > viewport);
-    }
-}
-
-#[::core::prelude::v1::test]
-fn search_guides_clear_hub_and_hint() {
-    for h in [234., 242., 272., 298., 330., 380.] {
-        for diagnostic in [true, false] {
-            let (y, outer) = search_geometry(394., h, diagnostic);
-            let radii = guide_radii(outer);
-            assert!(radii[0] >= 45. && radii.windows(2).all(|pair| pair[1] - pair[0] >= 7.));
-            assert_eq!(y - outer, 16.);
-            assert_eq!(h - y - outer, if diagnostic { 90. } else { 70. });
+fn discovery_keeps_guides_and_center_still() {
+    for viewport in [370., 406., 456., 650., 900.] {
+        for width in [340., 394., 514.] {
+            let h = radar_height(viewport) - 2.;
+            let cy = hub_y(h);
+            let outer = orbit(width, h);
+            let [inner, _] = guide_radii(outer);
+            assert_eq!(inner - 29., outer - inner);
+            assert!(cy - outer >= 32. && cy + outer <= h - 54.);
+            for n in 1..=8 {
+                for i in 0..n {
+                    let (dx, dy) = node(i,n,outer);
+                    assert!((dx.hypot(dy) - outer).abs() < 0.001);
+                    assert!(cy + dy >= 30. && cy + dy + 66. <= h - 7.9);
+                }
+            }
         }
     }
+    let h = radar_height(650.) - 2.;
+    assert_eq!((hub_y(h), orbit(394., h)), (160., 128.));
 }
 
 #[::core::prelude::v1::test]
@@ -92,7 +68,7 @@ impl Caption {
 pub(super) fn caption_width(dx:f32,w:f32,n:usize)->f32 {
     let side=dx.abs();
     let mut half=(w*0.5-side-6.).min(69.);
-    if n>=5 && side>1. {half=half.min(side-4.);}
+    if n>=4 && side>1. {half=half.min(side-4.);}
     (2.*half).max(36.)
 }
 fn guide(x:f32,y:f32,r:f32,thickness:f32,color:u32,labels:&[Caption])->Div {
@@ -125,7 +101,7 @@ impl Ui {
         for (i,p) in self.state.devices.iter().enumerate(){
             let id=nearby::field(p,"id");
             let (dx,dy)=self.tracks.get(id).map_or_else(||node(i,n,r),|t|t.position(r,self.still));
-            let x=dx*peer_x_scale(width,r,n);
+            let x=dx;
             let limit=caption_width(x,width,n);
             let mut reserve=|label:&str,size,weight,max:f32,y|{
                 if label.is_empty(){return;}
@@ -143,29 +119,30 @@ impl Ui {
 
 #[::core::prelude::v1::test]
 fn four_peer_bubbles_and_captions_have_clearance(){
-    for (height,bubble) in [(332.,70.),(374.,94.)] {
+    for (height,bubble) in [(334.,70.),(334.,76.),(344.,76.)] {
         let h=height-2.;
-        let dy=h*0.5-74.;
-        let top=h*0.5-dy;
-        let bottom=h*0.5+dy;
-        assert!(bottom+66.<=h-8.);
+        let dy=node(1,4,orbit(394.,h)).1;
+        let top=hub_y(h)-dy;
+        let bottom=hub_y(h)+dy;
+        assert!(bottom+66.<=h-7.99);
         assert!(top+55.+bubble+8.<bottom-29.);
         assert!(bottom-36.-bubble>top+66.+8.);
-        assert!(guide_radius(394.,dy*std::f32::consts::SQRT_2,4)<h*0.5-10.);
     }
     let width=caption_width(46.,394.,8);
     assert!(width*0.5<=42.);
 }
 #[::core::prelude::v1::test]
 fn transfer_labels_clear_hub(){
-    for width in [394.,406.,514.] {
-        for radius in [109.,121.,145.] {
+    for width in [340., 394., 406., 514.] {
+        for h in [332., 342., 376., 428.] {
+            let radius = orbit(width, h);
             for i in 0..4 {
                 let (dx,dy) = node(i,4,radius);
-                let center=dx.abs()*peer_x_scale(width,radius,4);
-                let guide=guide_radius(width,radius,4);
-                assert!((center.hypot(dy)-guide).abs()<0.001);
-                assert!(center-69.>=40. && center+69.<=width/2.-8.);
+                let half = caption_width(dx,width,4) / 2.;
+                assert!((dx.hypot(dy) - radius).abs() < 0.001);
+                assert!(dx.abs()-half >= 4. && dx.abs()+half <= width/2.-5.9);
+                // Even the closest corner of the speed label clears the hub.
+                assert!((dx.abs()-half).hypot((dy+56.).abs()-8.) > 30.);
             }
         }
     }
@@ -173,9 +150,6 @@ fn transfer_labels_clear_hub(){
 fn stage_height(mode:usize,count:usize)->f32{
     match (mode,count) {
         (_,0)=>274.,
-        (0,1)=>298.,
-        (0,4)=>332.,
-        (0,2..=8)=>380.,
         (2,_)=>((count.div_ceil(2).min(3)*156-12) as f32).min(352.),
         _=>((count.min(6)*72-12) as f32).min(352.),
     }
@@ -184,14 +158,19 @@ fn stage_height(mode:usize,count:usize)->f32{
 fn compact_lists_fit_whole_rows_and_keep_the_first_history_action_visible(){
     assert_eq!(stage_height(1,4),276.);
     assert_eq!(stage_height(2,4),300.);
-    for mode in [0,1,2]{
+    for mode in [1,2]{
         let last=54.+stage_height(mode,4)+12.+92.+12.+44.+56.+44.;
         assert!(last<=700.-40.-10.);
     }
 }
 pub(super) fn node(i: usize, n: usize, r: f32) -> (f32, f32) {
     let a = TAU * ((i as f32 + if n % 2 == 0 { 0.5 } else { 0. }) / n as f32 - 0.25);
-    (r * a.cos(), r * a.sin())
+    let (dy,dx) = a.sin_cos();
+    // Pick a bearing, never stretch an axis. Leave room between the two
+    // rows for an offer, and under the lowest device for both captions.
+    let y = if n == 4 { 0.76 * dy.signum() } else { dy.min(0.80) };
+    let x = if dy == y { dx } else { dx.signum() * (1. - y*y).sqrt() };
+    (r * x, r * y)
 }
 
 // One canvas: never independently round the two arcs and the central dot.
@@ -251,7 +230,6 @@ pub(super) fn ring(x: f32, y: f32, r: f32, p: f32, seconds: f32) -> Div {
     } else {
         (p.clamp(0.001, 1.), 0.)
     };
-    let cap = |u: f32| disc(r + r * (TAU * u).sin(), r - r * (TAU * u).cos(), 1.5, TEAL);
     at(x - r, y - r, 2. * r, 2. * r)
         .child(
             at(-1.5, -1.5, 2. * r + 3., 2. * r + 3.)
@@ -259,14 +237,28 @@ pub(super) fn ring(x: f32, y: f32, r: f32, p: f32, seconds: f32) -> Div {
                 .border(px(3.))
                 .border_color(rgb(EDGE)),
         )
-        // Only intensity changes; the arc and its round ends always represent
-        // the latest byte count, including while waiting for the final ack.
-        .child(at(0., 0., 2. * r, 2. * r)
-            .when(p > 0. && seconds > 0., |d| d.opacity(1. - 0.26 * motion::breath(seconds * 2.)))
-            .child(stroke(r, r, r, share, turn - 0.25, 3.))
-            .child(cap(turn))
-            .child(cap(turn + share)))
+        .child(stroke(r, r, r, share, turn - 0.25, 3.)
+            .when(p > 0. && seconds > 0., |arc| arc.opacity(1. - 0.08 * motion::breath(seconds))))
 }
+
+// The arc ends and the hub halo share subpixel coordinates with their path.
+// Independent Divs snap to different pixels on fractional Windows scales.
+fn paint_disc(win: &mut Window, center: Point<Pixels>, radius: f32, alpha: f32) {
+    let mut path = PathBuilder::fill();
+    let steps = if radius > 8. { 120 } else { 20 };
+    for i in 0..steps {
+        let (dy, dx) = (TAU * i as f32 / steps as f32).sin_cos();
+        let point = center + point(px(radius * dx), px(radius * dy));
+        if i == 0 { path.move_to(point); } else { path.line_to(point); }
+    }
+    path.close();
+    if let Ok(shape) = path.build() {
+        let mut color = rgb(TEAL);
+        color.a *= alpha;
+        win.paint_path(shape, color);
+    }
+}
+
 pub(super) fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32) -> Div {
     at(x - r, y - r, 2. * r, 2. * r).child(
         canvas(
@@ -275,12 +267,16 @@ pub(super) fn stroke(x: f32, y: f32, r: f32, p: f32, offset: f32, thickness: f32
                 let mut path = PathBuilder::stroke(px(thickness));
                 for i in 0..=96 {
                     let a = TAU * (p * i as f32 / 96. + offset);
-                    let v = b.origin + point(px(r + r * a.cos()), px(r + r * a.sin()));
+                    let v = b.center() + point(px(r * a.cos()), px(r * a.sin()));
                     if i == 0 {
                         path.move_to(v)
                     } else {
                         path.line_to(v)
                     }
+                }
+                for end in [offset, offset + p] {
+                    let (dy, dx) = (TAU * end).sin_cos();
+                    paint_disc(w, b.center() + point(px(r * dx), px(r * dy)), thickness * 0.5, 1.);
                 }
                 if let Ok(shape) = path.build() {
                     w.paint_path(shape, rgb(TEAL))
@@ -387,13 +383,8 @@ impl Ui {
         let mut d = div().relative().w(px(width)).h(px(h));
         let empty = self.state.devices.is_empty();
         let hint = if self.page == Main { self.main_hint() } else { None };
-        let (search_y, search_radius) = search_geometry(width, h, hint.is_some());
-        let (x, y) = (width / 2., if empty { search_y } else { h / 2. });
-        let r=if self.state.devices.len()==4 {
-            ((h*0.5-74.)*std::f32::consts::SQRT_2).clamp(70.,155.)
-        }else if h<344. {
-            (h/2.-if self.state.devices.is_empty(){54.}else{44.}).clamp(70.,115.)
-        }else{orbit(width,h)};
+        let (x, y) = (width * 0.5, hub_y(h));
+        let r = orbit(width, h);
 
         let now = Instant::now();
         let mode = if self.mode == 0 && self.state.devices.len() > 8 {
@@ -418,42 +409,28 @@ impl Ui {
         let starting = air && !self.demo && radio == Some("starting");
         let transferring = self.state.devices.iter().any(nearby::transferring);
         let listening = ready && self.state.online && win.is_window_active() && hint.is_none();
-        let (fade, clock) = self.scene.sample(now, mode, listening || transferring, self.still);
+        let animate = (listening || transferring) && mode == 0 && !self.still && {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+            let hwnd = placement::handle(win) as _;
+            unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+        };
+        let (fade, clock) = self.scene.sample(now, mode, animate, self.still);
         if fade < 1. {
             d = d.top(px(8. * (1. - fade))).opacity(fade);
             win.request_animation_frame();
         }
         if mode == 0 {
-            // One rate-limited timer per visible radar, not one loop per peer.
-            if clock.is_some() && !self.scene.tick_pending {
-                use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
-                let hwnd = placement::handle(win) as _;
-                if unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } {
-                    self.scene.tick_pending = true;
-                    let delay = std::time::Duration::from_millis(if transferring { 28 } else { 36 });
-                    cx.spawn(async move |weak, cx| {
-                        cx.background_executor().timer(delay).await;
-                        let _ = weak.update(cx, |s, cx| {
-                            s.scene.tick_pending = false;
-                            cx.notify();
-                        });
-                    }).detach();
-                }
-            }
-            let outer = if empty {
-                search_radius
-            } else {
-                guide_radius(width, r, self.state.devices.len())
-            };
+            // Use GPUI's frame callback, not an independent 28/36 ms timer.
+            if animate { win.request_animation_frame(); }
             let labels = self.radar_captions(width, r, cx);
-            let breath = clock.map(|t| motion::hub_breath(t, skin::style().dark));
-            let opacity = breath.as_ref().map_or(1., |frame| frame.guides);
-            for radius in guide_radii(outer) {
+            let breath = clock.filter(|_| ready || transferring)
+                .map(|t| motion::hub_breath(t, skin::style().dark));
+            for radius in guide_radii(r) {
                 if standby && !ready {
                     d = d.child(dashed(x, y, radius, 0., false));
                     continue;
                 }
-                d = d.child(guide(x, y, radius, 1., EDGE, &labels).opacity(opacity));
+                d = d.child(guide(x, y, radius, 1., EDGE, &labels).opacity(0.85));
             }
             let age = self
                 .state
@@ -462,8 +439,7 @@ impl Ui {
             let done = age < 3.;
             let t = if self.still { 3. } else { age };
             // Keep the hub, glyph and stroke aligned to the same pixels.
-            // Only the one-shot completion checkmark has a scale transition.
-            let scale = 1. + 0.15 * motion::pop(t);
+            // Completion feedback is separate from the stationary border.
             let color = if done { GREEN } else { TEAL };
             let glyph = if done {
                 "\u{e73e}"
@@ -485,12 +461,17 @@ impl Ui {
                 })
                 .detach();
             }
-            if !done && let Some(frame) = breath {
-                d = d.child(disc(x, y, frame.radius, TEAL).opacity(frame.alpha));
+            if let Some(frame) = breath {
+                // A fixed canvas keeps fractional radii out of pixel-rounded layout.
+                d = d.child(at(x - 51., y - 51., 102., 102.).child(
+                    canvas(|_, _, _| (), move |b, _, w, _| {
+                        paint_disc(w, b.center(), frame.radius, frame.alpha);
+                    }).size_full()
+                ));
             }
             d = d
                 .child(
-                    disc(x, y, 29. * scale, if done { 0xdff6dd } else { TINT })
+                    disc(x, y, 29., if done { 0xdff6dd } else { TINT })
                         .border(px(if done { 2.5 } else { 1.5 }))
                         .border_color(rgb(color)),
                 )
@@ -499,7 +480,7 @@ impl Ui {
                         x,
                         y,
                         glyph,
-                        20. * scale * (0.5 + 0.5 * motion::ease(t / 0.32)),
+                        20. * (0.5 + 0.5 * motion::ease(t / 0.32)),
                         color,
                     )
                     .opacity((t / 0.2).min(1.)),
@@ -512,20 +493,20 @@ impl Ui {
                     win.request_animation_frame();
                     (self.start.elapsed().as_secs_f32() / 1.6).fract()
                 };
-                d = d.child(dashed(x, y, 29. * scale, turn, true));
+                d = d.child(dashed(x, y, 29., turn, true));
             }
             if t < 0.7 {
-                d = d.child(wave(x, y, 29. * scale, t));
+                d = d.child(wave(x, y, 29., t));
             }
         }
-        let mut d = self.nearby(d, width, h, r, win, cx);
+        let mut d = if hint.is_some() { d } else {
+            self.nearby(d, width, h, r, win, cx)
+        };
         if let Some((title, detail, color)) = hint {
             // No device rows: replace the empty-state copy below the ring.
-            d = d
-                .child(at(0., h - 74., width, 68.).bg(rgb(PANEL)))
-                .child(strong(center(
+            d = d.child(strong(center(
                     width / 2.,
-                    h - 58.,
+                    h - 42.,
                     width - 24.,
                     title,
                     13.,
@@ -533,7 +514,7 @@ impl Ui {
                 )));
             if !detail.is_empty() {
                 d = d.child(
-                    at(20., h - 42., width - 40., 38.)
+                    at(20., h - 30., width - 40., 30.)
                         .overflow_hidden()
                         .text_size(px(11.))
                         .line_height(px(15.))
@@ -827,13 +808,11 @@ impl Ui {
         let h=if send{
             (if banner{376.}else{430.})-send_extra
         }else{
-            let mut target=stage_height(self.mode,n);
-            if n == 0 && self.mode == 0 {
-                target = search_height(height - top - 10.);
-            }
-            if self.mode==0 && n==4 && self.state.devices.iter().any(|v|v["ask"]["wants"].as_str().is_some_and(|t|t.chars().count()>11)){
-                target=374.;
-            }
+            let target = if self.mode == 0 && n <= 8 {
+                radar_height(height - top - 10.)
+            } else {
+                stage_height(self.mode,n)
+            };
             motion::slide(win,cx,"stage-height",target,self.still).round()
         };
         let (mut root, top) = if send {
@@ -1116,15 +1095,6 @@ impl Ui {
         })
     }
 }
-#[cfg(test)]
-#[::core::prelude::v1::test]
-fn wpf_four_peers() {
-    let r = orbit(386., 376.);
-    assert_eq!(r, 121.);
-    let (x, y) = node(0, 4, r);
-    assert!((206. + x - 291.).abs() < 1. && (328. + y - 242.).abs() < 1.);
-}
-
 pub(super) fn wave(x: f32, y: f32, r: f32, t: f32) -> Div {
     let radius = r * (1. + 0.8 * motion::ease(t / 0.7));
     at(x - radius, y - radius, radius * 2., radius * 2.)
