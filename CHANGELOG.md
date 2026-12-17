@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+### AirDrop
+
+- MediaTek MT7921（RZ608）：AWDL 数据帧改用 QoS 格式发送（单播 TID 0、组播 TID 6），与苹果设备一致。iPadOS 26.4（Apple N1）会丢弃普通数据帧，此前 iPad 看不到电脑，电脑也连不上 iPad。MT7922 / MT7920 的组播同样改为 QoS。 / MediaTek MT7921 (RZ608) sends AWDL data as QoS Data (unicast TID 0, multicast TID 6), as Apple devices do. iPadOS 26.4 on Apple N1 drops plain Data, so iPads could not see the PC and the PC could not reach them. Multicast on MT7922 / MT7920 is QoS Data too.
+
 ## v3.3.4 (Stable / 稳定版)
 
 > v3.3.4 是首个采用 Rust + GPUI 客户端的稳定版，接替 v3.2.0。已安装同版本预览版的用户无需重装。 / The first stable Rust + GPUI client replaces v3.2.0. The installer is identical to the v3.3.4 preview.
