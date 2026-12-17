@@ -529,12 +529,22 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             REALTEK_PROVIDERS,
             None,
         ),
-        // Realtek RTL8922AE (1)
+        // Realtek RTL8922AE / RTL8922AE-VS (2)
         pcie(
             "10EC",
             "8922",
             "Realtek",
             "RTL8922AE",
+            ChipKind::Rtw89,
+            AdapterCapabilities::RTW89,
+            REALTEK_PROVIDERS,
+            None,
+        ),
+        pcie(
+            "10EC",
+            "892B",
+            "Realtek",
+            "RTL8922AE-VS",
             ChipKind::Rtw89,
             AdapterCapabilities::RTW89,
             REALTEK_PROVIDERS,
@@ -982,7 +992,7 @@ pub fn manual_profile(instance_or_hw_id: &str, model_key: &str) -> Option<Adapte
     if m.key == "mt7927" && !matches!(d.as_str(), "7927" | "6639" | "0738") {
         return None;
     }
-    if m.chip == ChipKind::Rtw89 && d != "8922" {
+    if m.chip == ChipKind::Rtw89 && !matches!(d.as_str(), "8922" | "892B") {
         return None;
     }
     // An MT7925 or MT7927 picked as its MT7902 sibling still runs its own path (--mt7925 / --mt7927).
@@ -1058,7 +1068,7 @@ mod tests {
     #[test]
     fn catalog_has_37_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 38);
+        assert_eq!(profiles.len(), 39);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
