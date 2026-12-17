@@ -929,7 +929,8 @@ int main(int argc, char **argv) {
     std::vector<uint8_t> frame;
     mtk::TxParams params;
   };
-  constexpr size_t kUnicastQueueMax = 256;
+  const bool is_mt7920 = (dev.chip_id() == 0x7920);
+  const size_t kUnicastQueueMax = is_mt7920 ? 512u : 256u;
   std::deque<QueuedTx> unicast_q;
   std::deque<PendingCmd> awdl_tx_q;
 
@@ -1227,7 +1228,7 @@ int main(int argc, char **argv) {
       dev.kick_tx();
     } else {
       /* While away from AWDL's channel, bound the backlog and drop stale frames. */
-      while (awdl_tx_q.size() > 256) {
+      while (awdl_tx_q.size() > kUnicastQueueMax) {
         awdl_tx_q.pop_front();
         tx_stale++;
       }
@@ -1377,7 +1378,15 @@ int main(int argc, char **argv) {
             break;
           }
         }
-        if (dev.is_mt7922() && !addba_pending_this_poll && !dev.peer_rx_ba_active(f.data + 10, tid) &&
+        bool delba_pending_this_poll = false;
+        for (const auto &df : delba_frames) {
+          if (std::memcmp(df.data() + 4, f.data + 10, 6) == 0) {
+            delba_pending_this_poll = true;
+            break;
+          }
+        }
+        if ((dev.is_mt7922() || dev.chip_id() == 0x7920) && !addba_pending_this_poll &&
+            !delba_pending_this_poll && !dev.peer_rx_ba_active(f.data + 10, tid) &&
             delba_frames.size() < 4 && peers.can_send_rx_delba(f.data + 10, heard, 3000000u)) {
           std::array<uint8_t, 30> delba{};
           delba[0] = 0xd0u;
@@ -1395,7 +1404,6 @@ int main(int argc, char **argv) {
           delba[28] = 39u; /* reason: timeout */
           delba[29] = 0u;
           delba_frames.push_back(delba);
-          peers.note_rx_delba_sent(f.data + 10, heard);
         }
         if (ba_reorder.process(f.data, f.len, f.channel, f.dbm, heard,
                                [&](const uint8_t *d, size_t n, uint8_t ch, int8_t rssi) {
@@ -1441,9 +1449,11 @@ int main(int argc, char **argv) {
           mtk::TxParams mp{};
           mp.rate_mbps = 6u;
           unicast_q.push_back({std::vector<uint8_t>(delba.begin(), delba.end()), mp});
+          peers.note_rx_delba_sent(delba.data() + 4, mgmt_now);
         } else if (dev.transmit(delba.data(), delba.size(), 6u, false)) {
           tx_sent++;
           kicked_any = true;
+          peers.note_rx_delba_sent(delba.data() + 4, mgmt_now);
         }
       }
       if (kicked_any) dev.kick_tx();
