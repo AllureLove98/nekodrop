@@ -499,6 +499,18 @@ impl CoreRuntime {
         }
     }
 
+    /// Dedicated UI channel; no general-purpose RPC or file access.
+    pub fn race_command(&self, msg: &Value) -> bool {
+        use nekodrop_contracts::plugin_manifest::permissions;
+        self.hosts.lock().unwrap().plugins.engines.iter().any(|p| {
+            p.manifest.id == "io.github.zheznanohana.race"
+                && p.manifest.api == 3 && p.manifest.kind == "integration"
+                && p.allows(permissions::UI_BAR)
+                && (!matches!(msg["op"].as_str(),Some("login"|"poll"|"submit"|"withdraw"|"remove"|"arm")) || p.allows(permissions::INTERNET))
+                && p.post_command(msg)
+        })
+    }
+
     pub fn history(&self) -> Vec<TransferRecord> {
         TransferHistory::load(&self.paths.history)
     }

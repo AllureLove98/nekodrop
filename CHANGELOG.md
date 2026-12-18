@@ -6,6 +6,18 @@
 
 ---
 
+## v3.4.2 (Preview / 预览版)
+
+### 中文
+- 插件商店新增「竞速」。安装后从侧栏选择协议、发送或接收，回到主页完成一次 1 GB 传输。
+- 支持生成竞速文件、选择保存位置和校验文件。跑完先保留本机记录，可生成分享卡片，登录 GitHub 后自行选择是否上传成绩与调优配置。
+- [竞速榜](https://nekodrop.studiozhe.com/race/) 支持总榜、协议榜、网卡榜及交叉筛选，分别统计最快和平均发送、接收速度。
+
+### English
+- Install Race from the plugin store, choose a protocol and direction, then complete one 1 GB transfer on Home.
+- Choose a sample directory, verify the file and save a share card. Results stay local until you publish them; sharing a tuning profile is optional.
+- Filter the [leaderboard](https://nekodrop.studiozhe.com/race/) by protocol and adapter for peak and average send or receive speed.
+
 ## v3.4.1 (Preview / 预览版)
 
 ### AI 助手 · MCP

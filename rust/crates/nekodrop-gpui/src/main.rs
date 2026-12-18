@@ -195,6 +195,8 @@ struct Ui {
     panel: placement::Panel,
     prefs: identity::Profile,
     nav:navigation::Nav,
+    race_nav:Option<bool>,
+    race_share:String,
     still: bool,
     options: Vec<bool>,
 
@@ -246,6 +248,7 @@ impl Ui {
             panel: Default::default(),
             prefs: Default::default(),
             nav:Default::default(),
+            race_nav:None,race_share:String::new(),
             still: has("--snapshot") || !motion::enabled(),
             options: if demo { vec![true; 14] } else { vec![] },
             page: if has("--history") {
@@ -769,6 +772,7 @@ mod finder;
 mod input;
 mod live;
 mod mcp;
+mod race;
 mod motion;
 mod nearby;
 mod preferences;

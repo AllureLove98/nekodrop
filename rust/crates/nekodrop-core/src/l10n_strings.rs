@@ -285,6 +285,7 @@ pub static STRINGS: &[(&str, &str, &str)] = &[
     ("aid.vcfFilter", "vCard 文件 (*.vcf)|*.vcf", "vCard files (*.vcf)|*.vcf"),
     ("aid.contactsImported", "已导入 {0} 个联系人", "{0} contacts imported"),
     ("set.tab.mcp", "AI 助手", "AI assistant"),
+    ("set.tab.race", "竞速", "Race"),
     ("mcp.enable", "启用 MCP 服务", "Enable MCP"),
     ("mcp.enable.hint", "允许本机 AI 客户端读取运行状态。", "Let local AI clients read status."),
     ("mcp.write", "允许写入", "Allow changes"),

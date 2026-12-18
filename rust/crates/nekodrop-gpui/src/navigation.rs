@@ -9,7 +9,7 @@ pub const WIFI: usize = ITEMS.len() - 1;
 pub const RAIL: f32 = 48.;
 pub const HOME: f32 = 420. + RAIL;
 pub const FULL: f32 = 728.;
-const ITEMS: [(&str, &str); 10] = [
+const ITEMS: [(&str, &str); 11] = [
     ("nav.home", "\u{e80f}"),
     ("set.tab.general", "\u{e713}"),
     ("set.tab.network", "\u{e774}"),
@@ -20,6 +20,7 @@ const ITEMS: [(&str, &str); 10] = [
     ("set.tab.hardware", "\u{e7f4}"),
     ("set.tab.updates", "\u{e946}"),
     ("set.tab.mcp", "\u{e945}"),
+    ("set.tab.race", "\u{e7c1}"),
 ];
 pub fn title(i: usize) -> String {
     L::t(ITEMS[i + 1].0)
@@ -411,6 +412,13 @@ impl Ui {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if self.nav.tab==Some(9)&&self.state.race.is_null(){self.race_nav=Some(false);}
+        if let Some(show)=self.race_nav.take(){
+            let me=cx.weak_entity();
+            w.defer(cx,move|win,cx|{
+                let _=me.update(cx,|s,cx|s.navigate(show.then_some(9),win,cx));
+            });
+        }
         let wide = self.nav.tab.is_some();
         let menu = at(if skin::mac() { 64. } else { 10. }, 5., 32., 30.)
             .rounded(px(7.))
@@ -467,7 +475,8 @@ impl Ui {
         let text =
             ((rail - 80.) / 96.).clamp(0., 1.) * if self.nav.pages.is_some() { 1. } else { reveal };
         let show_mcp = self.demo || mcp::installed();
-        let rows = if show_mcp {11.} else {10.};
+        let show_race = !self.state.race.is_null();
+        let rows = 10. + (show_mcp as u8 as f32) + (show_race as u8 as f32);
         let step = ((height - 88.) / rows).clamp(19., 43.);
         let h = (step - 4.).clamp(18., 38.);
         let gap = ((height - 48. - rows * step) / 3.).clamp(0., 12.);
@@ -475,7 +484,7 @@ impl Ui {
             if i == 8 || i == WIFI + 1 {
                 height - 10. - if i == 8 { 2. } else { 1. } * step
             } else {
-                50. + step * if i == 9 { 8. } else { i as f32 }
+                50. + step * if i == 9 { 8. } else if i == 10 {8. + (show_mcp as u8 as f32)} else { i as f32 }
                     + if i >= 5 {
                         2. * gap
                     } else if i > 0 {
@@ -516,7 +525,7 @@ impl Ui {
         }
         let mut hint = None;
         for i in 0..=WIFI+1 {
-            if i == 9 && !show_mcp {continue;}
+            if i == 9 && !show_mcp || i == 10 && !show_race {continue;}
             let (label, glyph) = if i == WIFI + 1 {
                 (wireless::title(&self.state.wifi).to_owned(), "\u{e701}")
             } else {
