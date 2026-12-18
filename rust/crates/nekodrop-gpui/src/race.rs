@@ -38,7 +38,7 @@ pub(super) fn protocol_name(id: &str) -> &str {
         "localsend" => "LocalSend",
         "quickshare" => "Quick Share",
         "mta" => "OPPO 互传",
-        "xiaomi" => "小米互传",
+        "xiaomi" => "小米扫码",
         "xiaomi-lyra" => "小米 Lyra",
         "huaweishare" => "华为分享",
         _ => "未启用",
@@ -105,7 +105,12 @@ pub(super) fn bind(state: &live::Snapshot, groups: &mut Vec<Value>) {
             match get(row, "bind") {
                 "card" => {
                     if state.wifi["card"].is_string() {
-                        row["hint"] = state.wifi["card"].clone()
+                        let mode = match get(&state.wifi, "effectiveMode") {
+                            "concurrent" => "同时模式",
+                            "ondemand" => "按需模式",
+                            _ => "仅参与综合排名",
+                        };
+                        row["hint"] = json!(format!("{} · {mode}", get(&state.wifi, "card")))
                     }
                 }
                 "file" => {
@@ -136,17 +141,35 @@ pub(super) fn bind(state: &live::Snapshot, groups: &mut Vec<Value>) {
                 }
                 _ => {}
             }
+            if r["protocol"] == "xiaomi" {
+                if let Some(b) = row["buttons"].as_array().and_then(|a| a.first()) {
+                    if b["native"] == "arm" {
+                        row["hint"] = if b["dir"] == 0 {
+                            json!("扫码仅支持接收，发送请选小米 Lyra。")
+                        } else {
+                            json!("将样本放到手机上，回到主页点「显示二维码」，扫码发回原文件。")
+                        };
+                    }
+                }
+            }
             if let Some(items) = row["buttons"].as_array_mut() {
                 for b in items {
                     let op = get(b, "native");
                     let disabled = match op {
-                        "arm" => !ready || !enabled(&r["protocol"]),
+                        "arm" => {
+                            !ready
+                                || !enabled(&r["protocol"])
+                                || !live::race::can_arm(get(r, "protocol"), &b["dir"])
+                        }
                         "protocol" => !enabled(&b["id"]) || r["dir"].is_number(),
                         "share" => !preview.is_object(),
                         "folder" | "generate" => r["dir"].is_number(),
                         _ => false,
                     };
                     if op == "protocol" {
+                        if b["id"] == "xiaomi" && b["label"] == "小米互传" {
+                            b["label"] = json!("小米扫码");
+                        }
                         b["primary"] = json!(r["protocol"] == b["id"] && enabled(&b["id"]));
                         if !enabled(&b["id"]) {
                             b["label"] = json!(format!("{} · 未开启", get(b, "label")))
@@ -164,5 +187,29 @@ pub(super) fn bind(state: &live::Snapshot, groups: &mut Vec<Value>) {
     }
     if !message(r).is_empty() {
         groups.insert(0, json!({"rows":[{"title":message(r)}]}));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[::core::prelude::v1::test]
+    fn qr_does_not_disable_lyra_send() {
+        let mut s = live::Snapshot::default();
+        s.race = json!({"file":{"path":"sample"},"protocols":["xiaomi","xiaomi-lyra"]});
+        for protocol in ["xiaomi", "xiaomi-lyra"] {
+            s.race["protocol"] = json!(protocol);
+            let mut groups = vec![json!({"rows":[
+                {"buttons":[{"native":"arm","dir":0}]},
+                {"buttons":[{"native":"arm","dir":1}]}
+            ]})];
+            bind(&s, &mut groups);
+            let rows = &groups[0]["rows"];
+            assert_eq!(
+                rows[0]["buttons"][0]["disabled"] == true,
+                protocol == "xiaomi"
+            );
+            assert_ne!(rows[1]["buttons"][0]["disabled"], true);
+        }
     }
 }

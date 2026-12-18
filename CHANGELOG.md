@@ -10,12 +10,16 @@
 
 ### 中文
 - 商店插件现在可以在侧栏提供自己的原生应用。支持多页切换、表单输入、勾选框、操作列表、指标和进度。商店增加[开发文档](https://github.com/zheznanohana/nekodrop-store/blob/main/DEVELOPERS.md)和 Rust 示例。
-- 从商店更新「竞速」至 1.0.3。七种协议同框显示，未开启的协议置灰。「我的成绩」可翻阅本机记录；底部「打开榜单」直达官网。上传配置需单独勾选，已发布的成绩也可以补传或撤回配置。
+- 从商店更新「竞速」至 1.0.4。七种协议同框显示，未开启的协议置灰。「我的成绩」可翻阅本机记录；底部「打开榜单」直达官网。上传配置需单独勾选，已发布的成绩也可以补传或撤回配置。
+- 竞速榜支持九种语言，也可按同时或按需模式筛选。小米扫码只计接收，小米 Lyra 可计收发。
+- 安装和补齐网卡固件时，若上游下载失败，自动尝试 Gitee 备用源，仍按内置 SHA-256 校验。
 - 合入 #577 的九语言界面改进。修正 MediaTek 简写日志在诊断时间线上漏报已发现 AWDL 帧的问题（#576）。
 
 ### English
 - Store plugins can now build native sidebar apps with multiple screens, forms, checkboxes, lists, metrics and progress. See the [developer guide](https://github.com/zheznanohana/nekodrop-store/blob/main/DEVELOPERS.md) in the store.
-- Update Race to 1.0.3 in the store for all seven protocols, local history, a leaderboard shortcut and optional tuning profiles. You can now attach a profile after uploading a score or withdraw it separately.
+- Update Race to 1.0.4 in the store for all seven protocols, local history, a leaderboard shortcut and optional tuning profiles. You can now attach a profile after uploading a score or withdraw it separately.
+- The leaderboard supports nine languages and filters by concurrent or on-demand mode. Xiaomi QR is receive-only; Lyra supports both directions.
+- Wi-Fi firmware downloads now fall back to Gitee and verify the same built-in SHA-256 hashes.
 - Localized desktop messages in all nine languages (#577). Fixed missing MediaTek AWDL counters in discovery reports (#576).
 
 ---
