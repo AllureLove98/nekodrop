@@ -59,7 +59,7 @@ pub(super) fn snapshot(s: &Settings, state: &Snapshot) -> ShellUiSnapshot {
             receive_progress: ask["progress"].as_f64().unwrap_or_default().clamp(0., 1.),
             receive_progress_known: ask["receiveProgressKnown"] == true,
         };
-        if card.for_ask || p["stale"] == true {
+        if card.for_ask || p["stale"] == true || p["unsupported"] == true {
             if card.receive_waiting || card.receive_receiving || card.is_busy() {
                 tray_only.push(card)
             }

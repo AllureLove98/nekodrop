@@ -373,7 +373,7 @@ function Select-BlockingNekoDropFirewallRules($rules, [string]$installDir) {
 # Optional modules, in modules.json order. Every module's files are installed;
 # modules.json only says which are on. The client's --plugin-selftest checks that
 # this list matches Modules.All and app/client/modules/*/plugin.json.
-$NekoModules = @('quickshare', 'huaweishare', 'xiaomi', 'localsend', 'mta', 'relay', 'clash',
+$NekoModules = @('quickshare', 'huaweishare', 'xiaomi', 'localsend', 'mta', 'mtav1', 'relay', 'clash',
                  'themes', 'dragfloat', 'finder', 'radar', 'list', 'grid', 'appleidplus')
 
 # Setup's -Modules auto: what an update keeps on. Nobody loses a part they had:
@@ -382,7 +382,7 @@ $NekoModules = @('quickshare', 'huaweishare', 'xiaomi', 'localsend', 'mta', 'rel
 function Get-AutoModules([string]$Dir) {
   # Apple ID Plus is new and opt-in: old installs keep everything they had,
   # but do not gain it automatically.
-  $legacy = @($NekoModules | Where-Object { $_ -ne 'appleidplus' }) -join ','
+  $legacy = @($NekoModules | Where-Object { $_ -notin @('appleidplus', 'mtav1') }) -join ','
   $current = Join-Path $Dir 'modules.json'
   if (Test-Path -LiteralPath $current) {
     try {
@@ -976,7 +976,7 @@ if ($SelfTest) {
   New-Item -ItemType Directory -Force $autoDir | Out-Null
   try {
     if (((Resolve-NekoModules (Get-AutoModules $autoDir).Spec).Chosen -join ',') -ne 'radar') { $fail += 'auto: new install is not AirDrop only' }
-    $legacy = @($NekoModules | Where-Object { $_ -ne 'appleidplus' }) -join ','
+    $legacy = @($NekoModules | Where-Object { $_ -notin @('appleidplus', 'mtav1') }) -join ','
     Set-Content -LiteralPath (Join-Path $autoDir 'nekodrop.exe') 'x'
     $mods = Resolve-NekoModules (Get-AutoModules $autoDir).Spec
     if (($mods.Chosen -join ',') -ne $legacy) { $fail += 'auto: an install from before modules lost parts' }

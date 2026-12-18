@@ -17,7 +17,7 @@ pub struct Targets {
 fn candidates(devices: &[Value], saved: &[Target]) -> Vec<Target> {
     let mut result = Vec::new();
     for d in devices {
-        if d["forAsk"] == true || d["stale"] == true {
+        if d["forAsk"] == true || d["stale"] == true || d["unsupported"] == true {
             continue;
         }
         let name = d["name"].as_str().unwrap_or("").trim();

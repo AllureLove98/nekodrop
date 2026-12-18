@@ -47,6 +47,7 @@ impl Launch {
             "localsend" => s.local_send_on,
             "quickshare" => s.quick_share_on,
             "mta" => s.mta_on,
+            "mtav1" => s.mta_v1_on,
             "xiaomi" | "xiaomi-lyra" => s.xiaomi_share_on,
             "huaweishare" => s.huawei_share_on,
             _ => self
@@ -64,6 +65,7 @@ impl Launch {
             "airdrop" => Some("airdrop"),
             "localsend" => Some("localsend"),
             "mta" => Some("mta"),
+            "mtav1" => Some("mtav1"),
             "quickshare" => Some("quickshare"),
             "xiaomi" | "xiaomi-lyra" => Some("xiaomi"),
             _ => None,
@@ -102,6 +104,7 @@ impl Launch {
         let (peer_prefix, request_prefix) = match self.name.as_str() {
             "localsend" => ("ls:", "lsr:"),
             "mta" => ("mta:", "mr:"),
+            "mtav1" => ("mtav1:", "mv1r:"),
             "xiaomi" => ("mi:", "xr:"),
             "xiaomi-lyra" => ("mlx:", "xlyra:"),
             "quickshare" => ("qs:", "qr:"),
@@ -160,9 +163,9 @@ impl Launch {
             .unwrap_or_default()
     }
 
-    /// Quick Share also works over Bluetooth alone.
+    /// Quick Share and MTA v1 discovery also work over Bluetooth alone.
     fn runs_without_lan(&self) -> bool {
-        matches!(self.name.as_str(), "airdrop" | "quickshare")
+        matches!(self.name.as_str(), "airdrop" | "quickshare" | "mtav1")
             || self.plugin.as_ref().is_some_and(|p| p.runs_without_lan())
     }
 
@@ -663,7 +666,7 @@ mod tests {
         assert_eq!(launch.resolve_command(), (app.join("nekodrop-xiaomi.exe"), vec![]));
         let engine = app.join("nekodrop-engine.exe");
         std::fs::write(&engine, b"fixture").unwrap();
-        for name in ["airdrop", "mta", "localsend", "quickshare", "xiaomi", "xiaomi-lyra"] {
+        for name in ["airdrop", "mta", "mtav1", "localsend", "quickshare", "xiaomi", "xiaomi-lyra"] {
             launch.name = name.into();
             let applet = name.trim_end_matches("-lyra");
             assert_eq!(launch.resolve_command(), (engine.clone(), vec![applet.into()]));

@@ -981,5 +981,11 @@
   "mx.err.pairingUnavailable": "Xiaomi Share 페어링 상태를 사용할 수 없습니다",
   "mx.err.notInstalled": "Xiaomi Share 모듈이 설치되지 않았습니다",
   "mx.hideKey": "숨기기",
-  "mx.showKey": "표시"
+  "mx.showKey": "표시",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "vivo, Honor, Meizu 등 구형 MTA v1 휴대폰 탐색(실험적, 탐색 전용)",
+  "mtav1.on": "Mutual Transfer Alliance (v1) 사용",
+  "mtav1.onHint": "vivo, iQOO, Honor, Meizu, Lenovo 등 구형 MTA v1 기기를 탐색하고 이미 OPPO Share를 지원하는 중복 기기를 제외합니다. 현재는 탐색만 지원되며 전송에는 온디맨드 모드가 필요합니다.",
+  "mtav1.concurrentHint": "동시 모드에서는 Wi-Fi 어댑터를 점유하므로 Wi-Fi Direct를 사용할 수 없습니다. MTA v1을 사용하려면 온디맨드 모드로 전환하세요.",
+  "mtav1.tag": "MTA v1"
 }

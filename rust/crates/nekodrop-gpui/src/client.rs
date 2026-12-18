@@ -184,7 +184,7 @@ impl Ui {
         let protocol=peer["protocol"].as_str().unwrap_or_default().to_string();
         let hover_id = id.clone();
         let busy = peer["canCancel"] == true;
-        let available = peer["forAsk"] != true && peer["stale"] != true;
+        let available = peer["forAsk"] != true && peer["stale"] != true && peer["unsupported"] != true;
         press(d.when(available && !busy,|d|d.drag_over::<ExternalPaths>(|s,_,_,_|{
             s.rounded(px(10.)).bg(rgb(TINT)).border_color(rgb(TEAL))
         })), 5000 + i, cx, move |s, _, _| {

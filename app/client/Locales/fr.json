@@ -981,5 +981,11 @@
   "mx.err.pairingUnavailable": "État d'association Xiaomi Share indisponible",
   "mx.err.notInstalled": "Le module Xiaomi Share n'est pas installé",
   "mx.hideKey": "Masquer",
-  "mx.showKey": "Afficher"
+  "mx.showKey": "Afficher",
+  "store.item.mtav1": "Mutual Transfer Alliance (v1)",
+  "store.item.mtav1.hint": "Découvrir les téléphones vivo, Honor, Meizu et autres appareils MTA v1 hérités (expérimental, découverte uniquement)",
+  "mtav1.on": "Activer Mutual Transfer Alliance (v1)",
+  "mtav1.onHint": "Découvre les appareils vivo, iQOO, Honor, Meizu, Lenovo et autres MTA v1 hérités en dédupliquant ceux qui prennent déjà en charge OPPO Share. Découverte uniquement pour l'instant ; le transfert nécessite le mode à la demande.",
+  "mtav1.concurrentHint": "Le mode simultané monopolise la carte Wi-Fi et empêche Wi-Fi Direct ; passez en mode À la demande pour utiliser MTA v1.",
+  "mtav1.tag": "MTA v1"
 }

@@ -279,6 +279,7 @@ impl CoreRuntime {
                         | "quickshare"
                         | "huaweishare"
                         | "mta"
+                        | "mtav1"
                         | "xiaomi"
                         | "xiaomi-lyra"
                 )

@@ -578,7 +578,8 @@ impl Ui {
         self.offline
             || (!self.demo
                 && !self.options.is_empty()
-                && self.options.iter().take(6).all(|on| !*on))
+                && self.options.iter().take(6).all(|on| !*on)
+                && self.options.get(preferences::MTA_V1_OPTION) != Some(&true))
     }
     /// Main-window status hint derived purely from what the snapshot already
     /// carries. Mirrors App.Events.cs (state -> air), RadarView.xaml.cs

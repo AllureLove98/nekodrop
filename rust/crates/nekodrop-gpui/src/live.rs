@@ -319,7 +319,7 @@ struct TransferTrace {
 }
 impl TransferTrace {
     fn record(&mut self, frame: &Value) {
-        let Some(protocol @ ("airdrop" | "quickshare" | "localsend" | "mta" | "huaweishare" | "xiaomi" | "xiaomi-lyra"))
+        let Some(protocol @ ("airdrop" | "quickshare" | "localsend" | "mta" | "mtav1" | "huaweishare" | "xiaomi" | "xiaomi-lyra"))
             = frame["protocol"].as_str() else { return };
         let d = &frame["data"];
         let stage = match frame["event"].as_str() {
@@ -1356,6 +1356,7 @@ async fn run(
                         settings.auto_copy_received_text,
                         settings.drag_float_window,
                         modules.has(Modules::APPLE_ID_PLUS) && settings.apple_id_plus_on,
+                        settings.mta_v1_on,
                     ];
                     s.version += 1;
                     if !s.race.is_null() || crate::mcp::installed() || access.buffers.saved() || s.mcp.buffers.is_null(){

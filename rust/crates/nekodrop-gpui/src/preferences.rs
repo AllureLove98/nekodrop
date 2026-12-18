@@ -6,7 +6,8 @@ use nekodrop_core::settings::Settings;
 use serde_json::json;
 pub(super) const FLOAT_OPTION: usize = 13;
 pub(super) const PLUS_OPTION: usize = 14;
-const KEYS: [&str; PLUS_OPTION + 1] = [
+pub(super) const MTA_V1_OPTION: usize = 15;
+const KEYS: [&str; MTA_V1_OPTION + 1] = [
     "Discoverable",
     "LocalSendOn",
     "QuickShareOn",
@@ -22,6 +23,7 @@ const KEYS: [&str; PLUS_OPTION + 1] = [
     "AutoCopyReceivedText",
     "DragFloatWindow",
     "AppleIdPlusOn",
+    "MtaV1On",
 ];
 /// Wrapped-text height estimate for the GPUI `Div` rows: CJK glyphs are about
 /// one em wide, Latin about 0.55 em. Used to grow fixed description boxes when
@@ -216,6 +218,7 @@ impl Ui {
                 let mut top=16.;
                 for (key,module,title_key,desc_key) in [
                     (5,"mta","mta.on","mta.onHint"),
+                    (MTA_V1_OPTION,"mtav1","mtav1.on","mtav1.onHint"),
                     (1,"localsend","ls.on","ls.onHint"),
                     (2,"quickshare","qs.on","qs.hint"),
                     (3,"huaweishare","hw.on","hw.hint"),
@@ -248,6 +251,16 @@ impl Ui {
                             .child(forms::note(56.,36.,464.,h,hint))
                             .child(click(button(56.,44.+h,232.,32.,L::t("mta.diagButton"),false),
                                 80600,cx,|s,_,_|s.dispatch(live::Action::Report))));
+                    }
+                    if module == "mtav1" && self.state.wifi["mode"].as_str() == Some("concurrent") {
+                        let warn = L::t("mtav1.concurrentHint");
+                        let wh = forms::height(cx, &warn, 464.);
+                        protocol.append(
+                            22. + wh,
+                            div()
+                                .child(forms::rule(56., 0.))
+                                .child(forms::note(56., 10., 464., wh, warn).text_color(rgb(0xc87a19))),
+                        );
                     }
                     list=protocol.place(list,&mut top);
                 }

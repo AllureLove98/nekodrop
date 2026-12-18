@@ -70,6 +70,7 @@ impl Desktop {
             .unwrap_or_default();
         let modules = load_enabled_modules(&module_file());
         let active = settings.mta_on
+            || settings.mta_v1_on
             || settings.local_send_on
             || settings.quick_share_on
             || settings.huawei_share_on
