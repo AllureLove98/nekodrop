@@ -124,7 +124,7 @@ impl Ui {
             let info = info.read(cx).text.trim();
             let agent = agent.read(cx).text.trim();
             if info.chars().count() > 256 || agent.chars().count() > 256 {
-                self.prefs.message = "请求头不能超过 256 个字符".into();
+                self.prefs.message = L::t("aid.headerTooLong");
                 return;
             }
             if info != self.state.client_info {
@@ -273,7 +273,7 @@ impl Ui {
             5 => return self.store(cx),
             6 => return self.hardware_page(cx),
             8 => return self.mcp_page(cx),
-            9 => return self.race_page(cx),
+            i if i >= apps::FIRST => return self.app_page(cx),
             7 => {
                 let mut top = 16.;
                 list = self.about_header(list, &mut top, win, cx);

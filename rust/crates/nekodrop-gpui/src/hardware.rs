@@ -236,7 +236,7 @@ impl Options {
         for (i, (key, action)) in FLAGS.iter().enumerate() {
             if let Some(value) = self.flags[i] {
                 if !supported(wifi, key) {
-                    return Err("网卡状态已变化，请重新打开设置".into());
+                    return Err(L::t("set.card.stateChanged"));
                 }
                 if value != current(wifi, i) {
                     out.push(json!({"do":action,"on":value}))
@@ -245,7 +245,7 @@ impl Options {
         }
         if let Some(ch) = self.channel {
             if wifi.is_null() || !CHANNELS.contains(&ch) {
-                return Err("服务未连接或信道无效".into());
+                return Err(L::t("set.pinChannel.invalid"));
             }
             if ch != channel(wifi) {
                 out.push(json!({"do":"pin-channel","channel":ch}))

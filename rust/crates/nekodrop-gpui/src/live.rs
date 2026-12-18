@@ -17,7 +17,7 @@ mod transfers;
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
 mod experiments;
-mod race;
+pub(super) mod race;
 mod options;
 pub(super) mod mcp;
 mod plugins {
@@ -53,6 +53,7 @@ struct Desktop {
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub apps: crate::apps::Registry,
     pub race: Value,
     pub mcp: mcp::Status,
     pub bars: Vec<Value>,
@@ -152,7 +153,7 @@ impl Desktop {
                     .iter()
                     .any(|p| p["id"] == id && p["error"].is_null())
                 {
-                    return Err("模块已移除或损坏".into());
+                    return Err(L::t("store.moduleMissingOrDamaged"));
                 }
                 let mut off = self.core.settings().map_err(err)?.plugins_off;
                 off.retain(|p| p != id);
@@ -177,6 +178,7 @@ impl Desktop {
     }
 }
 pub enum Action {
+    App(usize,u64,String,Value),
     Race(Value),
     Mcp(bool, bool),
     McpTune(bool),
@@ -213,7 +215,7 @@ impl Live {
     pub async fn request(&self, name: &'static str, args: Value) -> Reply {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.send(Action::Request(name, args, tx));
-        rx.await.map_err(|_| "后台任务已停止".to_owned())?
+        rx.await.map_err(|_| L::t("err.backgroundStopped"))?
     }
     pub fn send(&self, a: Action) {
         let _ = self.tx.send(a);
@@ -631,7 +633,7 @@ async fn run(
                 if let Some(download) = &mut s.download {
                     download.aim(p.percent, std::time::Instant::now());
                     s.update_status = if p.percent == 100 {
-                        "正在校验安装包…".into()
+                        L::t("update.verifying")
                     } else if p.percent > 0 {
                         format!("{} · {:.1} MB/s", L::f("store.downloadingPct",
                             &[&download.tag, &p.percent]), p.bytes_per_second as f64 / 1_000_000.)
@@ -660,6 +662,11 @@ async fn run(
                 dirty = true;
                 s.error.clear();
                 match cmd {
+                    Action::App(slot,rev,id,values)=>{
+                        if let Ok((owner,msg))=s.apps.dispatch(slot,rev,&id,&values){
+                            if !d.core.page_command(owner,&msg){s.error="插件页面已失效，请重新打开".into();}
+                        }
+                    }
                     Action::Race(msg)=>{
                         if let Err(e)=race.action(&d,&mut s,msg,&race_tx){
                             race.fail(&d,&mut s,e);
@@ -682,7 +689,7 @@ async fn run(
                     Action::Stop => break,
                     Action::Request("hardware_options",args,tx)=>{
                         let result=(||->Reply{
-                            for command in args.as_array().ok_or("缺少网卡选项")? {
+                            for command in args.as_array().ok_or_else(|| L::t("set.card.missingOptions"))? {
                                 if command["do"]=="experiment-transfer"{
                                     access.experiment(&d,&s.wifi,command,!tr.finished()).map_err(|_|L::t("mcp.invalid"))?;
                                     continue
@@ -754,7 +761,7 @@ async fn run(
                                 r.tag == tag && (!r.preview || settings.preview_updates)
                             }) else {
                                 s.update_tag = None;
-                                s.update_status = "更新通道已变更，请重新检查".into();
+                                s.update_status = L::t("update.channelChanged");
                                 continue;
                             };
                             s.update_tag = None;
@@ -775,13 +782,13 @@ async fn run(
                                     if !updater::verify_file_sha256(&path, &r.sha256)
                                         .map_err(err)?
                                     {
-                                        return Err("安装包校验失败".to_string());
+                                        return Err(L::t("update.verifyFailed"));
                                     }
                                     launch_update(&path, delete, show)
                                 }
                                 .await;
                                 let (msg, release) = match result {
-                                    Ok(()) => ("安装程序已启动".into(), None),
+                                    Ok(()) => (L::t("update.installerStarted"), None),
                                     Err(e) => (format!("{}: {e}", L::t("update.failed")), Some(r)),
                                 };
                                 let _ = tx.send(Input::Updated(msg, release));
@@ -800,7 +807,7 @@ async fn run(
                                     (updater::CheckStatus::Available, Some(r))
                                         if automatic && r.version.to_string() == skipped =>
                                     {
-                                        ("已跳过此版本".into(), None)
+                                        (L::t("update.skipped"), None)
                                     }
                                     (updater::CheckStatus::Available, Some(r)) => {
                                         let key = if r.preview { "update.barPreview" } else { "update.bar" };
@@ -903,7 +910,7 @@ async fn run(
                     Action::Stage(files) => {
                         tr.cancel_defaults();
                         if files.is_empty() {
-                            s.error = "剪贴板中没有可发送的内容".into()
+                            s.error = L::t("clip.nothingToSend")
                         } else {
                             let mut staged = d.staged.lock().unwrap();
                             for path in files {
@@ -939,7 +946,7 @@ async fn run(
                             );
                             if let Err(e) = tokio::fs::write(file.path(), report).await {
                                 rfd::AsyncMessageDialog::new()
-                                    .set_title("保存诊断报告失败")
+                                    .set_title(L::t("report.saveFailed"))
                                     .set_description(e.to_string())
                                     .show()
                                     .await;
@@ -1011,6 +1018,19 @@ async fn run(
                             });
                         }
                     }
+                    "plugin.call" if v["data"]["name"]=="set_page"=>{
+                        let data=&v["data"];
+                        let owner=v["protocol"].as_str().unwrap_or("");
+                        let outcome=(||->Result<(),String>{
+                            let id=owner.strip_prefix("plugin:").ok_or("missing plugin id")?;
+                            let installed=d.installed()?;
+                            let item=installed.iter().find(|p|p["enabled"]==true&&p["id"]==id&&
+                                p["grantedPermissions"].as_array().is_some_and(|a|a.iter().any(|k|k=="ui-bar"))).ok_or("inactive app")?;
+                            s.apps.mount(owner,item["name"].as_str().unwrap_or(id),&data["args"]["page"],false)
+                        })();
+                        let _=d.core.protocol("plugin.reply",&json!({"protocol":owner,"id":data["id"],"ok":outcome.is_ok(),"error":outcome.err()}));
+                        dirty=true;
+                    }
                     "plugin.call" if v["protocol"]==race::WORKER && v["data"]["name"]=="race_state"=>{
                         let data=&v["data"];
                         let _=d.core.protocol("plugin.reply",&json!({"protocol":race::WORKER,"id":data["id"],"ok":true}));
@@ -1029,9 +1049,10 @@ async fn run(
                         }
                     }
                     "protocol.stopped" | "protocol.failed" if v["protocol"].as_str().is_some_and(|id|id.starts_with("plugin:")) => {
+                        s.apps.remove(v["protocol"].as_str().unwrap_or(""));
                         if v["protocol"]==race::WORKER{race.stop(&d,&mut s);}
                         d.plugin_ui.lock().unwrap().clear(v["protocol"].as_str().unwrap());
-                        if v["event"]=="protocol.failed" {s.error=format!("{}: {}",v["protocol"],v["data"]["reason"].as_str().unwrap_or("启动失败"));}
+                        if v["event"]=="protocol.failed" {s.error=format!("{}: {}",v["protocol"],v["data"]["reason"].as_str().map(str::to_owned).unwrap_or_else(|| L::t("err.startFailed")));}
                         dirty=true;
                     }
                     "protocol.stopped" if v["protocol"] == "airdrop" => {
@@ -1083,6 +1104,8 @@ async fn run(
                             }
                             let installed=d.installed().unwrap_or_default();
                             d.plugin_ui.lock().unwrap().retain_granted(&installed);
+                            s.apps.retain(&installed);
+                            if !s.race.is_null() && s.apps.find(race::WORKER).is_none(){race.stop(&d,&mut s);}
                         }
                         s.saved += 1;
                         s.themes = Arc::new(d.themes());
@@ -1120,7 +1143,7 @@ async fn run(
                         s.error = format!(
                             "{}: {}",
                             v["protocol"].as_str().unwrap_or(""),
-                            v["data"]["reason"].as_str().unwrap_or("启动失败")
+                            v["data"]["reason"].as_str().map(str::to_owned).unwrap_or_else(|| L::t("err.startFailed"))
                         );
                         dirty = true
                     }
@@ -1147,7 +1170,7 @@ async fn run(
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 Err(_) => {
                     access.gap(&d);
-                    s.error = "传输事件队列已满，请检查传输历史".into();
+                    s.error = L::t("err.eventQueueFull");
                     history = true;
                     dirty = true
                 }

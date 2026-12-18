@@ -336,7 +336,7 @@ impl Ui {
                         56.,
                         28.,
                         if enabled {
-                            "停用".to_owned()
+                            L::t("store.disable")
                         } else {
                             L::t("store.enable")
                         },
@@ -409,7 +409,7 @@ impl Ui {
             return if catalog.is_null() {
                 String::new()
             } else {
-                "正在处理…".to_owned()
+                L::t("prefs.working")
             };
         }
         if catalog.is_null() {
@@ -424,7 +424,7 @@ impl Ui {
                 .as_object()
                 .map_or(0, |m| m.len().saturating_sub(1));
             return if more > 0 {
-                format!("{error}（另有 {more} 个来源没读到）")
+                L::f("store.source.moreErrors", &[&error, &more])
             } else {
                 error.to_owned()
             };
@@ -481,11 +481,13 @@ impl Ui {
             .child(txt(
                 31.,
                 58. + hint_h + 14.,
-                474.,
+                362.,
                 self.store_status(),
                 11.,
                 SUB,
-            ));
+            ))
+            .child(click(button(414.,60.+hint_h,106.,28.,match L::code() {"zh"=>"开发文档","zh-Hant"=>"開發文件","ja"=>"開発ガイド","ko"=>"개발 문서","es"=>"Guía de API","fr"=>"Guide API","ru"=>"API плагинов","uk"=>"API плагінів",_=>"Developer docs"},false),
+               128810,cx,|_,_,cx|cx.open_url("https://github.com/zheznanohana/nekodrop-store/blob/main/DEVELOPERS.md")));
         let sources = strings(&self.prefs.installed["sources"]);
         let mut y = 16. + header_h + 10.;
         d = d
@@ -538,7 +540,7 @@ impl Ui {
                         if repo.eq_ignore_ascii_case(StoreCatalog::OFFICIAL_REPO)
                             || next.iter().any(|v| v.eq_ignore_ascii_case(&repo))
                         {
-                            s.prefs.message = "该来源已存在".into();
+                            s.prefs.message = L::t("store.source.exists");
                             return;
                         }
                         next.push(repo);
@@ -701,10 +703,9 @@ impl Ui {
                             if s.prefs.busy {
                                 return;
                             }
-                            let ask = format!(
-                                "安装并应用主题「{}」？\n来源：{}",
-                                text(&entry, "name"),
-                                text(&entry, "source")
+                            let ask = L::f(
+                                "store.theme.installAsk",
+                                &[&text(&entry, "name"), &text(&entry, "source")],
                             );
                             let payload = json!({"entry": entry});
                             confirm::open(cx, w, ask, label.clone(), move |s, cx| {

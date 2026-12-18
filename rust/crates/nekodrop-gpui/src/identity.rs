@@ -75,7 +75,7 @@ impl Ui {
             return;
         }
         self.prefs.busy = true;
-        self.prefs.message = "正在处理…".into();
+        self.prefs.message = L::t("prefs.working");
         let reset_plus = name == "set_builtin_modules"
             && plus_installed(&args["modules"]) != plus_installed(&self.prefs.installed["modules"]);
         cx.spawn(async move |weak, cx| {
@@ -121,14 +121,14 @@ impl Ui {
                                     }
                                 }
                                 ui.prefs.shop.pending = None;
-                                "模块已应用，视图已刷新。其他模块可能需要重启。".to_owned()
+                                L::t("store.modulesApplied")
                             }
                             "appleid_sign_out" => {
                                 if let Some(on) = ui.options.get_mut(10) {
                                     *on = false;
                                 }
                                 ui.contacts = false;
-                                "已删除本机身份".into()
+                                L::t("aid.removedLocal")
                             }
                             "appleid_import_contacts_vcf" => {
                                 let count = v.as_u64().unwrap_or_default();
@@ -139,7 +139,7 @@ impl Ui {
                                 let path = v.as_str().unwrap_or_default();
                                 L::f("aid.logExported", &[&path])
                             }
-                            _ => v.as_str().unwrap_or("操作完成").to_owned(),
+                            _ => v.as_str().map(str::to_owned).unwrap_or_else(|| L::t("prefs.done")),
                         };
                         if name != "fetch_store_catalog" {
                             if matches!(
@@ -214,8 +214,8 @@ impl Ui {
             (357., buttons, 164., L::t("aid.importContacts")),
             (31., buttons+40., 134., L::t("aid.exportLog")),
             (175., buttons+40., 118., L::t("aid.signOut")),
-            (303., buttons+40., 110., "刷新身份".to_string()),
-            (423., buttons+40., 98., "重置 ADI".to_string()),
+            (303., buttons+40., 110., L::t("aid.refresh")),
+            (423., buttons+40., 98., L::t("aid.resetAdi")),
         ]
         .into_iter()
         .enumerate()
@@ -245,7 +245,7 @@ impl Ui {
                 6 => confirm::open(
                     cx,
                     w,
-                    "重置此电脑的 Apple ADI 数据？此操作会影响其他使用它的 Apple 应用。",
+                    L::t("aid.resetAdiAsk"),
                     L::t("dialog.confirm"),
                     |ui, cx| ui.perform("appleid_reset_adi", Value::Null, cx),
                 ),
@@ -381,9 +381,9 @@ impl Login {
         }
         self.error = false;
         self.status = match name {
-            "mac_import_scan" => "正在查找导出文件…".to_owned(),
-            "mac_import_apply" => "正在导入…".to_owned(),
-            "appleid_export_log" => "正在导出…".to_owned(),
+            "mac_import_scan" => L::t("aid.macScanning"),
+            "mac_import_apply" => L::t("aid.importing"),
+            "appleid_export_log" => L::t("aid.exporting"),
             _ => L::t("aid.working"),
         };
         let live = self.live.clone();
@@ -495,7 +495,7 @@ impl Render for Login {
         let end = if self.mac { 354. } else { 280. };
         let title = if self.mac { L::t("aid.macTitle") } else { L::t("aid.signInTitle") };
         let hint = if self.mac {
-            "请选择 Mac 导出的 AirDrop 身份目录。加密私钥需要密码，可同时导入通讯录。".to_string()
+            L::t("aid.macSelectHint")
         } else {
             L::t("aid.signInHint")
         };
@@ -512,13 +512,13 @@ impl Render for Login {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(rgb(SUB))
-                    .child("验证码已显示在你的 Apple 设备上，输入六位数字即可完成登录。"),
+                    .child(L::t("aid.codeHint")),
             );
         }
         let labels: [String; 3] = if self.mac {
             [L::t("aid.macFolder"), L::t("aid.passphrase"), L::t("aid.macContacts")]
         } else {
-            [L::t("aid.email"), L::t("aid.password"), "验证码".to_string()]
+            [L::t("aid.email"), L::t("aid.password"), L::t("aid.code")]
         };
         for i in 0..3 {
             if !self.mac && ((i == 2) != self.code) {

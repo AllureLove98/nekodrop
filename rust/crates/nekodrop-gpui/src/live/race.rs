@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
-pub(super) const WORKER: &str = "plugin:io.github.zheznanohana.race";
+pub(crate) const WORKER: &str = "plugin:io.github.zheznanohana.race";
 type Tx = mpsc::UnboundedSender<Value>;
 type Result<T = ()> = std::result::Result<T, String>;
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -119,6 +119,7 @@ impl Bridge {
     }
     pub fn stop(&mut self, d: &Desktop, s: &mut Snapshot) {
         self.clear(d, s);
+        s.apps.remove(WORKER);
         s.race = Value::Null;
         self.poster = None;
     }
@@ -237,10 +238,6 @@ impl Bridge {
                 self.clear(d, s);
                 post(d, json!({"op":op}))?;
             }
-            "local" => {
-                s.race["result"] = json!(false);
-                s.race["preview"] = Value::Null;
-            }
             "preview" => {
                 s.race["preview"] = Value::Null;
                 if m["share"] == true && m["run"] == s.race["view"]["record"]["proof"]["run"] {
@@ -252,14 +249,13 @@ impl Bridge {
                     s.race["preview"] = profile;
                 }
             }
-            "history" => s.race["result"] = json!(true),
-            "submit" | "withdraw" | "remove" | "poster" => {
+            "submit" | "share" | "withdraw" | "remove" | "poster" => {
                 let run = text(&s.race["view"]["record"]["proof"], "run");
                 if m["run"] != run {
                     return Err("成绩已切换".into());
                 }
                 let mut args = json!({"op":op,"run":run});
-                if op == "submit" && m["share"] == true {
+                if op == "share" || op == "submit" && m["share"] == true {
                     let profile = load(&snapshot(d, run)?);
                     if !profile.is_object() || profile != s.race["preview"] {
                         return Err("配置发生变化，请重新确认".into());
@@ -272,7 +268,7 @@ impl Bridge {
                 post(d, args)?;
                 s.race["busy"] = json!("处理中…");
             }
-            "login" | "older" | "newer" => {
+            "login" => {
                 post(d, json!({"op":op}))?;
                 s.race["busy"] = json!("处理中…");
             }
@@ -314,6 +310,15 @@ impl Bridge {
         if s.race.is_null() {
             return Ok(());
         }
+        let legacy = json!({"schema":"nekopage/1","route":"upgrade","icon":"speed","sections":[
+          {"rows":[{"title":"更新竞速插件","hint":"从商店安装新版即可使用插件页面，已有成绩会保留。",
+            "buttons":[{"id":"store","native":"store","label":"打开商店"}]}]}]});
+        s.apps.mount(
+            WORKER,
+            &L::t("set.tab.race"),
+            v.get("page").unwrap_or(&legacy),
+            true,
+        )?;
         s.race["preview"] = Value::Null;
         s.race["view"] = v.clone();
         s.race["busy"] = Value::Null;
@@ -343,17 +348,14 @@ impl Bridge {
                     files.push(path(s).into());
                 }
                 s.race["page"] = json!("home");
-                s.race["result"] = json!(false);
                 self.log(d, s, "armed", 0);
             }
             "finish" => {
                 self.clear(d, s);
                 s.race["page"] = json!("race");
-                s.race["result"] = json!(true);
             }
             "logout" => {
                 self.clear(d, s);
-                s.race["result"] = json!(false);
             }
             "error" => {
                 self.clear(d, s);

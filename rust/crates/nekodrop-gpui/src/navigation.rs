@@ -5,11 +5,11 @@ use super::*;
 use nekodrop_win_shell::chrome::{self, PixelRect};
 use std::rc::Rc;
 
-pub const WIFI: usize = ITEMS.len() - 1;
+pub const WIFI: usize = 10;
 pub const RAIL: f32 = 48.;
 pub const HOME: f32 = 420. + RAIL;
 pub const FULL: f32 = 728.;
-const ITEMS: [(&str, &str); 11] = [
+const ITEMS: [(&str, &str); 10] = [
     ("nav.home", "\u{e80f}"),
     ("set.tab.general", "\u{e713}"),
     ("set.tab.network", "\u{e774}"),
@@ -20,10 +20,9 @@ const ITEMS: [(&str, &str); 11] = [
     ("set.tab.hardware", "\u{e7f4}"),
     ("set.tab.updates", "\u{e946}"),
     ("set.tab.mcp", "\u{e945}"),
-    ("set.tab.race", "\u{e7c1}"),
 ];
 pub fn title(i: usize) -> String {
-    L::t(ITEMS[i + 1].0)
+    ITEMS.get(i+1).map(|v|L::t(v.0)).unwrap_or_default()
 }
 
 #[derive(Clone, Default)]
@@ -412,11 +411,11 @@ impl Ui {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if self.nav.tab==Some(9)&&self.state.race.is_null(){self.race_nav=Some(false);}
+        if self.nav.tab.is_some_and(|i|i>=apps::FIRST&&self.state.apps.page(i).is_none()){self.race_nav=Some(false);}
         if let Some(show)=self.race_nav.take(){
             let me=cx.weak_entity();
             w.defer(cx,move|win,cx|{
-                let _=me.update(cx,|s,cx|s.navigate(show.then_some(9),win,cx));
+                let _=me.update(cx,|s,cx|s.navigate(if show{s.state.apps.find(live::race::WORKER)}else{None},win,cx));
             });
         }
         let wide = self.nav.tab.is_some();
@@ -475,16 +474,17 @@ impl Ui {
         let text =
             ((rail - 80.) / 96.).clamp(0., 1.) * if self.nav.pages.is_some() { 1. } else { reveal };
         let show_mcp = self.demo || mcp::installed();
-        let show_race = !self.state.race.is_null();
-        let rows = 10. + (show_mcp as u8 as f32) + (show_race as u8 as f32);
+        let app_tabs: Vec<_> = self.state.apps.items().map(|(i,p)|(i+1,p.name.clone(),p.glyph())).collect();
+        let rows = 10. + (show_mcp as u8 as f32) + app_tabs.len() as f32;
+        let rail_height=height.max(88.+19.*rows);
         let step = ((height - 88.) / rows).clamp(19., 43.);
         let h = (step - 4.).clamp(18., 38.);
         let gap = ((height - 48. - rows * step) / 3.).clamp(0., 12.);
         let pos = |i: usize| {
             if i == 8 || i == WIFI + 1 {
-                height - 10. - if i == 8 { 2. } else { 1. } * step
+                rail_height - 10. - if i == 8 { 2. } else { 1. } * step
             } else {
-                50. + step * if i == 9 { 8. } else if i == 10 {8. + (show_mcp as u8 as f32)} else { i as f32 }
+                50. + step * if i == 9 { 8. } else if i > WIFI+1 {8. + (show_mcp as u8 as f32) + app_tabs.iter().position(|t|t.0==i).unwrap_or(0) as f32} else { i as f32 }
                     + if i >= 5 {
                         2. * gap
                     } else if i > 0 {
@@ -524,9 +524,11 @@ impl Ui {
             }
         }
         let mut hint = None;
-        for i in 0..=WIFI+1 {
-            if i == 9 && !show_mcp || i == 10 && !show_race {continue;}
-            let (label, glyph) = if i == WIFI + 1 {
+        for i in (0..ITEMS.len()).chain([WIFI+1]).chain(app_tabs.iter().map(|t|t.0)) {
+            if i == 9 && !show_mcp {continue;}
+            let (label, glyph) = if let Some((_,name,icon))=app_tabs.iter().find(|t|t.0==i){
+                (name.clone(),*icon)
+            } else if i == WIFI + 1 {
                 (wireless::title(&self.state.wifi).to_owned(), "\u{e701}")
             } else {
                 (L::t(ITEMS[i].0), ITEMS[i].1)
@@ -583,7 +585,7 @@ impl Ui {
                         .opacity(((t - 0.85) / 0.15).min(1.)),
                 );
             }
-            let button = press(row, 94000 + i, cx, move |s, w, cx| {
+            let button = press(row, 124000 + i, cx, move |s, w, cx| {
                 s.navigate(i.checked_sub(1), w, cx)
             })
             .on_hover(cx.listener(move |s, on: &bool, _, cx| {
@@ -618,9 +620,10 @@ impl Ui {
             .bg(wash);
         if visible > 0. {
             root = root.child(plane.opacity(visible)).child(
-                at(rail - raw, 0., raw + 4., height)
-                    .opacity(visible)
-                    .child(bar),
+                at(rail - raw, 40., raw + 4., height-40.)
+                    .opacity(visible).id("app-rail").overflow_y_scroll()
+                    .child(div().relative().w_full().h(px(rail_height-40.)).flex_shrink_0()
+                        .child(at(0.,-40.,raw+4.,rail_height).child(bar))),
             );
         }
 

@@ -567,7 +567,7 @@ impl Transfers {
 
     #[allow(dead_code)]
     pub(super) fn race_protocols(&self) -> Value {
-        json!(["airdrop","localsend","quickshare","mta","xiaomi","xiaomi-lyra","huaweishare"]
+        json!(nekodrop_transfer::tuning::PROTOCOLS
             .into_iter().filter(|p|self.workers.contains(*p)).collect::<Vec<_>>())
     }
     #[allow(dead_code)]
@@ -1221,7 +1221,7 @@ impl Transfers {
             "xiaomi_pairing_info" => {
                 if !core.module_enabled(nekodrop_core::modules::Modules::XIAOMI) {
                     self.pairing = Default::default();
-                    return Err("小米互传模块未安装".into());
+                    return Err(L::t("mx.err.notInstalled"));
                 }
                 if self.pairing.pairing().is_none() {
                     core.protocol(

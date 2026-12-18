@@ -300,7 +300,7 @@ function Get-DiscoverySummary($attemptLines, $engineLines, [bool]$noClientLog = 
   $rows += "| Fast passive-channel unlock (experimental) | - | $(if ($fast) { 'on' } else { 'off' }) |"
   # 0.1.25+ logs each first once; older radios only have the 5 s rx counters.
   $awdl = & $first 'discovery: first AWDL action frame'
-  if (-not $awdl) { $awdl = $lines | Where-Object { $_ -match 'rx: \d+ frames, [1-9]\d* AWDL action frames' } | Select-Object -First 1 }
+  if (-not $awdl) { $awdl = $lines | Where-Object { $_ -match 'rx: \d+ frames, [1-9]\d* (?:AWDL action frames|awdl\b)' } | Select-Object -First 1 }
   $rows += & $row 'First AWDL frame heard' $awdl
   $mif = & $first 'discovery: first AWDL MIF'
   if (-not $mif) { $mif = $lines | Where-Object { $_ -match 'PSF, [1-9]\d* MIF' } | Select-Object -First 1 }
@@ -660,6 +660,18 @@ if ($SelfTest) {
                     '| Channel active (firmware country) | +20 s |', '| Frames held on the passive channel | - | up to 22 |',
                     '| First frame addressed to us | +30 s |', '| AirDrop engine: first device listed | +60 s | after 2 "does not answer yet" timeouts |') {
     if (-not $d11.Contains($want)) { $fail += "discovery timing (#11 log): missing $want" }
+  }
+  # MediaTek reports compact counters, not Intel's PSF/MIF breakdown (#576).
+  $mtk = @(
+    '2026-12-18 16:30:03 radio: 16:30:03.383 mtkradio: regproxy opened',
+    '2026-12-18 16:30:10 radio: 16:30:10.283 mtkradio: ready on channel 149, waiting for a client',
+    '2026-12-18 16:30:11 radio: 16:30:11.000 mtkradio: rx: 42 frames, 0 awdl, 0 addressed to us',
+    '2026-12-18 16:30:15 radio: 16:30:15.000 mtkradio: rx: 812 frames, 306 awdl, 0 addressed to us'
+  )
+  $mtkTimeline = (Get-DiscoverySummary $mtk @() $true) -join [Environment]::NewLine
+  if (-not $mtkTimeline.Contains('| First AWDL frame heard | +12 s |') -or
+      -not $mtkTimeline.Contains('| First MIF (awdld takes the peer as valid) | - | not in the log |')) {
+    $fail += 'MediaTek discovery timeline (#576)'
   }
   $svcOld = @(
     '2026-11-21 11:00:00 starting: boot (concurrent mode)',
@@ -1289,7 +1301,7 @@ $lastAwdl = -1
 $timeline = foreach ($line in ($serviceLog | Select-Object -Last 4000)) {
   # Also what unlocks a passive channel and the first steps of discovery (#11).
   if ($line -match 'ready on channel|event: peer-channel|event: peer-country|event: channel|moving there|stayed passive|starting:|stopping:|Wi-Fi: joining|event: wifi |gateway|transmitting allowed here|regulatory: firmware notice|is passive: |fast discovery scan done|discovery: first |experimental fast passive-channel unlock') { $line }
-  elseif ($line -match 'rx: \d+ frames, (\d+) AWDL action frames') {
+  elseif ($line -match 'rx: \d+ frames, (\d+) (?:AWDL action frames|awdl\b)') {
     $n = [int]$Matches[1]
     if (($lastAwdl -le 0 -and $n -gt 0) -or ($n -lt $lastAwdl)) { $line }
     $lastAwdl = $n

@@ -344,7 +344,7 @@ impl Ui {
                     INK,
                 ))
                 .child(click(
-                    button(464., y, 57., 28., "移除", false),
+                    button(464., y, 57., 28., L::t("set.remove"), false),
                     83300 + i,
                     cx,
                     move |s, _, _| {
