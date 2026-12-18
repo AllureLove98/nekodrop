@@ -1,10 +1,24 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.4.0`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.4.2`**（首个稳定基线为 `v0.1.22`）。
 > - **Preview（预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
+
+## v3.4.2 (Stable / 稳定版)
+
+### 中文
+- 新安装默认勾选 AI 助手 (MCP)，首次启动开启只读访问。可在侧栏关闭，写入与调优分别授权。
+- 插件商店新增「竞速」。安装后从侧栏选择协议、发送或接收，回到主页完成一次 1 GB 传输。
+- 支持生成竞速文件、选择保存位置和校验文件。跑完先保留本机记录，可生成分享卡片，登录 GitHub 后自行选择是否上传成绩与调优配置。
+- [竞速榜](https://nekodrop.studiozhe.com/race/) 支持总榜、协议榜、网卡榜及交叉筛选，分别统计最快和平均发送、接收速度。
+
+### English
+- New installations include the AI assistant (MCP) with read-only access by default. Writing and tuning require separate grants.
+- Install Race from the plugin store, choose a protocol and direction, then complete one 1 GB transfer on Home.
+- Choose a sample directory, verify the file and save a share card. Results stay local until you publish them; sharing a tuning profile is optional.
+- Filter the [leaderboard](https://nekodrop.studiozhe.com/race/) by protocol and adapter for peak and average send or receive speed.
 
 ## v3.4.1 (Preview / 预览版)
 

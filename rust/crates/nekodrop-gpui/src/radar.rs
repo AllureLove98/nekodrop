@@ -862,11 +862,19 @@ impl Ui {
             };
             motion::slide(win,cx,"stage-height",target,self.still).round()
         };
-        let (mut root, top) = if send {
+        let (root, top) = if send {
             (root, top)
         } else {
             self.plugin_bars(root, top, height, width, cx)
         };
+        let (mut root,top)=if !send && self.state.race["dir"].is_number(){
+            let name=race::protocol_name(self.state.race["protocol"].as_str().unwrap_or(""));
+            let caption=format!("竞速 · {name} · {}",if self.state.race["busy"].is_string(){"正在校验"}else if self.state.race["dir"]==0{"发送 1 GB"}else{"等待接收 1 GB"});
+            let banner=panel(12.,top,width-24.,40.,8.,TINT)
+                .child(txt(14.,20.,width-128.,caption.to_owned(),12.,TEAL))
+                .child(click(button(width-102.,6.,66.,28.,"取消",false),91901,cx,|s,_,_|s.dispatch(live::Action::Race(serde_json::json!({"op":"cancel"})))));
+            (root.child(banner),top+44.)
+        }else{(root,top)};
         let mut chips = div();
         let stage_top=if send{56.}else{54.};
         let files_y=stage_top+h+12.;

@@ -282,6 +282,7 @@
   "aid.vcfFilter": "vCard ファイル (*.vcf)|*.vcf",
   "aid.contactsImported": "連絡先を {0} 件インポートしました",
   "set.tab.mcp": "AI アシスタント",
+  "set.tab.race": "レース",
   "mcp.enable": "MCP を有効にする",
   "mcp.enable.hint": "ローカルの AI に状態の読み取りを許可します。",
   "mcp.write": "変更を許可",

@@ -282,6 +282,7 @@
   "aid.vcfFilter": "vCard files (*.vcf)|*.vcf",
   "aid.contactsImported": "{0} contacts imported",
   "set.tab.mcp": "AI assistant",
+  "set.tab.race": "Race",
   "mcp.enable": "Enable MCP",
   "mcp.enable.hint": "Let local AI clients read status.",
   "mcp.write": "Allow changes",

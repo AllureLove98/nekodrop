@@ -282,6 +282,7 @@
   "aid.vcfFilter": "vCard 파일 (*.vcf)|*.vcf",
   "aid.contactsImported": "연락처 {0}개를 가져왔습니다",
   "set.tab.mcp": "AI 도우미",
+  "set.tab.race": "레이스",
   "mcp.enable": "MCP 켜기",
   "mcp.enable.hint": "로컬 AI가 상태를 읽을 수 있습니다.",
   "mcp.write": "변경 허용",

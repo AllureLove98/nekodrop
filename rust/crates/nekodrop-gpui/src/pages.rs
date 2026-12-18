@@ -631,8 +631,8 @@ impl Ui {
                 .child(cards.on_scroll_wheel(cx.listener(Self::wheel))),
         )
         .child(self.scrollbar(546., 5., top, viewport, thumb, cx));
-        if self.tab == 8 {
-            let message = if self.prefs.message.is_empty() { L::t("mcp.immediate") } else { self.prefs.message.clone() };
+        if self.tab == 8 || self.tab == 9 {
+            let message = if self.tab==9 { self.state.race["notice"].as_str().unwrap_or("").to_owned() } else if self.prefs.message.is_empty() { L::t("mcp.immediate") } else { self.prefs.message.clone() };
             return root.child(d.child(txt(16.,footer+28.,402.,message,12.,SUB))
                 .child(click(button(446.,footer+12.,90.,32.,L::t("mcp.done"),true),91207,cx,|s,w,cx|{
                     if let Some(parent)=s.nav.parent.clone(){

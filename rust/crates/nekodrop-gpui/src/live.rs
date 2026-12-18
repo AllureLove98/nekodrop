@@ -17,6 +17,7 @@ mod transfers;
 #[path="../../nekodrop-desktop/src/desktop/accounts.rs"]
 mod accounts;
 mod experiments;
+mod race;
 mod options;
 pub(super) mod mcp;
 mod plugins {
@@ -52,6 +53,7 @@ struct Desktop {
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub race: Value,
     pub mcp: mcp::Status,
     pub bars: Vec<Value>,
     pub peer_menu: Value,
@@ -175,6 +177,7 @@ impl Desktop {
     }
 }
 pub enum Action {
+    Race(Value),
     Mcp(bool, bool),
     McpTune(bool),
     McpDuration(usize),
@@ -484,6 +487,8 @@ async fn run(
     });
 
     let mut tr = transfers::Transfers::default();
+    let mut race = race::Bridge::default();
+    let (race_tx,mut race_rx)=mpsc::unbounded_channel();
     let identity_dir=d.core.paths().settings.with_file_name("appleid");
     let mut renewal=renewal::Renewal::new(std::time::Instant::now());
     let (identity_tx,mut identity_rx)=mpsc::unbounded_channel();
@@ -598,6 +603,7 @@ async fn run(
                     continue;
                  }
                  cmd=rx.recv()=>Input::Command(cmd),
+                 Some(msg)=race_rx.recv()=>Input::Command(Some(Action::Race(msg))),
                  Some(event)=identity_rx.recv()=>event,
                  Some(event)=updates.recv()=>event,
                  _=timer.tick()=>{if !settings.check_updates||updating||pending.is_some(){continue} Input::Command(Some(Action::BackgroundCheck))},
@@ -654,9 +660,13 @@ async fn run(
                 dirty = true;
                 s.error.clear();
                 match cmd {
+                    Action::Race(msg)=>{
+                        if let Err(e)=race.action(&d,&mut s,msg,&race_tx){
+                            race.fail(&d,&mut s,e);
+                        }
+                    }
                     Action::Mcp(on,write)=>{
-                        if !on || !write {access.revoke(&d,&mut s.mcp);}
-                        access.configure(&mut s.mcp,on,write);
+                        access.set_access(&d,&mut s.mcp,on,write);
                     }
                     Action::McpDuration(i)=>access.grant(&d,&mut s.mcp,i),
                     Action::McpSave(reset)=>{
@@ -850,6 +860,11 @@ async fn run(
                         }
                     }
                     Action::Dismiss => { s.error.clear(); }
+                    Action::Transfer("send_to_devices",args) if s.race["dir"]==0
+                        && race.matches_staged(&d,&s,&args)
+                        && !tr.race_recipient(&args["deviceIds"],s.race["protocol"].as_str().unwrap_or(""))=>{
+                            s.error="请选择一台使用本轮竞速协议的设备".into();
+                        }
                     Action::Transfer(name, args) => match tr.command(&d, name, &args) {
                         Ok(_) => {
                             if name == "send_to_devices" && args["files"].is_null() {
@@ -996,6 +1011,12 @@ async fn run(
                             });
                         }
                     }
+                    "plugin.call" if v["protocol"]==race::WORKER && v["data"]["name"]=="race_state"=>{
+                        let data=&v["data"];
+                        let _=d.core.protocol("plugin.reply",&json!({"protocol":race::WORKER,"id":data["id"],"ok":true}));
+                        if let Err(e)=race.view(&d,&mut s,&data["args"]["view"]){race.fail(&d,&mut s,e);}
+                        dirty=true;
+                    }
                     "plugin.call" => {
                         // Mutating UI frames must preserve worker ordering. URL confirmation
                         // is the only call that can wait for the user inside the dispatcher.
@@ -1008,6 +1029,7 @@ async fn run(
                         }
                     }
                     "protocol.stopped" | "protocol.failed" if v["protocol"].as_str().is_some_and(|id|id.starts_with("plugin:")) => {
+                        if v["protocol"]==race::WORKER{race.stop(&d,&mut s);}
                         d.plugin_ui.lock().unwrap().clear(v["protocol"].as_str().unwrap());
                         if v["event"]=="protocol.failed" {s.error=format!("{}: {}",v["protocol"],v["data"]["reason"].as_str().unwrap_or("启动失败"));}
                         dirty=true;
@@ -1031,6 +1053,9 @@ async fn run(
                             || v["data"]["event"] == "send" && v["data"]["state"] == "asking")
                         {
                             if let Some(link) = d.core.service_link() { link.touch().await; }
+                        }
+                        if race.active() {
+                            if let Err(e)=race.observe(&d,&mut s,&tr,&v,&race_tx){race.fail(&d,&mut s,e);}
                         }
                         if let Err(e) = tr.event(&d.core, &v) {
                             s.error = e
@@ -1128,6 +1153,7 @@ async fn run(
                 }
             },
             Input::Tick => {
+                race.poll(&d,&s);
                 counter += 1;
                 if s.download.as_ref().is_some_and(|d| d.settled(std::time::Instant::now())) {
                     s.download = None;
@@ -1235,6 +1261,14 @@ async fn run(
                     if let Ok(raw)=std::env::var("NEKODROP_QA_NEARBY"){
                         s.devices=serde_json::from_str(&raw).unwrap();
                     }
+                    if !s.race.is_null(){
+                        let enabled=tr.race_protocols();
+                        if !enabled.as_array().is_some_and(|items| items.contains(&s.race["protocol"])){
+                            if race.active(){race.fail(&d,&mut s,"所选协议已关闭，请重新选择".into());}
+                            s.race["protocol"]=enabled[0].clone();
+                        }
+                        s.race["protocols"]=enabled;
+                    }
                     s.files = d.staged.lock().unwrap().clone();
                     s.default_dispatch=tr.auto_status.clone();
                     s.hotkey=if settings.hotkey{settings.hotkey_keys.clone()}else{String::new()};
@@ -1298,7 +1332,7 @@ async fn run(
                         modules.has(Modules::APPLE_ID_PLUS) && settings.apple_id_plus_on,
                     ];
                     s.version += 1;
-                    if crate::mcp::installed() || access.buffers.saved() || s.mcp.buffers.is_null(){
+                    if !s.race.is_null() || crate::mcp::installed() || access.buffers.saved() || s.mcp.buffers.is_null(){
                         s.mcp.buffers=access.buffers.summary();
                         s.mcp.saved=access.buffers.saved();
                         s.mcp.trial=access.buffers.active();

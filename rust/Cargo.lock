@@ -4346,6 +4346,7 @@ dependencies = [
  "raw-window-handle",
  "rfd",
  "serde_json",
+ "sha2 0.10.9",
  "tauri-winres",
  "tempfile",
  "tokio",
@@ -4531,6 +4532,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "libc",
+ "rand 0.8.8",
  "regex",
  "serde_json",
  "sha2 0.10.9",

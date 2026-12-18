@@ -282,6 +282,7 @@
   "aid.vcfFilter": "vCard 檔案 (*.vcf)|*.vcf",
   "aid.contactsImported": "已匯入 {0} 個聯絡人",
   "set.tab.mcp": "AI 助手",
+  "set.tab.race": "競速",
   "mcp.enable": "啟用 MCP 服務",
   "mcp.enable.hint": "允許本機 AI 用戶端讀取執行狀態。",
   "mcp.write": "允許寫入",

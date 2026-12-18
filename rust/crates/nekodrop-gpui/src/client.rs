@@ -37,6 +37,14 @@ impl Ui {
                             if ui.page==Settings && ui.state.identity_revision!=state.identity_revision{
                                 ui.read_existing(cx);
                             }
+                            if ui.page==Main && ui.state.race["page"]!=state.race["page"] {
+                                ui.race_nav=match state.race["page"].as_str(){
+                                    Some("race")=>Some(true),Some("home")=>Some(false),_=>None,
+                                };
+                            }
+                            if ui.state.race["view"]!=state.race["view"] || state.race["result"]!=true{
+                                ui.race_share.clear();
+                            }
                             ui.apply(state);
                             if let (Some([a, b]), Some([info, agent])) =
                                 (&ui.prefs.headers, ui.prefs.initial_headers.take())

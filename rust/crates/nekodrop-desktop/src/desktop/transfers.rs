@@ -565,6 +565,23 @@ impl Transfers {
         }
     }
 
+    #[allow(dead_code)]
+    pub(super) fn race_protocols(&self) -> Value {
+        json!(["airdrop","localsend","quickshare","mta","xiaomi","xiaomi-lyra","huaweishare"]
+            .into_iter().filter(|p|self.workers.contains(*p)).collect::<Vec<_>>())
+    }
+    #[allow(dead_code)]
+    pub(super) fn race_recipient(&self, ids:&Value, protocol:&str)->bool{
+        let Some([id])=ids.as_array().map(Vec::as_slice) else{return false};
+        self.peers.iter().any(|p|id.as_str()==Some(p.id.as_str()) && worker(&p.protocol)==protocol)
+    }
+    #[allow(dead_code)]
+    pub(super) fn race_peer(&self, protocol:&str, id:&str, path:&str)->Option<&str>{
+        let item=self.outgoing.get(id)?;
+        if item.relay_from.is_some() || item.items.len()!=1 || item.items[0]!=path{return None}
+        self.peers.iter().find(|p|p.id==item.device && worker(&p.protocol)==protocol).map(|p|p.id.as_str())
+    }
+
     pub fn event(&mut self, core: &CoreRuntime, frame: &Value) -> Result<bool, String> {
         let protocol = field(frame, "protocol");
         let msg = &frame["data"];

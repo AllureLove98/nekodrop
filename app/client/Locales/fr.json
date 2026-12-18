@@ -282,6 +282,7 @@
   "aid.vcfFilter": "Fichiers vCard (*.vcf)|*.vcf",
   "aid.contactsImported": "Contacts importés : {0}",
   "set.tab.mcp": "Assistant IA",
+  "set.tab.race": "Course",
   "mcp.enable": "Activer MCP",
   "mcp.enable.hint": "Autoriser la lecture de l’état par l’IA locale.",
   "mcp.write": "Autoriser les modifications",
