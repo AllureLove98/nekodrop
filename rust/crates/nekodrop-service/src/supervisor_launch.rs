@@ -48,6 +48,8 @@ impl Supervisor {
             s.rt.passive = None;
             s.rt.awdl_data = None;
             s.rt.unicast = None;
+            s.rt.unhandled_at = None;
+            s.rt.unhandled_count = 0;
             (s.rt.card.clone(), s.traits())
         };
         self.publish();

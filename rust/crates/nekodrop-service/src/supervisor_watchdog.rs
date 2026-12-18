@@ -55,7 +55,32 @@ fn event(text: &str) -> Value {
     }
 }
 impl SupervisorInner {
-    fn awdl_line(&mut self, line: &str, now: Instant) {
+    /// Parses `awdld` output for activity timestamps and throttles repetitive
+    /// `"unhandled frame"` warnings (matching `Supervisor.Lines.cs`: first line
+    /// is logged once, then one summary per minute so `service.log` and MCP
+    /// buffers are not flooded on noisy links, e.g. #537).
+    fn awdl_line<'a>(&mut self, line: &'a str, now: Instant) -> Option<std::borrow::Cow<'a, str>> {
+        if line.contains("unhandled frame") {
+            match self.rt.unhandled_at {
+                None => {
+                    self.rt.unhandled_at = Some(now);
+                    return Some(std::borrow::Cow::Owned(format!(
+                        "{line} (repeats are counted once a minute)"
+                    )));
+                }
+                Some(since) => {
+                    self.rt.unhandled_count = self.rt.unhandled_count.saturating_add(1);
+                    if now.saturating_duration_since(since) >= seconds(60) {
+                        let count = std::mem::take(&mut self.rt.unhandled_count);
+                        self.rt.unhandled_at = Some(now);
+                        return Some(std::borrow::Cow::Owned(format!(
+                            "{count} more unhandled frames"
+                        )));
+                    }
+                    return None;
+                }
+            }
+        }
         let count = |pattern| {
             line.split_once(pattern).and_then(|(_, v)| {
                 v.split_whitespace()
@@ -81,6 +106,7 @@ impl SupervisorInner {
                 }
             }
         }
+        Some(std::borrow::Cow::Borrowed(line))
     }
     fn fault(&mut self, detail: String, now: Instant) {
         self.state = RadioState::Error;
@@ -577,7 +603,7 @@ impl Supervisor {
         let _gate = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         let before = self.snapshot();
         for output in self.hw.output() {
-            {
+            let log_line = {
                 let mut s = self.lock();
                 if output.generation != s.rt.generation {
                     continue;
@@ -596,15 +622,18 @@ impl Supervisor {
                     }
                     continue;
                 }
-                if !output.radio {
+                if output.radio {
+                    Some(std::borrow::Cow::Borrowed(output.line.as_str()))
+                } else {
                     s.awdl_line(&output.line, now)
                 }
+            };
+            if let Some(logged) = log_line {
+                self.log(&format!(
+                    "{}: {logged}",
+                    if output.radio { "radio" } else { "awdld" },
+                ));
             }
-            self.log(&format!(
-                "{}: {}",
-                if output.radio { "radio" } else { "awdld" },
-                output.line
-            ));
             if output.radio {
                 self.ingest_radio_line(&output.line, now);
             } else if crate::awdl_ipv6::is_missing(&output.line) {
@@ -719,5 +748,67 @@ impl Supervisor {
         if snap != before {
             self.emit_change(&snap)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn awdl_unhandled_frame_warnings_are_rate_limited() {
+        let t0 = Instant::now();
+        let mut inner = SupervisorInner {
+            trial: None,
+            next_trial: None,
+            rt: SupervisorRuntime::new(KnownNetworks::memory(), t0),
+            config: ServiceConfig::default(),
+            state: RadioState::On,
+            mode_changing: false,
+            channel: 149,
+            detail: String::new(),
+            wifi: String::new(),
+            ssid: String::new(),
+            wifi_error: String::new(),
+            concurrent_fallback: String::new(),
+            scanning: false,
+            card_name: String::new(),
+            active_profile: None,
+            caps: AdapterCapabilities::INTEL_DEFAULT,
+            profiles: builtin_profiles(),
+            visible_panels: HashSet::new(),
+            tx_stall: TxStallDetector::new(),
+            rx_deaf: RxDeafDetector::new(),
+            passive_wake_gate: PassiveWakeGate::new(),
+            rx_to_us: 0,
+            rx_awdl: 0,
+            awdl_attached: false,
+            last_use: t0,
+            last_data: t0,
+            last_awdl_heard: t0,
+            started_at: t0,
+        };
+
+        let first = inner.awdl_line("19:15:57 WARN : unhandled frame (-3)", t0);
+        assert_eq!(
+            first.as_deref(),
+            Some("19:15:57 WARN : unhandled frame (-3) (repeats are counted once a minute)")
+        );
+
+        assert!(inner.awdl_line("19:15:58 WARN : unhandled frame (-3)", t0 + seconds(1)).is_none());
+        assert!(inner.awdl_line("19:15:59 WARN : unhandled frame (-3)", t0 + seconds(59)).is_none());
+
+        let normal = inner.awdl_line(
+            "19:16:00 INFO : peers 1 | rx action 10, data 5 | unicast rx 3 | sync tree",
+            t0 + seconds(59),
+        );
+        assert_eq!(
+            normal.as_deref(),
+            Some("19:16:00 INFO : peers 1 | rx action 10, data 5 | unicast rx 3 | sync tree")
+        );
+
+        let summary = inner.awdl_line("19:16:57 WARN : unhandled frame (-3)", t0 + seconds(60));
+        assert_eq!(summary.as_deref(), Some("3 more unhandled frames"));
+        assert!(inner.awdl_line("19:16:58 WARN : unhandled frame (-3)", t0 + seconds(61)).is_none());
     }
 }

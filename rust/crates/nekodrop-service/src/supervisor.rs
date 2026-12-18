@@ -213,6 +213,8 @@ struct SupervisorRuntime {
     down: Option<Instant>,
     awdl_data: Option<u64>,
     unicast: Option<u64>,
+    unhandled_at: Option<Instant>,
+    unhandled_count: u64,
 }
 impl SupervisorRuntime {
     fn new(known: KnownNetworks, now: Instant) -> Self {
@@ -274,6 +276,8 @@ impl SupervisorRuntime {
             down: Some(now),
             awdl_data: None,
             unicast: None,
+            unhandled_at: None,
+            unhandled_count: 0,
         }
     }
 }
