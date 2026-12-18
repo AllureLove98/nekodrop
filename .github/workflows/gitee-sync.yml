@@ -82,19 +82,13 @@ jobs:
           if [ -z "$GITEE_USERNAME" ]; then
             GITEE_USERNAME=$(printf '%s' "$REPO_URL" | sed -E 's#^https://gitee\.com/([^/]+)/.*#\1#')
           fi
-          ASKPASS="$RUNNER_TEMP/gitee-askpass.sh"
-          cat > "$ASKPASS" <<'EOF'
-          #!/usr/bin/env sh
-          case "$1" in
-            *Username*) printf '%s\n' "$GITEE_USERNAME" ;;
-            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$ASKPASS"
-          export GIT_ASKPASS="$ASKPASS"
-          export GIT_TERMINAL_PROMPT=0
-          export GITEE_USERNAME
+          BASIC_AUTH=$(printf '%s:%s' "$GITEE_USERNAME" "$GITEE_TOKEN" | base64 -w0)
+          echo "::add-mask::$BASIC_AUTH"
           cd "$RUNNER_TEMP/gitee-export"
-          git config http.postBuffer 524288000
-          git push --force "$REPO_URL" "HEAD:refs/heads/$GITEE_BRANCH"
-          rm -f "$ASKPASS"
+          git -c http.version=HTTP/1.1 \
+              -c http.postBuffer=524288000 \
+              -c http.lowSpeedLimit=1000 \
+              -c http.lowSpeedTime=60 \
+              -c "http.extraHeader=Authorization: Basic $BASIC_AUTH" \
+              -c "http.extraHeader=Expect:" \
+              push --force --progress "$REPO_URL" "HEAD:refs/heads/$GITEE_BRANCH"
