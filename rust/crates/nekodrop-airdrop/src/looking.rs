@@ -888,7 +888,7 @@ impl Sending {
                 }
             },
         };
-        let total = if valid_urls.is_some() { 0 } else { sender::archive_bytes(&files) };
+        let total = sender::payload_bytes(&files);
         let upload_state = self.looking.lock().await.inner.clone();
         let pk_cb = peer_key.clone();
         let watch = SendWatch::new(
