@@ -44,6 +44,7 @@ public sealed class Rtl8821Chip : IChipModule
     public string ExeName => "nekodrop-radio-rtl.exe";
     public ChipTraits Traits { get; } = new() { Stop = RadioStop.ExitsOnPipeClose, SingleStream = true };
     public RadioOptions Supported(AdapterProfile profile) => RadioOptions.None;
+    public RadioStart Adapt(RadioStart s) => s with { Width = s.Channel > 14 ? 40 : 20 };
 }
 
 /// <summary>RTL8832CU (USB, C8852C die): the same devourer radio, opening the adapter over WinUSB.</summary>
