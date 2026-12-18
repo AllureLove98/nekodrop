@@ -27,7 +27,7 @@ jobs:
   sync:
     if: github.repository == 'zheznanohana/nekodrop' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check Gitee sync secrets
         id: check
@@ -86,9 +86,7 @@ jobs:
           echo "::add-mask::$BASIC_AUTH"
           cd "$RUNNER_TEMP/gitee-export"
           git -c http.version=HTTP/1.1 \
-              -c http.postBuffer=524288000 \
               -c http.lowSpeedLimit=1000 \
-              -c http.lowSpeedTime=60 \
+              -c http.lowSpeedTime=90 \
               -c "http.extraHeader=Authorization: Basic $BASIC_AUTH" \
-              -c "http.extraHeader=Expect:" \
               push --force --progress "$REPO_URL" "HEAD:refs/heads/$GITEE_BRANCH"
