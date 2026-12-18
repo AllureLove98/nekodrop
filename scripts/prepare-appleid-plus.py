@@ -259,6 +259,19 @@ mod plus_headers_tests {
     aidc_text = replace_once(aidc_text,
         '.header("X-MMe-Client-Info", CLIENT_INFO)',
         '.header("X-MMe-Client-Info", crate::gsa::client_info())')
+    # Only the isolated Plus copy unwraps CMS. Keep the standard helper's
+    # upstream record parsing and its original stored CMS unchanged.
+    aidc_text = replace_once(aidc_text, "use std::path::Path;",
+        'mod aidv_cms { include!("aidv_cms.rs"); }\n\nuse std::path::Path;')
+    aidc_text = replace_once(aidc_text, 'record_hashes(&record)?',
+        'record_hashes(&aidv_cms::content(&record)?)?')
+    aidc_text = replace_once(aidc_text, 'let hashes = record_hashes(record)?;',
+        'let hashes = record_hashes(&aidv_cms::content(record)?)?;')
+    aidc_text = replace_once(aidc_text,
+        'let record = record_plist(&std::fs::read(dir.join("validation_record.cms")).map_err(|e| e.to_string())?)?;',
+        'let cms = std::fs::read(dir.join("validation_record.cms")).map_err(|e| e.to_string())?;\n    let record = record_plist(&aidv_cms::content(&cms)?)?;')
+    shutil.copy2(root / "scripts" / "patches" / "aidv-cms.rs",
+                 crate / "src" / "aidv_cms.rs")
     aidc_path.write_text(aidc_text, encoding="utf-8")
     print(f"Prepared isolated FIDO helper: {manifest}")
     print(f"Prepared 32-bit anisette helper: {anisette_manifest}")
