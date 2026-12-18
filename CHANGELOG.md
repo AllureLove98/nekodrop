@@ -6,6 +6,26 @@
 
 ---
 
+## v3.5.1 (Preview / 预览版)
+
+### 中文
+- **Apple ID Plus（高级数据保护 / AIDV CMS 解析修复）**：在 Apple ID Plus 独立助手中先按 BER/DER CMS SignedData 规范解包封装内容再解析 Plist，修复部分账号登录时出现 `InvalidXmlUtf8` / `0x82` 解析失败的问题（#557）；标准 Apple ID 助手保持不变。感谢 @AllureLove98（#586）。
+- **Windows mDNS 与 Bonjour 共存修复**：
+  - 恢复 Windows 服务在启动 `awdld` 后将 `awdl0` IPv4/IPv6 接口跃点数设为 `9999`，避免 Wintun 默认跃点数（5）抢占组播路由并干扰 Apple Bonjour（`mDNSResponder`）。感谢 @pedestrian139（#584）。
+  - Windows 下 `nekodrop-airdrop` 的 mDNS 与临时回包 socket 严格绑定到 `awdl0` 链路本地 IPv6 地址（不再监听全网卡 `[::]:5353`），并在 `awdl0` 地址轮换与接口重连时自动重绑。感谢 @pedestrian139（#585）。
+- **互传联盟旧版 v1 独立发现（实验性，默认关闭）**：新增内置模块 `mtav1`，支持通过 BLE 识别 vivo、iQOO、荣耀、魅族、联想、三星、华硕、中兴等旧版互传联盟 v1 设备并自动与 OPPO 互传（v2）去重；当前阶段仅发现识别，暂不支持发送和接收。感谢 @HumanMus1c（#561、#538）。
+- **服务日志防刷屏修复**：在 Rust 服务中补回 `awdld` 重复 `unhandled frame` 告警的每分钟汇总限流（首条输出后每分钟汇总条数），避免高频告警淹没 `service.log` 与 MCP 诊断缓冲区（#537）。
+
+### English
+- **Apple ID Plus (AIDV CMS parsing fix):** decode the BER/DER CMS SignedData encapsulated content before parsing the plist in the isolated Apple ID Plus helper, fixing `InvalidXmlUtf8` / `0x82` sign-in failures (#557) while leaving the standard Apple ID helper unchanged. Thanks to @AllureLove98 (#586).
+- **Windows mDNS & Bonjour coexistence:**
+  - Restore setting `awdl0` IPv4/IPv6 `InterfaceMetric` to `9999` after starting `awdld` in the Rust service so Wintun's default metric (`5`) does not hijack multicast routes from Apple Bonjour (`mDNSResponder`). Thanks to @pedestrian139 (#584).
+  - Bind Windows `nekodrop-airdrop` mDNS and ephemeral sockets strictly to `awdl0`'s scoped link-local IPv6 address instead of wildcard `[::]:5353`, rebinding automatically on address rotation and link recovery. Thanks to @pedestrian139 (#585).
+- **Experimental legacy MTA v1 discovery (opt-in, off by default):** add standalone built-in module `mtav1` for BLE discovery, brand recognition (vivo, iQOO, Honor, Meizu, Lenovo, Samsung, etc.) and OPPO Share (v2) deduplication. Discovery only in this preview; transfers follow in later updates. Thanks to @HumanMus1c (#561, #538).
+- **Service log rate-limiting:** restore per-minute aggregation for repetitive `awdld` `unhandled frame` warnings in the Rust service so noisy links do not flood `service.log` or evict MCP diagnostic history (#537).
+
+---
+
 ## v3.5.0 (Stable / 稳定版)
 
 ### 中文
