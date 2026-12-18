@@ -1071,3 +1071,29 @@ if SMS_MARK not in text:
     text = text.replace(old, new, 1)
     path.write_text(text, encoding='utf-8')
     print('appleid: text message codes use /verify/phone, else a device code')
+
+# Keep AIDV diagnostics and regression tests reproducible without tracking the
+# third-party checkout. The patch is applied after the other WirDrop changes.
+import os
+import subprocess
+
+target = pathlib.Path(sys.argv[1]).resolve()
+record_patch = pathlib.Path(__file__).resolve().parent / 'patches' / 'appleid-aidc-record.patch'
+env = os.environ.copy()
+# A prepared helper can live inside the NekoDrop repository. Do not let Git
+# discover that parent repository when applying the patch to the helper.
+env['GIT_CEILING_DIRECTORIES'] = str(target.parent)
+command = ['git', 'apply', '--no-index', '--ignore-space-change']
+
+def record_patch_check(*options):
+    return subprocess.run(command + list(options) + [str(record_patch)], cwd=target,
+                          env=env, capture_output=True, text=True)
+
+if record_patch_check('--reverse', '--check').returncode != 0:
+    check = record_patch_check('--check')
+    if check.returncode != 0:
+        sys.exit(f'aidc.rs: AIDV patch no longer applies: {check.stderr.strip()}')
+    applied = record_patch_check()
+    if applied.returncode != 0:
+        sys.exit(f'aidc.rs: AIDV patch failed: {applied.stderr.strip()}')
+    print('appleid: applied AIDV diagnostics and regression tests')

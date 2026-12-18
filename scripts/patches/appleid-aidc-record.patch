@@ -1,0 +1,397 @@
+--- a/crates/appleid/src/aidc.rs
++++ b/crates/appleid/src/aidc.rs
+@@ -186,25 +186,273 @@
+     base64::engine::general_purpose::STANDARD.decode(aidvr).map_err(|e| e.to_string())
+ }
+ 
++fn marker_offsets(record: &[u8], marker: &[u8]) -> String {
++    record
++        .windows(marker.len())
++        .enumerate()
++        .filter_map(|(offset, found)| (found == marker).then_some(offset.to_string()))
++        .collect::<Vec<_>>()
++        .join(",")
++}
++
++fn byte_class(byte: u8) -> &'static str {
++    match byte {
++        0 => "NUL",
++        1..=0x7f => "ASCII",
++        _ => "HIGH",
++    }
++}
++
++fn nearby_byte_classes(bytes: &[u8], offset: usize) -> String {
++    if bytes.is_empty() {
++        return "none".into();
++    }
++    let start = offset.saturating_sub(4);
++    let end = offset.saturating_add(4).min(bytes.len() - 1);
++    (start..=end)
++        .map(|index| format!("{:+}={}", index as isize - offset as isize, byte_class(bytes[index])))
++        .collect::<Vec<_>>()
++        .join(",")
++}
++
++fn nearest_plist_element(bytes: &[u8], offset: usize) -> &'static str {
++    let Some(tag_start) = bytes[..offset.min(bytes.len())].iter().rposition(|byte| *byte == b'<') else {
++        return "unknown";
++    };
++    let mut name_start = tag_start + 1;
++    if bytes.get(name_start) == Some(&b'/') {
++        name_start += 1;
++    }
++    let name_end = bytes[name_start..]
++        .iter()
++        .position(|byte| !byte.is_ascii_alphabetic())
++        .map_or(bytes.len(), |length| name_start + length);
++    match &bytes[name_start..name_end] {
++        b"array" => "array",
++        b"data" => "data",
++        b"date" => "date",
++        b"dict" => "dict",
++        b"false" => "false",
++        b"integer" => "integer",
++        b"key" => "key",
++        b"real" => "real",
++        b"string" => "string",
++        b"true" => "true",
++        b"uid" => "uid",
++        _ => "unknown",
++    }
++}
++
++fn nearest_whitelisted_plist_key(bytes: &[u8], offset: usize) -> &'static str {
++    let prefix = &bytes[..offset.min(bytes.len())];
++    let Some(key_end) = prefix.windows(6).rposition(|window| window == b"</key>") else {
++        return "unknown";
++    };
++    let Some(key_start) = prefix[..key_end].windows(5).rposition(|window| window == b"<key>") else {
++        return "unknown";
++    };
++    match &prefix[key_start + 5..key_end] {
++        b"ValidatedEmailHashes" => "ValidatedEmailHashes",
++        b"ValidatedPhoneHashes" => "ValidatedPhoneHashes",
++        b"ValidAsOf" => "ValidAsOf",
++        b"SuggestValidDuration" => "SuggestValidDuration",
++        _ => "unknown",
++    }
++}
++
++fn string_value_span(bytes: &[u8], offset: usize) -> Option<(usize, usize, usize)> {
++    let tag_start = bytes[..offset.min(bytes.len())].windows(7).rposition(|window| window == b"<string")?;
++    let tag_end = tag_start + bytes[tag_start..].iter().position(|byte| *byte == b'>')?;
++    let value_start = tag_end + 1;
++    let value_end = offset + bytes[offset..].windows(9).position(|window| window == b"</string>")?;
++    (value_start <= offset && offset <= value_end).then_some((tag_start, value_start, value_end))
++}
++
++fn array_element_index(bytes: &[u8], before_tag: usize) -> Option<usize> {
++    struct Element {
++        name: Vec<u8>,
++        array_items: usize,
++    }
++
++    let mut stack: Vec<Element> = Vec::new();
++    let mut cursor = 0;
++    while cursor < before_tag {
++        let tag_start = cursor + bytes[cursor..before_tag].iter().position(|byte| *byte == b'<')?;
++        let tag_end = tag_start + bytes[tag_start..before_tag].iter().position(|byte| *byte == b'>')?;
++        let tag = &bytes[tag_start + 1..tag_end];
++        cursor = tag_end + 1;
++        if tag.first().is_some_and(|byte| *byte == b'?' || *byte == b'!') {
++            continue;
++        }
++
++        let closing = tag.first() == Some(&b'/');
++        let body = if closing { &tag[1..] } else { tag };
++        let name_end = body
++            .iter()
++            .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
++            .unwrap_or(body.len());
++        let name = &body[..name_end];
++        if name.is_empty() {
++            return None;
++        }
++        if closing {
++            let stack_index = stack.iter().rposition(|element| element.name == name)?;
++            stack.truncate(stack_index);
++            continue;
++        }
++
++        if let Some(parent) = stack.last_mut()
++            && parent.name == b"array"
++            && name != b"key"
++        {
++            parent.array_items += 1;
++        }
++        let self_closing = tag.iter().rev().find(|byte| !byte.is_ascii_whitespace()) == Some(&&b'/');
++        if !self_closing {
++            stack.push(Element {
++                name: name.to_vec(),
++                array_items: 0,
++            });
++        }
++    }
++
++    let parent = stack.last()?;
++    (parent.name == b"array").then_some(parent.array_items)
++}
++
++fn high_byte_summary(bytes: &[u8], record_start: usize) -> String {
++    let mut count = 0;
++    let mut ranges = Vec::new();
++    let mut run_start = None;
++    for (offset, byte) in bytes.iter().enumerate() {
++        if *byte >= 0x80 {
++            count += 1;
++            run_start.get_or_insert(offset);
++        } else if let Some(start) = run_start.take() {
++            ranges.push((record_start + start, record_start + offset - 1));
++        }
++    }
++    if let Some(start) = run_start {
++        ranges.push((record_start + start, record_start + bytes.len() - 1));
++    }
++    let shown = ranges
++        .iter()
++        .take(8)
++        .map(|(start, end)| if start == end { start.to_string() } else { format!("{start}..{end}") })
++        .collect::<Vec<_>>()
++        .join(",");
++    let omitted = ranges.len().saturating_sub(8);
++    format!("HIGH bytes={count}; record ranges=[{shown}] ({} more ranges omitted)", omitted)
++}
++
++fn invalid_utf8_offsets(bytes: &[u8]) -> Vec<(usize, u8)> {
++    let mut invalid = Vec::new();
++    let mut cursor = 0;
++    while cursor < bytes.len() {
++        match std::str::from_utf8(&bytes[cursor..]) {
++            Ok(_) => break,
++            Err(error) => {
++                let offset = cursor + error.valid_up_to();
++                if offset >= bytes.len() {
++                    break;
++                }
++                invalid.push((offset, bytes[offset]));
++                cursor = offset + error.error_len().unwrap_or(1);
++            }
++        }
++    }
++    invalid
++}
++
++#[derive(Debug)]
++struct ParsedRecordPlist {
++    dictionary: plist::Dictionary,
++    replaced_invalid_utf8: bool,
++}
++
+ /// 확인 기록 안에 Apple이 서명한 plist.
+-fn record_plist(record: &[u8]) -> Result<plist::Dictionary, String> {
+-    let start = record.windows(5).position(|w| w == b"<?xml").ok_or("the record has no plist")?;
+-    let end = record.windows(8).rposition(|w| w == b"</plist>").ok_or("the record's plist has no end")? + 8;
+-    match plist::from_bytes::<plist::Value>(&record[start..end]) {
+-        Ok(plist::Value::Dictionary(d)) => Ok(d),
+-        _ => Err("the record's plist isn't a dictionary".into()),
++fn record_plist(record: &[u8]) -> Result<ParsedRecordPlist, String> {
++    let start = record
++        .windows(5)
++        .position(|w| w == b"<?xml")
++        .or_else(|| record.windows(6).position(|w| w == b"<plist"))
++        .ok_or("the record has no plist")?;
++    let end_start = record
++        .windows(8)
++        .rposition(|w| w == b"</plist>")
++        .filter(|end| *end >= start)
++        .ok_or("the record's plist has no end")?;
++    let end = end_start + 8;
++    let plist_bytes = &record[start..end];
++    let end_markers = marker_offsets(record, b"</plist>");
++    let marker_counts = format!(
++        "record {} bytes; plist slice {start}..{end}; marker offsets xml=[{}], plist=[{}], end=[{end_markers}]; end count={}",
++        record.len(),
++        marker_offsets(record, b"<?xml"),
++        marker_offsets(record, b"<plist"),
++        end_markers.split(',').count()
++    );
++    let invalid = invalid_utf8_offsets(plist_bytes);
++    let (value, replaced_invalid_utf8) = if invalid.is_empty() {
++        (
++            plist::from_bytes::<plist::Value>(plist_bytes).map_err(|e| format!("the record's plist is invalid: {e}; {marker_counts}"))?,
++            false,
++        )
++    } else {
++        let (offset, byte) = invalid[0];
++        let element = nearest_plist_element(plist_bytes, offset);
++        let key = nearest_whitelisted_plist_key(plist_bytes, offset);
++        let string_details = string_value_span(plist_bytes, offset)
++            .map(|(tag_start, value_start, value_end)| {
++                let array_index = array_element_index(plist_bytes, tag_start).map_or_else(|| "unavailable".into(), |index| index.to_string());
++                format!(
++                    "string value bytes={}, relative byte offset={}, array element index={array_index}",
++                    value_end - value_start,
++                    offset - value_start
++                )
++            })
++            .unwrap_or_else(|| "string value metadata unavailable".into());
++        let details = format!(
++            "InvalidXmlUtf8 at plist byte {offset} (record byte {}), byte 0x{byte:02X}, element <{element}>, key <{key}>; {string_details}; byte classes near error: {}; {}; {marker_counts}",
++            start + offset,
++            nearby_byte_classes(plist_bytes, offset),
++            high_byte_summary(plist_bytes, start)
++        );
++        if invalid.iter().any(|(offset, _)| nearest_plist_element(plist_bytes, *offset) != "string") {
++            return Err(details);
++        }
++        say!(
++            "AIDV plist XML has invalid UTF-8 in <string>; using replacement for XML parsing only ({})",
++            details
++        );
++        let xml = String::from_utf8_lossy(plist_bytes);
++        (
++            plist::from_bytes::<plist::Value>(xml.as_bytes()).map_err(|e| format!("{details}; lossy XML parsing failed: {e}"))?,
++            true,
++        )
++    };
++    match value {
++        plist::Value::Dictionary(dictionary) => Ok(ParsedRecordPlist {
++            dictionary,
++            replaced_invalid_utf8,
++        }),
++        _ => Err("the record's plist root isn't a dictionary".into()),
+     }
+ }
+ 
+ /// hashes.txt의 줄들: 기록에 있는 그대로 계정의 이메일 주소와 전화번호 해시.
+ fn record_hashes(record: &[u8]) -> Result<Vec<String>, String> {
+-    let d = record_plist(record)?;
++    let parsed = record_plist(record)?;
++    let d = &parsed.dictionary;
+     let mut lines = Vec::new();
+     for (key, kind) in [("ValidatedEmailHashes", "email"), ("ValidatedPhoneHashes", "phone")] {
+         for hash in d.get(key).and_then(plist::Value::as_array).into_iter().flatten() {
+             if let Some(bytes) = hash.as_data() {
+                 lines.push(format!("{kind} {}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+             } else if let Some(text) = hash.as_string() {
++                if parsed.replaced_invalid_utf8 && text.contains('\u{fffd}') {
++                    return Err(format!("the {kind} validation hash contains invalid UTF-8; refusing to alter it"));
++                }
+                 lines.push(format!("{kind} {}", text.trim().to_lowercase()));
+             }
+         }
+@@ -286,7 +534,8 @@
+     let der = std::fs::read(dir.join("certificate.der")).map_err(|e| e.to_string())?;
+     let certificate = x509_cert::Certificate::from_der(&der).map_err(|e| e.to_string())?;
+     let not_after = certificate.tbs_certificate.validity.not_after.to_unix_duration().as_secs();
+-    let record = record_plist(&std::fs::read(dir.join("validation_record.cms")).map_err(|e| e.to_string())?)?;
++    let parsed = record_plist(&std::fs::read(dir.join("validation_record.cms")).map_err(|e| e.to_string())?)?;
++    let record = parsed.dictionary;
+     let as_of = record
+         .get("ValidAsOf")
+         .and_then(plist::Value::as_date)
+@@ -337,4 +586,102 @@
+         let record = b"\x30\x82junk<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>ValidatedEmailHashes</key><array><data>AAEC</data></array><key>ValidatedPhoneHashes</key><array><string> ABCD </string></array></dict></plist>\x00\x01";
+         assert_eq!(record_hashes(record).unwrap(), vec!["email 000102", "phone abcd"]);
+     }
+-}
++
++    #[test]
++    fn keeps_ascii_email_hash_string_semantics() {
++        let record = format!(
++            "<?xml version=\"1.0\"?><plist><dict><key>ValidatedEmailHashes</key><array><string>{}</string></array><key>ValidatedPhoneHashes</key><array><data>AAEC</data></array></dict></plist>",
++            "A".repeat(64)
++        );
++        assert_eq!(
++            record_hashes(record.as_bytes()).unwrap(),
++            vec![format!("email {}", "a".repeat(64)), "phone 000102".into()]
++        );
++    }
++
++    #[test]
++    fn reads_a_plist_without_an_xml_declaration() {
++        let record = b"\x30\x82junk<plist version=\"1.0\"><dict/></plist>\x00\x01";
++        assert!(record_plist(record).unwrap().dictionary.is_empty());
++    }
++
++    #[test]
++    fn distinguishes_invalid_plist_from_non_dictionary_root() {
++        let invalid = b"<?xml version=\"1.0\"?><plist><dict></plist>";
++        assert!(record_plist(invalid).unwrap_err().starts_with("the record's plist is invalid:"));
++
++        let array = b"<?xml version=\"1.0\"?><plist><array/></plist>";
++        assert_eq!(record_plist(array).unwrap_err(), "the record's plist root isn't a dictionary");
++    }
++
++    #[test]
++    fn reports_invalid_utf8_offsets_without_record_contents() {
++        let record = b"\x30\x82<?xml version=\"1.0\"?><plist><dict><key>private\xff</key></dict></plist>";
++        let start = record.windows(5).position(|w| w == b"<?xml").unwrap();
++        let invalid = record.iter().position(|b| *b == 0xff).unwrap();
++        let error = record_plist(record).unwrap_err();
++        assert!(error.contains(&format!("plist byte {}", invalid - start)));
++        assert!(error.contains(&format!("record byte {invalid}")));
++        assert!(error.contains(&format!("record {} bytes", record.len())));
++        assert!(error.contains("marker offsets xml=[2]"));
++        assert!(error.contains(&format!("end=[{}]", record.len() - 8)));
++        assert!(error.contains("end count=1"));
++        assert!(error.contains("element <key>"));
++        assert!(error.contains("byte 0xFF"));
++        assert!(error.contains("0=HIGH"));
++        assert!(error.contains(&format!("HIGH bytes=1; record ranges=[{invalid}]")));
++        assert!(!error.contains("private"));
++    }
++
++    #[test]
++    fn reports_only_whitelisted_plist_keys() {
++        let validated_hash = b"<dict><key>ValidatedPhoneHashes</key><array><string>";
++        assert_eq!(
++            nearest_whitelisted_plist_key(validated_hash, validated_hash.len()),
++            "ValidatedPhoneHashes"
++        );
++        let other = b"<dict><key>Comment</key><array><string>";
++        assert_eq!(nearest_whitelisted_plist_key(other, other.len()), "unknown");
++    }
++
++    #[test]
++    fn reports_invalid_string_value_length_and_array_index() {
++        let record = b"<plist><dict><key>ValidatedEmailHashes</key><array><data>AA==</data><string>abc\x82def</string></array></dict></plist>";
++        let invalid = record.iter().position(|byte| *byte == 0x82).unwrap();
++        let (tag_start, value_start, value_end) = string_value_span(record, invalid).unwrap();
++        assert_eq!(value_end - value_start, 7);
++        assert_eq!(invalid - value_start, 3);
++        assert_eq!(nearest_whitelisted_plist_key(record, invalid), "ValidatedEmailHashes");
++        assert_eq!(array_element_index(record, tag_start), Some(1));
++    }
++
++    #[test]
++    fn recovers_invalid_utf8_in_unhashed_string_without_changing_hashes() {
++        let record = b"<?xml version=\"1.0\"?><plist><dict><key>Comment</key><string>local\xfftext</string><key>ValidatedEmailHashes</key><array><data>AAEC</data></array><key>ValidatedPhoneHashes</key><array><string>ABCD</string></array></dict></plist>";
++        let original = record.to_vec();
++        let parsed = record_plist(record).unwrap();
++        assert!(parsed.replaced_invalid_utf8);
++        assert_eq!(record_hashes(record).unwrap(), vec!["email 000102", "phone abcd"]);
++        assert_eq!(record.as_slice(), original.as_slice());
++    }
++
++    #[test]
++    fn refuses_to_change_a_hash_string_during_utf8_recovery() {
++        let record = b"<?xml version=\"1.0\"?><plist><dict><key>ValidatedEmailHashes</key><array><string>abc\xff</string></array></dict></plist>";
++        assert_eq!(
++            record_hashes(record).unwrap_err(),
++            "the email validation hash contains invalid UTF-8; refusing to alter it"
++        );
++    }
++
++    #[test]
++    fn refuses_adp_style_invalid_email_hash_bytes_without_changing_record() {
++        let record = b"<?xml version=\"1.0\"?><plist><dict><key>ValidatedEmailHashes</key><array><string>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\x82aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</string></array></dict></plist>";
++        let original = record.to_vec();
++        assert_eq!(
++            record_hashes(record).unwrap_err(),
++            "the email validation hash contains invalid UTF-8; refusing to alter it"
++        );
++        assert_eq!(record, original.as_slice());
++    }
++}
