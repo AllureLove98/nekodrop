@@ -3457,7 +3457,8 @@ bool IwxDevice::set_address(const uint8_t address[6]) {
      * The live MLD MAC/link contexts already support an address change (the
      * non-late path below); use that instead. radio_main has already torn
      * down Block Ack sessions for the address change before calling us. */
-    if (use_mld() && _mac_added && _link_added && healthy()) {
+    // Only the BE211 WH has been tested with this live address change.
+    if (_card.wh && use_mld() && _mac_added && _link_added && healthy()) {
       const auto old_address = _address;
       if (!nic_lock()) return false;
       int err = 0;
@@ -3478,15 +3479,15 @@ bool IwxDevice::set_address(const uint8_t address[6]) {
       } else {
         /* Put the old address back before giving up, so a rejected command
          * does not leave the listener answering to neither address. */
-        int back = 0;
-        if (!mld_mac_cmd(IWX_FW_CTXT_ACTION_MODIFY, old_address.data())) {
+        int back = mld_mac_cmd(IWX_FW_CTXT_ACTION_MODIFY, old_address.data());
+        if (!back) {
           back = mld_link_modify(false, 0, old_address.data());
           if (!back && reactivate)
             back = mld_link_modify(true, IWX_LINK_CONTEXT_MODIFY_ACTIVE | IWX_LINK_CONTEXT_MODIFY_RATES_INFO,
                                    old_address.data());
         }
-        if (!back) _link_active = reactivate;
-        else listener_require_reset();
+        _link_active = !back && reactivate;
+        if (back) listener_require_reset();
         _log("station: live listener address change failed (" + std::to_string(err) + ")");
       }
       nic_unlock();
