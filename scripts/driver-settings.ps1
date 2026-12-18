@@ -61,8 +61,8 @@ function Get-WifiCard {
           if ($_ -eq 'A840') { $id -match '^PCI\\VEN_8086&DEV_A840(?=&|\\|$)' -and $name -notmatch '\bBE211\b' }
           else { $id -like "PCI\VEN_8086&DEV_$_*" }
         })
-      $realtek = $id -like 'PCI\VEN_10EC&DEV_*' -and
-        ($DriverSettings.RtlDeviceIds | Where-Object { $id -like "PCI\VEN_10EC&DEV_$_*" })
+      $realtek = $id -match '^PCI\\VEN_10EC&DEV_' -and
+        ($DriverSettings.RtlDeviceIds | Where-Object { $id -match "^PCI\\VEN_10EC&DEV_$_(?=&|\\|$)" })
       $intel -or $realtek
     } |
     Select-Object -First 1
@@ -178,4 +178,15 @@ function Test-OtherNetwork {
   $others = Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
     Where-Object { $_.Status -eq 'Up' -and $_.PnPDeviceID -notin $cardIds }
   [bool]$others
+}
+
+if ($MyInvocation.InvocationName -ne '.' -and ($args -contains '-SelfTest')) {
+  $fail = @()
+  $ok = 'PCI\VEN_10EC&DEV_C821&SUBSYS_C02417AA&REV_00'
+  if (-not ($DriverSettings.RtlDeviceIds | Where-Object { $ok -match "^PCI\\VEN_10EC&DEV_$_(?=&|\\|$)" })) { $fail += 'C821 not matched' }
+  $bad = 'PCI\VEN_10EC&DEV_C8210&SUBSYS_C02417AA&REV_00'
+  if ($DriverSettings.RtlDeviceIds | Where-Object { $bad -match "^PCI\\VEN_10EC&DEV_$_(?=&|\\|$)" }) { $fail += 'C8210 matched (5-digit PID)' }
+  if ($fail.Count) { $fail | ForEach-Object { Write-Error $_ }; exit 1 }
+  'driver-settings selftest: ok'
+  exit 0
 }
