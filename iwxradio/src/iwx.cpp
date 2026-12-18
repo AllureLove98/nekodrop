@@ -2384,8 +2384,17 @@ bool IwxDevice::agg_enable(bool on) {
       const unsigned sta = bz_peer_sta_id(slot);
       /* The slot may have been reused by another peer since agg_setup: only a
        * station built for sending carries the A-MPDU limits. */
-      if (_bz_peers[slot].used && _bz_peers[slot].tx_agg && !_bz_peers[slot].tx_tlc && nic_lock()) {
+      /* Sc/WH in Concurrent mode can agree to Block Ack and still put every
+       * A-MPDU entry out as a single MPDU when the station has been pausing
+       * the radio (2026-12-14: 128 frames, 0 Block Acks). Re-install the rate
+       * table on every fresh agreement so a retry after a stall does not
+       * inherit rate control the firmware dropped. Safe here: this runs only
+       * after the peer has answered ADDBA. Other cards keep the one-time
+       * install, which is what the AX210 measurements were made with. */
+      const bool refresh = _card.wh;
+      if (_bz_peers[slot].used && _bz_peers[slot].tx_agg && (refresh || !_bz_peers[slot].tx_tlc) && nic_lock()) {
         if (bz_peer_tlc(sta, _agg_tlc_vht, _agg_tlc_two) == 0) _bz_peers[slot].tx_tlc = true;
+        else if (refresh) _bz_peers[slot].tx_tlc = false;
         nic_unlock();
       }
     }
@@ -3439,6 +3448,50 @@ bool IwxDevice::set_channel(uint8_t channel, unsigned width_mhz) {
 bool IwxDevice::set_address(const uint8_t address[6]) {
   if (std::memcmp(address, _address.data(), 6) == 0) return true;
   if (late_listener() && listener_state() == iwx_listener::State::Up) {
+    /* A late listener gets exactly one creation per firmware boot. awdld
+     * publishes its address when its shm client connects, which can happen
+     * AFTER the station has associated and rebuilt the listener (seen on
+     * 2026-12-14: 10:19:18.161 listener up, 10:19:18.402 address change).
+     * Suspending here would hit _listener_spent and request a firmware
+     * restart, which kills awdld and makes the whole concurrent start fail.
+     * The live MLD MAC/link contexts already support an address change (the
+     * non-late path below); use that instead. radio_main has already torn
+     * down Block Ack sessions for the address change before calling us. */
+    if (use_mld() && _mac_added && _link_added && healthy()) {
+      const auto old_address = _address;
+      if (!nic_lock()) return false;
+      int err = 0;
+      const bool reactivate = _link_active;
+      if (reactivate) {
+        err = mld_link_modify(false, IWX_LINK_CONTEXT_MODIFY_ACTIVE);
+        if (!err) _link_active = false;
+      }
+      if (!err) err = mld_mac_cmd(IWX_FW_CTXT_ACTION_MODIFY, address);
+      if (!err) err = mld_link_modify(false, 0, address);
+      if (!err && reactivate) {
+        err = mld_link_modify(true, IWX_LINK_CONTEXT_MODIFY_ACTIVE | IWX_LINK_CONTEXT_MODIFY_RATES_INFO, address);
+        if (!err) _link_active = true;
+      }
+      if (!err) {
+        std::memcpy(_address.data(), address, 6);
+        _log("station: AWDL address changed on the live listener");
+      } else {
+        /* Put the old address back before giving up, so a rejected command
+         * does not leave the listener answering to neither address. */
+        int back = 0;
+        if (!mld_mac_cmd(IWX_FW_CTXT_ACTION_MODIFY, old_address.data())) {
+          back = mld_link_modify(false, 0, old_address.data());
+          if (!back && reactivate)
+            back = mld_link_modify(true, IWX_LINK_CONTEXT_MODIFY_ACTIVE | IWX_LINK_CONTEXT_MODIFY_RATES_INFO,
+                                   old_address.data());
+        }
+        if (!back) _link_active = reactivate;
+        else listener_require_reset();
+        _log("station: live listener address change failed (" + std::to_string(err) + ")");
+      }
+      nic_unlock();
+      return err == 0;
+    }
     if (!listener_suspend("address change")) return false;
     const auto old_address = _address;
     std::memcpy(_address.data(), address, 6);
