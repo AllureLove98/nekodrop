@@ -196,7 +196,7 @@ struct Ui {
     prefs: identity::Profile,
     nav:navigation::Nav,
     race_nav:Option<bool>,
-    race_share:String,
+    app_fields: apps::Drafts,
     still: bool,
     options: Vec<bool>,
 
@@ -248,7 +248,7 @@ impl Ui {
             panel: Default::default(),
             prefs: Default::default(),
             nav:Default::default(),
-            race_nav:None,race_share:String::new(),
+            race_nav:None,app_fields:Default::default(),
             still: has("--snapshot") || !motion::enabled(),
             options: if demo { vec![true; 14] } else { vec![] },
             page: if has("--history") {
@@ -758,7 +758,14 @@ fn main() {
             ui.state.error = e
         }
         if !background || cx.windows().is_empty() {
-            if ui.demo && args.iter().any(|a|a=="--mcp-page"){if args.iter().any(|a|a=="--mcp-active"){ui.state.mcp.enabled=true;ui.state.mcp.write=true;}ui.open_tab(Settings,Some(8),cx)}else{ui.open(ui.page, cx);}
+            let preview=ui.demo && args.windows(2).find(|a|a[0]=="--app-page").is_some_and(|a|{
+                let path=std::path::Path::new(&a[1]);
+                if !path.metadata().is_ok_and(|m|m.is_file()&&m.len()<=65536){return false}
+                let Some(page)=std::fs::read(path).ok().and_then(|b|serde_json::from_slice::<serde_json::Value>(&b).ok())else{return false};
+                ui.state.apps.mount("plugin:preview","Preview",&page,false).is_ok()
+            });
+            if preview{ui.open_tab(Settings,Some(apps::FIRST),cx)}
+            else if ui.demo && args.iter().any(|a|a=="--mcp-page"){if args.iter().any(|a|a=="--mcp-active"){ui.state.mcp.enabled=true;ui.state.mcp.write=true;}ui.open_tab(Settings,Some(8),cx)}else{ui.open(ui.page, cx);}
             cx.activate(true);
         }
     });
@@ -776,6 +783,7 @@ mod finder;
 mod input;
 mod live;
 mod mcp;
+mod apps;
 mod race;
 mod motion;
 mod nearby;

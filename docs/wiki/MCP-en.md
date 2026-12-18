@@ -1,6 +1,6 @@
 # AI assistant · MCP
 
-[v3.4.3 Stable](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.3)
+[v3.4.4 Stable](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.4)
 
 [简体中文](MCP) · English
 

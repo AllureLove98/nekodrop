@@ -567,7 +567,7 @@ impl Transfers {
 
     #[allow(dead_code)]
     pub(super) fn race_protocols(&self) -> Value {
-        json!(["airdrop","localsend","quickshare","mta","xiaomi","xiaomi-lyra","huaweishare"]
+        json!(nekodrop_transfer::tuning::PROTOCOLS
             .into_iter().filter(|p|self.workers.contains(*p)).collect::<Vec<_>>())
     }
     #[allow(dead_code)]
