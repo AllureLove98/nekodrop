@@ -206,7 +206,7 @@ impl Ui {
             self.wlan.expanded.clone().unwrap_or_default()
         };
         if name.is_empty() || name.encode_utf16().count() > 32 {
-            self.wlan.error = "网络名称需要 1 到 32 个字符".into();
+            self.wlan.error = L::t("wifi.ssidLength");
             cx.notify();
             return;
         }

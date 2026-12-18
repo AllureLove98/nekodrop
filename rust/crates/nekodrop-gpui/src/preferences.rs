@@ -124,7 +124,7 @@ impl Ui {
             let info = info.read(cx).text.trim();
             let agent = agent.read(cx).text.trim();
             if info.chars().count() > 256 || agent.chars().count() > 256 {
-                self.prefs.message = "请求头不能超过 256 个字符".into();
+                self.prefs.message = L::t("aid.headerTooLong");
                 return;
             }
             if info != self.state.client_info {

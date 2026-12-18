@@ -104,7 +104,7 @@ impl Ui {
                         confirm::open(
                             cx,
                             w,
-                            "允许自动接收所有人发送的文件？",
+                            L::t("recv.autoAcceptAsk"),
                             L::t("dialog.confirm"),
                             move |s, _cx| {
                                 s.dispatch(live::Action::Settings(auto_patch(!accept)))
@@ -187,7 +187,7 @@ impl Ui {
             y += 32.;
         }
         }
-        let status = if lan_only { "LAN · 小米互传".to_string() } else { channel_tip(wifi, self.demo) };
+        let status = if lan_only { format!("LAN · {}", L::t("mx.tag")) } else { channel_tip(wifi, self.demo) };
         menu = menu
             .child(at(12., y + 8., 238., 1.).bg(rgb(EDGE)))
             .child(

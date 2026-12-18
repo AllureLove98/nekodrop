@@ -1221,7 +1221,7 @@ impl Transfers {
             "xiaomi_pairing_info" => {
                 if !core.module_enabled(nekodrop_core::modules::Modules::XIAOMI) {
                     self.pairing = Default::default();
-                    return Err("小米互传模块未安装".into());
+                    return Err(L::t("mx.err.notInstalled"));
                 }
                 if self.pairing.pairing().is_none() {
                     core.protocol(
