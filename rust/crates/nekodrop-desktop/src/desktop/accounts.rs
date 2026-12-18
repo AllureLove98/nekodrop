@@ -312,7 +312,7 @@ impl Desktop {
                 if let Some(task) = self.accounts.xiaomi.lock().await.take() {
                     task.abort();
                 }
-                Err("小米互传模块未安装".into())
+                Err(L::t("mx.err.notInstalled"))
             }
             "xiaomi_lyra_start_qr_login" => {
                 let mut slot = self.accounts.xiaomi.lock().await;

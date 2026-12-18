@@ -7,14 +7,14 @@ fn default_badge(x:f32,y:f32)->Div{
 pub(super) fn field<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
-pub(super) fn peer_status(peer: &serde_json::Value) -> &str {
+pub(super) fn peer_status(peer: &serde_json::Value) -> std::borrow::Cow<'_, str> {
     let ask=&peer["ask"];
-    if peer["confirmCancel"]==true { "再次点击取消" }
+    if peer["confirmCancel"]==true { std::borrow::Cow::Owned(L::t("nearby.confirmCancel")) }
     else if !field(ask,"id").is_empty() {
-        field(ask,if ask["receiving"]==true {"status"}else{"wants"})
+        std::borrow::Cow::Borrowed(field(ask,if ask["receiving"]==true {"status"}else{"wants"}))
     }else{
         let status=field(peer,"status");
-        if status.is_empty(){field(peer,"protocolLabel")}else{status}
+        std::borrow::Cow::Borrowed(if status.is_empty(){field(peer,"protocolLabel")}else{status})
     }
 }
 
@@ -69,7 +69,7 @@ impl Ui {
         let n = peers.len();
         if n == 0 {
             let (title, hint) = if self.live.is_none() && !self.demo {
-                ("本地只读预览".to_owned(), String::new())
+                (L::t("demo.readOnly"), String::new())
             } else if self.state.version == 0 {
                 (nekodrop_core::l10n::L::t("status.starting"), String::new())
             } else if self.state.online {
@@ -80,12 +80,12 @@ impl Ui {
             } else if self.state.options.iter().take(6).all(|x| !*x) {
                 (
                     nekodrop_core::l10n::L::t("airdrop.off"),
-                    "请在设置中开启传输协议".to_owned(),
+                    L::t("radar.offProtocolHint"),
                 )
             } else {
                 (
-                    "等待传输服务".to_owned(),
-                    "请确认已安装服务并启用对应网络".to_owned(),
+                    L::t("radar.waitingService"),
+                    L::t("radar.waitingServiceHint"),
                 )
             };
             return d
@@ -145,7 +145,7 @@ impl Ui {
                 1.
             };
             let progress = track.map_or(0., |t| t.value(receiving, !animated));
-            let status=peer_status(p).to_owned();
+            let status=peer_status(p).into_owned();
             if animated
                 && ((radar
                     && (waiting && offer < 2.4

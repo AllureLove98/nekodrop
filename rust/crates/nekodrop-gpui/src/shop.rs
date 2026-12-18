@@ -336,7 +336,7 @@ impl Ui {
                         56.,
                         28.,
                         if enabled {
-                            "停用".to_owned()
+                            L::t("store.disable")
                         } else {
                             L::t("store.enable")
                         },
@@ -409,7 +409,7 @@ impl Ui {
             return if catalog.is_null() {
                 String::new()
             } else {
-                "正在处理…".to_owned()
+                L::t("prefs.working")
             };
         }
         if catalog.is_null() {
@@ -424,7 +424,7 @@ impl Ui {
                 .as_object()
                 .map_or(0, |m| m.len().saturating_sub(1));
             return if more > 0 {
-                format!("{error}（另有 {more} 个来源没读到）")
+                L::f("store.source.moreErrors", &[&error, &more])
             } else {
                 error.to_owned()
             };
@@ -538,7 +538,7 @@ impl Ui {
                         if repo.eq_ignore_ascii_case(StoreCatalog::OFFICIAL_REPO)
                             || next.iter().any(|v| v.eq_ignore_ascii_case(&repo))
                         {
-                            s.prefs.message = "该来源已存在".into();
+                            s.prefs.message = L::t("store.source.exists");
                             return;
                         }
                         next.push(repo);
@@ -701,10 +701,9 @@ impl Ui {
                             if s.prefs.busy {
                                 return;
                             }
-                            let ask = format!(
-                                "安装并应用主题「{}」？\n来源：{}",
-                                text(&entry, "name"),
-                                text(&entry, "source")
+                            let ask = L::f(
+                                "store.theme.installAsk",
+                                &[&text(&entry, "name"), &text(&entry, "source")],
                             );
                             let payload = json!({"entry": entry});
                             confirm::open(cx, w, ask, label.clone(), move |s, cx| {

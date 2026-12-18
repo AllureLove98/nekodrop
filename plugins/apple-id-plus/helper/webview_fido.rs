@@ -29,6 +29,8 @@ pub fn run_webview_ceremony(challenge_json: String) -> Result<String, &'static s
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     return btoa(binary);
   }
+  const zh = (navigator.language || '').toLowerCase().startsWith('zh');
+  const T = (chinese, english) => zh ? chinese : english;
   const css = `
     :root {
       color-scheme: light dark;
@@ -172,11 +174,11 @@ pub fn run_webview_ceremony(challenge_json: String) -> Result<String, &'static s
           <circle cx="21.18" cy="18.56" r="1.75" fill="var(--nd-card)"/>
         </svg>
         <p class="nd-kicker">nekodrop · Apple ID Plus</p>
-        <h1 class="nd-title">安全密钥验证</h1>
-        <p class="nd-desc">请点击下方按钮，然后按 Windows 提示触摸安全密钥或输入 PIN。验证信息只发送给 Apple。</p>
-        <button id="nekodrop-fido-btn" class="nd-btn" type="button">使用安全密钥验证</button>
+        <h1 class="nd-title">${T('安全密钥验证', 'Security key verification')}</h1>
+        <p class="nd-desc">${T('请点击下方按钮，然后按 Windows 提示触摸安全密钥或输入 PIN。验证信息只发送给 Apple。', 'Click the button below, then follow the Windows prompt to touch your security key or enter its PIN. Verification data is sent only to Apple.')}</p>
+        <button id="nekodrop-fido-btn" class="nd-btn" type="button">${T('使用安全密钥验证', 'Use security key')}</button>
         <p id="nekodrop-fido-status" class="nd-status" role="status"></p>
-        <p class="nd-footer">Apple ID 登录完成后，nekodrop 会继续申请 AirDrop 凭据</p>
+        <p class="nd-footer">${T('Apple ID 登录完成后，nekodrop 会继续申请 AirDrop 凭据', 'After Apple ID sign-in, nekodrop goes on to request AirDrop credentials')}</p>
       </div>`;
     (document.body || document.documentElement).appendChild(overlay);
     const btn = document.getElementById('nekodrop-fido-btn');
@@ -187,8 +189,8 @@ pub fn run_webview_ceremony(challenge_json: String) -> Result<String, &'static s
     };
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      btn.textContent = '等待 Windows 验证…';
-      setStatus('请在 Windows 安全密钥窗口中完成触摸或 PIN');
+      btn.textContent = T('等待 Windows 验证…', 'Waiting for Windows…');
+      setStatus(T('请在 Windows 安全密钥窗口中完成触摸或 PIN', 'Finish the touch or PIN step in the Windows security key window'));
       try {
         const c = JSON.parse(CHALLENGE_JSON);
         const cred = await navigator.credentials.get({publicKey: {
@@ -206,14 +208,14 @@ pub fn run_webview_ceremony(challenge_json: String) -> Result<String, &'static s
           clientData: bufToB64(r.clientDataJSON),
           userHandle: r.userHandle ? bufToB64(r.userHandle) : null
         };
-        btn.textContent = '验证完成';
-        setStatus('验证完成，正在继续 Apple ID 登录…');
+        btn.textContent = T('验证完成', 'Verified');
+        setStatus(T('验证完成，正在继续 Apple ID 登录…', 'Verified. Continuing Apple ID sign-in…'));
         window.ipc.postMessage(JSON.stringify({type:'assertion', value: out}));
       } catch (e) {
         const cancelled = e && e.name === 'NotAllowedError';
-        setStatus(cancelled ? '已取消验证，可点击按钮重试。' : '安全密钥验证失败，请重试。', true);
+        setStatus(cancelled ? T('已取消验证，可点击按钮重试。', 'Verification cancelled. Click the button to try again.') : T('安全密钥验证失败，请重试。', 'Security key verification failed. Try again.'), true);
         btn.disabled = false;
-        btn.textContent = '重试安全密钥验证';
+        btn.textContent = T('重试安全密钥验证', 'Retry security key');
         window.ipc.postMessage(JSON.stringify({type:'error', code: cancelled ? 'webview-fido-cancelled' : 'webview-fido-failed'}));
       }
     });
