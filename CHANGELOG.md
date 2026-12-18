@@ -1,8 +1,20 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.4.2`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.4.3`**（首个稳定基线为 `v0.1.22`）。
 > - **Preview（预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
+
+---
+
+## v3.4.3 (Stable / 稳定版)
+
+### 中文
+- 修复 AirDrop 竞速传输完成后提示「传输计数不一致」的问题。发送和接收只统计文件内容，归档头、元数据和填充不再计入进度或速度。
+- 竞速沿用 1,000,000,000 字节样本与 SHA-256 校验。原有竞速文件可直接复用，在插件商店更新「竞速」后重新跑一次即可。
+
+### English
+- Fixed AirDrop races ending in a byte count mismatch. Progress and speed now count file contents on both ends, excluding archive headers, metadata and padding.
+- The 1,000,000,000-byte sample and SHA-256 checks are unchanged. Update Race in the plugin store and run again with your existing file.
 
 ---
 
