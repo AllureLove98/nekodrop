@@ -1211,6 +1211,9 @@ async fn run(
                         let raw = rx.borrow_and_update().clone().unwrap_or_default();
                         if s.wifi != raw {
                             s.wifi = raw;
+                            if race.mode_changed(&s) {
+                                race.fail(&d, &mut s, "网络模式发生变化，请重跑".into());
+                            }
                             dirty = true;
                         }
                     }

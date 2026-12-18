@@ -870,9 +870,14 @@ impl Ui {
         let (mut root,top)=if !send && self.state.race["dir"].is_number(){
             let name=race::protocol_name(self.state.race["protocol"].as_str().unwrap_or(""));
             let caption=format!("竞速 · {name} · {}",if self.state.race["busy"].is_string(){"正在校验"}else if self.state.race["dir"]==0{"发送 1 GB"}else{"等待接收 1 GB"});
-            let banner=panel(12.,top,width-24.,40.,8.,TINT)
-                .child(txt(14.,20.,width-128.,caption.to_owned(),12.,TEAL))
+            let qr=self.state.race["protocol"]=="xiaomi" && self.state.race["dir"]==1 && !self.state.race["busy"].is_string();
+            let mut banner=panel(12.,top,width-24.,40.,8.,TINT)
+                .child(txt(14.,20.,width - if qr {234.} else {128.},caption.to_owned(),12.,TEAL))
                 .child(click(button(width-102.,6.,66.,28.,"取消",false),91901,cx,|s,_,_|s.dispatch(live::Action::Race(serde_json::json!({"op":"cancel"})))));
+            if qr {
+                banner=banner.child(click(button(width-210.,6.,100.,28.,"显示二维码",true),91902,cx,
+                    |ui,_,cx| crate::xiaomi_share::open(ui,cx)));
+            }
             (root.child(banner),top+44.)
         }else{(root,top)};
         let mut chips = div();
