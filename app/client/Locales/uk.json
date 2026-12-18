@@ -282,6 +282,7 @@
   "aid.vcfFilter": "Файли vCard (*.vcf)|*.vcf",
   "aid.contactsImported": "Імпортовано контактів: {0}",
   "set.tab.mcp": "ШІ-помічник",
+  "set.tab.race": "Перегони",
   "mcp.enable": "Увімкнути MCP",
   "mcp.enable.hint": "Дозволити локальному ШІ читати стан.",
   "mcp.write": "Дозволити зміни",

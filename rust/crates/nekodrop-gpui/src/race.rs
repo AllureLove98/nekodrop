@@ -226,13 +226,27 @@ impl Ui {
                         cx,
                         move |s, _, cx| {
                             s.race_share = if share { String::new() } else { key.clone() };
+                            send(s, json!({"op":"preview","share":!share,"run":key}));
                             cx.notify()
                         },
                     ));
                     let y = result.row(
                         cx,
                         "公开到竞速榜".into(),
-                        "仅提交本次成绩与核验证据。".into(),
+                        if share {
+                            let profile = &r["preview"]["profile"];
+                            if profile.is_object() {
+                                format!(
+                                    "公开各协议的缓冲与并发参数。本轮：{} · 无线选项：{}",
+                                    profile["transfer"][get(p, "protocol")],
+                                    profile["radio"]
+                                )
+                            } else {
+                                "正在检查本轮配置…".into()
+                            }
+                        } else {
+                            "仅提交本次成绩与核验证据。".into()
+                        },
                         140.,
                         false,
                     );
@@ -428,7 +442,7 @@ impl Ui {
                         ),
                     ] {
                         let y = group.row(cx, title.into(), hint.into(), 140., false);
-                        if idle && ready {
+                        if idle && ready && r["protocol"].is_string() {
                             action(
                                 &mut group,
                                 cx,
@@ -437,6 +451,18 @@ impl Ui {
                                 if dir == 0 { "去发送" } else { "去接收" },
                                 true,
                                 json!({"op":"arm","dir":dir}),
+                            );
+                        } else {
+                            group.child(
+                                button(
+                                    386.,
+                                    y - 15.,
+                                    134.,
+                                    30.,
+                                    if dir == 0 { "去发送" } else { "去接收" },
+                                    false,
+                                )
+                                .opacity(0.42),
                             );
                         }
                     }

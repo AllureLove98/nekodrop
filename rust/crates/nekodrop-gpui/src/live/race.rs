@@ -113,6 +113,7 @@ impl Bridge {
         self.chain.clear();
         if !s.race.is_null() {
             s.race["dir"] = Value::Null;
+            s.race["page"] = Value::Null;
             s.race["busy"] = Value::Null
         }
     }
@@ -236,7 +237,21 @@ impl Bridge {
                 self.clear(d, s);
                 post(d, json!({"op":op}))?;
             }
-            "local" => s.race["result"] = json!(false),
+            "local" => {
+                s.race["result"] = json!(false);
+                s.race["preview"] = Value::Null;
+            }
+            "preview" => {
+                s.race["preview"] = Value::Null;
+                if m["share"] == true && m["run"] == s.race["view"]["record"]["proof"]["run"] {
+                    let profile = load(&snapshot(d, text(&m, "run"))?);
+                    let radio = json!({"hardwareId":profile["profile"]["card"],"supportedOptions":tuning::FLAGS});
+                    if !tuning::validate(&profile, &radio) {
+                        return Err("本轮配置不存在或校验失败".into());
+                    }
+                    s.race["preview"] = profile;
+                }
+            }
             "history" => s.race["result"] = json!(true),
             "submit" | "withdraw" | "remove" | "poster" => {
                 let run = text(&s.race["view"]["record"]["proof"], "run");
@@ -246,8 +261,8 @@ impl Bridge {
                 let mut args = json!({"op":op,"run":run});
                 if op == "submit" && m["share"] == true {
                     let profile = load(&snapshot(d, run)?);
-                    if !profile.is_object() {
-                        return Err("本轮配置不存在".into());
+                    if !profile.is_object() || profile != s.race["preview"] {
+                        return Err("配置发生变化，请重新确认".into());
                     }
                     args["profile"] = profile;
                 }
@@ -286,6 +301,11 @@ impl Bridge {
         if ev == "ready" {
             self.stop(d, s);
             let mut file = load(&sample_file(d));
+            if let Some(path) = file["path"].as_str() {
+                if !Path::new(path).is_file() {
+                    file = json!({"folder":file["folder"]});
+                }
+            }
             if !file["folder"].is_string() {
                 file = json!({"folder":d.core.settings().map_err(|e|e.to_string())?.effective_save_folder()});
             }
@@ -294,6 +314,7 @@ impl Bridge {
         if s.race.is_null() {
             return Ok(());
         }
+        s.race["preview"] = Value::Null;
         s.race["view"] = v.clone();
         s.race["busy"] = Value::Null;
         if ev != "cancel" {

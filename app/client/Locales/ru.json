@@ -282,6 +282,7 @@
   "aid.vcfFilter": "Файлы vCard (*.vcf)|*.vcf",
   "aid.contactsImported": "Импортировано контактов: {0}",
   "set.tab.mcp": "ИИ-помощник",
+  "set.tab.race": "Гонка",
   "mcp.enable": "Включить MCP",
   "mcp.enable.hint": "Разрешить локальному ИИ читать состояние.",
   "mcp.write": "Разрешить изменения",
