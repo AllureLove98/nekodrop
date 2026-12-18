@@ -1,10 +1,24 @@
 # Changelog / 更新日志
 
 > Release channels / 发布通道：
-> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.4.4`**（首个稳定基线为 `v0.1.22`）。
+> - **Stable（稳定版 / Latest）**：长期保留、经过稳定基线锁定的版本。当前稳定版为 **`v3.5.0`**（首个稳定基线为 `v0.1.22`）。
 > - **Preview（预览版 / Pre-release）**：持续迭代的预览版（客户端默认也会收到；取消勾选「包括预览版」就只收稳定版）；GitHub Releases 保留最新 5 个非稳定版（预览版、测试版），稳定版从 v2.8.0 起保留（已撤回的版本除外），历史 Git Tag 全部保留。
 
 ---
+
+## v3.5.0 (Stable / 稳定版)
+
+### 中文
+- MCP 排障报告顶部新增速览：版本、Windows Build、无线网卡、模式与信道、在线协议、近 10 分钟分类事件。传输阶段和日志标出与采集时刻相差的秒数。
+- 开启 MCP 后可回查最近 60 分钟的分类日志，最多 8192 条。报告列出实际覆盖时间，同类事件合并展示次数和首末时间；可按起止时间查询单条事件。
+- 报告补充被接管网卡的驱动版本、启动状态和问题码，折叠重复过滤接口，省略未启用协议的默认缓冲区，保留手动修改项。
+- 新增 Realtek RTL8821CE（10EC:C821）实验性按需模式支持。感谢 @yarkono-lab（#565）。
+
+### English
+- MCP reports open with the version, Windows build, wireless adapter, mode and channel, online protocols and ten-minute event count. Transfer stages and log entries show time relative to capture.
+- Query up to 8,192 classified events from the last hour while MCP is enabled. Reports show actual coverage and group repeats with counts and first/last timestamps. Filter individual events by start and end time.
+- Reports include driver versions, start status and problem codes for claimed adapters. Duplicate filter interfaces and inactive buffer defaults are omitted; custom values stay visible.
+- Experimental on-demand support for Realtek RTL8821CE (10EC:C821). Thanks to @yarkono-lab (#565).
 
 ## v3.4.4 (Stable / 稳定版)
 

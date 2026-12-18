@@ -4402,7 +4402,7 @@ dependencies = [
 
 [[package]]
 name = "nekodrop-mcp"
-version = "0.1.0"
+version = "3.5.0"
 dependencies = [
  "serde_json",
  "windows-sys 0.59.0",
