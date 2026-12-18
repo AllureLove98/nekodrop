@@ -1,0 +1,100 @@
+# Automatically mirrors a Clash-free, history-free snapshot of `main` to Gitee.
+# GitHub `main` stays untouched. Before pushing, `scripts/export-gitee.py`
+# strips all Clash/proxy plugin code, build entries, locales, and docs, then
+# audits the entire exported tree and aborts if any forbidden keyword remains.
+#
+# Required repository secrets:
+#   GITEE_REPO   - HTTPS URL of the target Gitee repo, e.g. https://gitee.com/<owner>/nekodrop.git
+#   GITEE_TOKEN  - Gitee Personal Access Token (with `projects` permission)
+# Optional repository variables:
+#   GITEE_USERNAME - Gitee account username (defaults to the owner segment of GITEE_REPO)
+#   GITEE_BRANCH   - Target branch on Gitee (defaults to `main`)
+name: gitee-sync
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'zheznanohana/nekodrop' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check Gitee sync secrets
+        id: check
+        env:
+          GITEE_REPO: ${{ secrets.GITEE_REPO }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if [ -z "$GITEE_REPO" ] || [ -z "$GITEE_TOKEN" ]; then
+            echo "::warning::GITEE_REPO or GITEE_TOKEN secret is not set; skipping Gitee sync"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build and audit Clash-free snapshot
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          SRC_SHA=$(git rev-parse --short HEAD)
+          python3 scripts/export-gitee.py \
+            --source . \
+            --ref HEAD \
+            --output "$RUNNER_TEMP/gitee-export" \
+            --init-git \
+            --commit-message "Sync nekodrop main ($SRC_SHA)" \
+            --author-name "nekodrop-bot" \
+            --author-email "nekodrop-bot@users.noreply.github.com"
+
+      - name: Force-push clean orphan snapshot to Gitee
+        if: steps.check.outputs.ready == 'true'
+        env:
+          GITEE_REPO: ${{ secrets.GITEE_REPO }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USERNAME: ${{ vars.GITEE_USERNAME }}
+          GITEE_BRANCH: ${{ vars.GITEE_BRANCH || 'main' }}
+        run: |
+          set -euo pipefail
+          REPO_URL="${GITEE_REPO%/}"
+          case "$REPO_URL" in
+            https://gitee.com/*) ;;
+            *)
+              echo "::error::GITEE_REPO must start with https://gitee.com/"
+              exit 1
+              ;;
+          esac
+          if [ -z "$GITEE_USERNAME" ]; then
+            GITEE_USERNAME=$(printf '%s' "$REPO_URL" | sed -E 's#^https://gitee\.com/([^/]+)/.*#\1#')
+          fi
+          ASKPASS="$RUNNER_TEMP/gitee-askpass.sh"
+          cat > "$ASKPASS" <<'EOF'
+          #!/usr/bin/env sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GITEE_USERNAME" ;;
+            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS"
+          export GIT_ASKPASS="$ASKPASS"
+          export GIT_TERMINAL_PROMPT=0
+          export GITEE_USERNAME
+          cd "$RUNNER_TEMP/gitee-export"
+          git config http.postBuffer 524288000
+          git push --force "$REPO_URL" "HEAD:refs/heads/$GITEE_BRANCH"
+          rm -f "$ASKPASS"
