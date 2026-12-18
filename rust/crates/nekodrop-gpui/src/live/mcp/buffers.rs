@@ -24,6 +24,35 @@ fn load(file: &Path) -> Option<Value> {
 fn access_file(d: &Desktop) -> PathBuf {
     d.core.paths().settings.with_file_name("mcp-access-v1.json")
 }
+// A missing preference means first use. A malformed preference never grants access.
+// Legacy records stored only an explicit permanent-write grant.
+fn startup(file: &Path) -> (bool, bool) {
+    if matches!(file.try_exists(), Ok(false)) {
+        return (true, false);
+    }
+    match load(file) {
+        Some(v) if v == json!({"permanent":true}) => (true, true),
+        Some(v) if v == json!({"permanent":false}) => (true, false),
+        _ => (false, false),
+    }
+}
+#[test]
+fn mcp_defaults_and_saved_choices() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("mcp-access-v1.json");
+    assert_eq!(startup(&file), (true, false));
+    for (record,expected) in [
+        (json!({"enabled":false,"permanent":false}), (false,false)),
+        (json!({"permanent":false}), (true,false)),
+        (json!({"permanent":true}), (true,true)),
+        (json!({"enabled":false,"permanent":true}), (false,false)),
+    ] {
+        store(&file, &record).unwrap();
+        assert_eq!(startup(&file), expected);
+    }
+    fs::write(&file, b"{").unwrap();
+    assert_eq!(startup(&file), (false,false));
+}
 fn tuning_file(d: &Desktop) -> PathBuf {
     d.core
         .paths()
@@ -234,14 +263,28 @@ impl Access {
                 }
             }
         }
-        if crate::mcp::installed() && load(&access_file(d)) == Some(json!({"permanent":true})) {
+        let (enabled, permanent) = startup(&access_file(d));
+        if crate::mcp::installed() && enabled {
             self.configure(s, true, false);
-            if s.enabled {
+            if s.enabled && permanent {
                 s.duration = 3;
                 s.write = true;
             }
         }
         s.saved = self.buffers.saved();
+    }
+    pub(in crate::live) fn set_access(&mut self, d: &Desktop, s: &mut Status, on: bool, write: bool) {
+        let changed = s.enabled != on;
+        if !on || !write {
+            self.revoke(d, s);
+        }
+        self.configure(s, on, write);
+        if changed && s.enabled == on {
+            let preference = if on {json!({"permanent":false})} else {json!({"enabled":false,"permanent":false})};
+            if store(&access_file(d), &preference).is_err() {
+                s.failed = true;
+            }
+        }
     }
     pub(in crate::live) fn grant(&mut self, d: &Desktop, s: &mut Status, duration: usize) {
         if !s.enabled || !s.write || duration > 3 {

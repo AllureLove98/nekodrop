@@ -1,10 +1,10 @@
 # AI assistant · MCP
 
-[v3.4.1 Preview](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.1)
+[v3.4.2 Stable](https://github.com/zheznanohana/nekodrop/releases/tag/v3.4.2)
 
 [简体中文](MCP) · English
 
-The assistant is not installed by default. Select **AI assistant (MCP)** during setup. Open the lightning bolt in nekodrop, enable MCP and copy the setup prompt into your AI client. Alternatively merge the JSON entry into its server list. For Codex, use the actual executable path from the page:
+New installations include **AI assistant (MCP)** by default. Open the lightning bolt in nekodrop and copy the setup prompt into your AI client. Alternatively merge the JSON entry into its server list. For Codex, use the actual executable path from the page:
 
 ```toml
 [mcp_servers.nekodrop]
@@ -14,7 +14,7 @@ args = ["--stdio"]
 
 ## Access
 
-Access is off by default. Enable read access, then call `overview` to check the version, service and radio. **Allow changes** offers 30 minutes, 1 hour, this session or always. Always persists until revoked. Performance tuning requires a separate switch each session. Changes to access take effect immediately. Run setup again and uncheck the component to remove it.
+Access starts in read-only mode. Turning it off persists across restarts. Call `overview` to check the version, service and radio. **Allow changes** offers 30 minutes, 1 hour, this session or always. Always persists until revoked. Performance tuning requires a separate switch each session. Changes to access take effect immediately. Run setup again and uncheck the component to remove it.
 
 ## Troubleshooting
 

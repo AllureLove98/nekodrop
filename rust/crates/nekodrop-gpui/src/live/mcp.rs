@@ -624,6 +624,10 @@ pub(super) async fn exercise(
         }
         panic!("permission change timed out")
     };
+    // Fresh installation starts read-only. Explicit disable and re-enable still work.
+    assert_eq!(call("overview", json!({}))["isError"], false);
+    assert_eq!(call("save_report", json!({}))["isError"], true);
+    set(false, false).await;
     assert_eq!(call("overview", json!({}))["isError"], true);
     set(true, false).await;
     assert_eq!(call("save_report", json!({}))["isError"], true);

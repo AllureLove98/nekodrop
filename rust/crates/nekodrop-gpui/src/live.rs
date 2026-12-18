@@ -666,8 +666,7 @@ async fn run(
                         }
                     }
                     Action::Mcp(on,write)=>{
-                        if !on || !write {access.revoke(&d,&mut s.mcp);}
-                        access.configure(&mut s.mcp,on,write);
+                        access.set_access(&d,&mut s.mcp,on,write);
                     }
                     Action::McpDuration(i)=>access.grant(&d,&mut s.mcp,i),
                     Action::McpSave(reset)=>{
