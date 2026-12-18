@@ -543,7 +543,11 @@ async fn run_looking(
     let own = netif::link_local_address(scope);
     inner.lock().unwrap_or_else(|e| e.into_inner()).own = own;
     let Some(mut browser) = crate::mdns::open_when_ready(&mut stop_rx, || {
-        Browser::new(SERVICE_TYPE, scope, own)
+        let cur_own = netif::link_local_address(scope).or(own);
+        if cur_own != own {
+            inner.lock().unwrap_or_else(|e| e.into_inner()).own = cur_own;
+        }
+        Browser::new(SERVICE_TYPE, scope, cur_own)
     }).await else { return };
 
     let beacon = tokio::task::block_in_place(|| Arc::new(Beacon::acquire(true)));
